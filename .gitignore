@@ -1,0 +1,10 @@
+/rumbu
+/dist/
+*.test
+*.out
+.env*
+!.env*.example
+spikes/.env.spikes
+node_modules/
+.DS_Store
+.superpowers/

@@ -1,0 +1,94 @@
+# ADR 0001: Classification defaults, public PII and log redaction
+
+- **Status:** Accepted for scoping, 2026-12-07. Locks in Phase 0.
+- **Related:** [Delivery plan](../delivery-plan.md) · [PII and visibility](../architecture/pii-and-visibility.md)
+
+## Context
+
+The source spec gives every object two independent properties:
+- **visibility:** `private` (the default) or `public`;
+- **classification:** `none`, `internal`, `pii` or `sensitive`.
+
+PII controls apply only where the operator writes a prefix rule, so a fresh install classes everything `none`. The spec also forbids public PII outright with a 409, which blocks ordinary cases such as avatars.
+
+The owner decided on 2026-12-07 that PII protection must work with no setup and that PII may be public under hardened rules. On-object metadata names become permanent formats once v0.1 ships, so this record must settle before Phase 3 code.
+
+## Decision
+
+### 1. Metadata
+| Logical name | Values | When missing |
+| --- | --- | --- |
+| `rumbu-visibility` | `private`, `public` | `private` |
+| `rumbu-classification` | `none`, `internal`, `pii`, `sensitive` | Derived (section 2) |
+| `rumbu-key` | `generated` | The key was chosen by the caller |
+
+- Drivers map these logical names to provider metadata. The Azure driver maps `-` to `_`, because Azure metadata names cannot contain hyphens.
+- An unknown or malformed value fails closed: `private`, and the strictest class that applies.
+- Only the service writes these values. Proxy writes overwrite anything a client sends. Presigned PUTs sign them into the request (spike S1).
+
+### 2. The default class follows visibility
+- A per-store setting, `default_classification`, takes `auto` (the default), `none`, `internal`, `pii` or `sensitive`.
+- **Under `auto`**, an object with no stamped class has an effective class of:
+  - `pii` while it is private;
+  - `none` while it is public.
+- **The derived class is never stamped.** Only explicit classes, from a rule or from the caller, are written.
+- **Explicit classes are carried on copy and move and are never lowered.** Overwrite, `PATCH`, copy and move can raise a class but never lower it. The destination gets the higher of the source's explicit class and the destination rule's class.
+- **Derived classes are recomputed at the destination.**
+- **Trade-off:** someone holding `access:write` can publish an unclassified private object, and it becomes class `none`. Explicitly classified data cannot be declassified that way. Stamping `pii` on every private upload would close that gap, but it would break "upload private, then publish", the most common flow.
+- `?include=access` returns `classification` and `classification_source` (`default`, `rule` or `object`).
+- `rumbu policy explain <store> <key>` prints the effective policy and the rule that produced it.
+
+### 3. What PII-grade handling means
+For `pii` objects, explicit or derived:
+- **Downloads:** no provider-presigned GETs. Reads go through the authenticated proxy or a service-signed URL capped by the class's maximum lifetime.
+- **Uploads:** direct presigned PUT stays allowed, because an upload discloses nothing and the access headers are signed in. `presign_direct: false` turns it off per rule.
+- **Audit:** every read is audited.
+- **Serving:** `Content-Disposition: attachment` and `Cache-Control: private, no-store`.
+- **Logs:** keys are hashed with a keyed HMAC (section 5).
+
+`sensitive` adds two restrictions: no direct presign in either direction, and a shorter maximum link lifetime.
+
+### 4. Public PII, hardened
+- **The public route serves an object only if it is stamped `rumbu-visibility: public`.** It never infers public access from a prefix. Missing, unstamped and private objects return byte-identical 404s.
+- **A `pii` object may be public only under a generated key** (`rumbu-key: generated`). Otherwise, writing it as public or flipping it to public returns `409 public_pii_needs_opaque_key`. There is no override setting; to publish PII under readable keys, reclassify the prefix.
+- **A `sensitive` object can never be public.** Any attempt returns `409`.
+- **Public `pii` responses carry:**
+  - `X-Robots-Tag: noindex, nofollow` and `Referrer-Policy: no-referrer`;
+  - `Cache-Control: no-store` by default. A per-rule `public_cache_ttl` can raise it to at most 1 hour. The docs state the revocation lag until the v0.7 CDN purge webhook exists;
+  - inline display only for PNG, JPEG, WebP and GIF; everything else, and never SVG or HTML, downloads as an attachment.
+- **Every public read of a `pii` object is audited.** Erasure, residency and the encryption check treat public `pii` exactly like private `pii`.
+
+### 5. Keyed-HMAC log redaction
+- For classified objects, logs, error bodies, metrics and spans show `hmac:<first 32 hex characters of HMAC-SHA256(RUMBU_LOG_HMAC_KEY, store + ":" + key)>` instead of the key.
+- A plain SHA-256 of a predictable key such as `kyc/<user-id>.pdf` can be reversed by guessing; a keyed HMAC cannot.
+- In development, a missing key is generated at startup with a warning.
+- Rotating the key breaks correlation across the rotation; the docs say so.
+
+### 6. Generated keys
+- `POST` to a prefix without a key makes Rumbu generate `<prefix><UUIDv7>`: no extension and no caller text.
+- The original filename goes into metadata only for classes `none` and `internal`. For `pii` and `sensitive` the host application keeps the filename itself, keyed by the object ID.
+
+## Consequences
+
+- **Positive:**
+  - A fresh install protects private files as PII.
+  - Ordinary public assets behave as before.
+  - Avatars and other deliberately public PII work under rules that limit their spread.
+  - Pointing Rumbu at an existing bucket exposes nothing.
+- **Negative:** private files have no provider-presigned GET by default. Signed download URLs therefore move into `0.1.0-beta.1`, and the quickstart shows the one-line opt-out (`default_classification: none`).
+
+## Alternatives considered
+
+- **Built-in folders `public/`, `private/`, `pii/`, `phi/`:** rejected. PII stays opt-in, because a private file outside `pii/` gets no protection, and every bucket is forced into one layout.
+- **Classes `standard` / `pii` / `phi`:** rejected. `phi` is a US health term; `sensitive` also covers GDPR special-category data and NDPA sensitive data.
+- **Stamping the derived class:** rejected, because it breaks "upload private, then publish".
+- **Keeping the 409 for all public PII:** rejected by the owner; it blocks avatars.
+
+## Verification (`0.1.0-alpha.3` exit gate, on AWS, R2 and B2)
+
+1. With zero rules, a private object never gets a provider-presigned GET; its reads are audited; its key is hashed in logs.
+2. With zero rules, an unclassified private object can be flipped to public and is then served as class `none`.
+3. An explicit `pii` object under a caller-chosen key returns 409 when made public. Under a generated key it is served with `noindex` and `no-store`, and inline only for raster images.
+4. `sensitive` returns 409 on any attempt to make it public.
+5. Copy and move carry explicit classes and never lower them; derived classes are recomputed at the destination.
+6. Missing, unstamped and private objects return byte-identical 404s on the public route, including Range and conditional requests.
