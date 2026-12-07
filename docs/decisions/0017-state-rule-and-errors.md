@@ -1,0 +1,130 @@
+# ADR 0017: State rule and error catalogue
+
+- **Status:** Proposed, 2026-12-07 (owner accepts at the end of Phase 0). The state rule table in section 1 is already Accepted: the owner approved it with the delivery plan, and it is copied here unchanged.
+- **Related:** [Delivery plan](../delivery-plan.md) (change 9, the state rule, Phase 0 decisions) · [ADR 0001](0001-classification-defaults-and-public-pii.md) (the 409 rules, byte-identical public 404s) · [ADR 0004](0004-compliance-readiness-and-audit-integrity.md) · [ADR 0016](0016-audit-record.md) (audit `reason` uses these codes) · [Architecture overview](../architecture/overview.md) (section 3 flows)
+
+## Context
+
+The source spec lists features that need durable state but does not say what happens with `index: none`. The delivery plan answers that with one state rule and asks Phase 0 for "stable `code` strings". The overview's flows already return some of them (`409 public_pii_needs_opaque_key`, `422` on a bad direct upload, `503 budget_exhausted`). Clients will branch on these strings, and the OpenAPI contract lists them as an enum, so they are a permanent format from v0.1.
+
+## Decision
+
+### 1. State rule (Accepted)
+
+With `index: none` the service keeps nothing durable:
+
+| Feature | Stateless mode | With SQLite or Postgres |
+| --- | --- | --- |
+| Async jobs, prefix operations, copy or flip over 5 GB | `501 requires_index` | Durable job runner |
+| Webhooks | In memory, best effort, lost on restart | Outbox, at-least-once |
+| `Idempotency-Key` | In memory, per replica, best effort | Durable |
+| Share `max_downloads`, intake `max_uses`, quotas, visibility filters | `400 requires_index` | Enforced |
+| Audit | Structured log lines, keys HMAC-hashed, no raw PII | Queryable table and export; hash-chained from v0.7 |
+| Orphaned multipart uploads | Sweeper over `ListMultipartUploads` by age | Same |
+| Rate limit, negative cache | In memory, per replica, size-bounded | Same |
+
+**Which status `requires_index` takes:**
+- **501** when the operation itself cannot run in this deployment: async jobs, prefix operations, and copy or flip over 5 GB. The same request works once an index exists.
+- **400** when the request asks for a parameter that needs an index: `max_downloads`, `max_uses`, quotas, visibility filters, and search with `q` (the listing record). The request works without that parameter.
+- Clients branch on `code`, never on status. `detail` names the feature.
+
+v0.1 has no index (it arrives in v0.3), so every `requires_index` case applies to every v0.1 deployment.
+
+### 2. Problem responses
+- **Format:** RFC 9457, `Content-Type: application/problem+json`, with `Cache-Control: no-store`.
+- **Members:**
+
+| Member | Value |
+| --- | --- |
+| `type` | `urn:rumbu:problem:<code>`. Fixed per code, never dereferenced |
+| `title` | Fixed per code (section 3). Never varies with the request |
+| `status` | The HTTP status, as an integer |
+| `code` | A code from section 3 |
+| `detail` | Request-specific English text. Never contains raw keys, filenames, query strings, tokens or secrets; a key appears only as its `hmac:` form |
+| `request_id` | A UUIDv7 that Rumbu generates per request. Never taken from the client. The same value as in the audit record ([ADR 0016](0016-audit-record.md)) |
+
+- **`instance` is never sent,** because it would echo the request path, and the path holds the key.
+- **No other members in v0.1.** Clients ignore unknown members, so later releases can add optional ones.
+- **`Retry-After`** is sent with `rate_limited` and with `budget_exhausted` (1 second, the streaming record).
+
+### 3. The v0.1 code catalogue
+
+| `code` | Status | `title` | When |
+| --- | --- | --- | --- |
+| `invalid_key` | 400 | Invalid key | The key breaks the key grammar, or the path is malformed (never a redirect) |
+| `reserved_prefix` | 403 | Reserved prefix | The key is under Rumbu's reserved internal prefix |
+| `not_found` | 404 | Not found | The store or object does not exist. On the public route, every refusal (section 4) |
+| `unauthenticated` | 401 | Unauthenticated | No credential, or an unknown or invalid API key or JWT |
+| `scope_missing` | 403 | Scope missing | The credential lacks the scope, for example `access:write` |
+| `prefix_not_allowed` | 403 | Prefix not allowed | The key is outside the credential's allowed prefixes |
+| `capability_not_supported` | 501 | Capability not supported | The store's provider preset does not declare a capability the operation needs |
+| `requires_index` | 400, or 501 for async features | Requires an index | The state rule (section 1) |
+| `sort_requires_index` | 400 | Sorting requires an index | Sorting by size or date in a folder over the sorted-mode cap (the listing record) |
+| `public_pii_needs_opaque_key` | 409 | Public PII needs an opaque key | A `pii` object made public under a key Rumbu did not generate ([ADR 0001](0001-classification-defaults-and-public-pii.md) section 4) |
+| `sensitive_cannot_be_public` | 409 | Sensitive objects cannot be public | Any attempt to make a `sensitive` object public |
+| `class_cannot_be_lowered` | 409 | Class cannot be lowered | A request explicitly asks for a class below the object's explicit class or its rule's class |
+| `precondition_failed` | 412 | Precondition failed | An `If-*` condition fails on the authenticated route |
+| `range_not_satisfiable` | 416 | Range not satisfiable | The Range lies outside the object, on the authenticated route |
+| `payload_too_large` | 413 | Payload too large | A body, part or batch exceeds its limit: rule, token `max_bytes` or a service limit |
+| `unsupported_media_type` | 415 | Unsupported media type | The sniffed type is outside the rule's or token's allowed types, or the request body type is wrong |
+| `rate_limited` | 429 | Too many requests | A rate limiter refused the request |
+| `budget_exhausted` | 503 | Upload buffer budget exhausted | The global part-buffer budget is full (the streaming record) |
+| `backend_unavailable` | 503 | Backend unavailable | The provider is unreachable, timed out, or failed after retries |
+| `token_invalid` | 401 | Invalid token | A signed URL or upload token is malformed, fails to verify, or does not match the request |
+| `token_expired` | 401 | Token expired | A verified token is past its expiry |
+| `token_revoked` | 401 | Token revoked | The token's key ID is not in the key ring |
+| `upload_mismatch` | 422 | Upload does not match its token | At `complete`, size, sniffed type or stamped metadata differs from the token; the object is deleted or quarantined |
+| `cursor_invalid` | 400 | Invalid cursor | A list cursor is malformed or bound to another store or prefix |
+| `form_field_after_file` | 400 | Form field after file | A form field comes after the file part |
+| `internal` | 500 | Internal error | Anything else. `detail` is generic; `request_id` finds the log line |
+
+- **Checks run in a fixed order:** a token's signature before its expiry, so `token_expired` never confirms a forged token; authentication before scope and prefix; scope and prefix before any backend call.
+- **Codes are append-only.** A code never changes its status or meaning. Removing or renaming one is a breaking change. Codes from later releases, such as `audit_sink_unavailable` ([ADR 0004](0004-compliance-readiness-and-audit-integrity.md), v0.7), are added by amending this record.
+- **The OpenAPI `Problem.code` enum equals this table exactly.** A contract test checks it.
+
+### 4. The public route
+The public route returns only two errors, each with a fixed body and no `detail` or `request_id`:
+
+```json
+{"type":"urn:rumbu:problem:not_found","title":"Not found","status":404,"code":"not_found"}
+```
+
+```json
+{"type":"urn:rumbu:problem:rate_limited","title":"Too many requests","status":429,"code":"rate_limited"}
+```
+
+- Every other failure returns the same 404 bytes and headers: missing, unstamped or private objects, invalid keys, an unsatisfiable Range or failed condition, a backend error, an internal error. A visitor therefore cannot tell a private object from a missing one ([ADR 0001](0001-classification-defaults-and-public-pii.md) section 4). The overwrite-and-copy record carries the spike S2 design that achieves this.
+- Backend and internal errors are not added to the negative cache. They are logged with a `request_id` and counted in metrics.
+
+## Consequences
+
+- **Positive:**
+  - Every deployment mode behaves predictably, and the docs can state each feature's stateless behaviour.
+  - Clients, SDKs and the contract share one closed list of codes.
+  - Error bodies cannot leak keys or the existence of private objects.
+- **Negative:**
+  - `requires_index` has two statuses, so clients must read `code`.
+  - On the public route an outage looks like a missing object. Operators rely on metrics and logs.
+  - `type` URNs do not resolve to a page; the docs list the codes instead.
+
+## Alternatives considered
+
+- **A custom error envelope such as `{"error":{...}}`:** rejected. RFC 9457 is standard, and client generators handle it.
+- **Status codes alone:** rejected. Three different 409s and four different 401s need distinct codes.
+- **`requires_index` always 501:** rejected. A 400 tells the caller to drop the parameter, which works now.
+- **One code per stateful feature (`search_requires_index`, …):** rejected. `detail` names the feature. `sort_requires_index` stays separate because the same sort works without an index on a folder under the cap.
+- **`403` for private objects on the public route:** rejected. It reveals that the object exists.
+- **An `https` docs URL for `type`:** rejected for now. The domain is not yet confirmed, and `type` is permanent.
+
+## My calls (open to the owner's veto)
+
+1. The exact 400 versus 501 split for `requires_index` in section 1, including search with `q` as 400.
+2. `type` is `urn:rumbu:problem:<code>`, not a docs URL. It uses an unregistered URN namespace, which RFC 9457 tolerates because `type` need not resolve. Veto before v0.1 if a docs-site URL is preferred.
+3. The `title` strings in section 3.
+4. `instance` is never sent.
+5. `request_id` is a UUIDv7 generated by Rumbu, never taken from the client.
+6. `Cache-Control: no-store` on every problem response, including the public 404.
+7. The public route's fixed bodies omit `detail` and `request_id`, and every public-route failure, including backend and internal errors, returns the same 404.
+8. An unknown key ID in a token gives `token_revoked`, since removing a key from the ring is how v0.1 revokes. A forged token with an unknown key ID gets the same code; it is still refused.
+9. `class_cannot_be_lowered` is returned only for an explicit request. Copy, move and overwrite silently keep the higher class, as [ADR 0001](0001-classification-defaults-and-public-pii.md) section 2 says.
+10. The fixed check order in section 3.
