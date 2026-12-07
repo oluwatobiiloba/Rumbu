@@ -14,10 +14,10 @@ const usage = "usage: rumbu <command>\n\ncommands:\n  version   print the versio
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 1 && args[0] == "version" {
-		fmt.Fprintf(stdout, "rumbu %s\n", version)
+		_, _ = fmt.Fprintf(stdout, "rumbu %s\n", version)
 		return 0
 	}
-	fmt.Fprint(stderr, usage)
+	_, _ = fmt.Fprint(stderr, usage)
 	return 2
 }
 

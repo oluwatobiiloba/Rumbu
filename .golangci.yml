@@ -1,0 +1,37 @@
+version: "2"
+
+run:
+  build-tags:
+    - compat
+
+linters:
+  enable:
+    - errcheck
+    - govet
+    - staticcheck
+    - unused
+    - ineffassign
+    - gosec
+    - exhaustive
+    - forbidigo
+    - depguard
+    - bodyclose
+    - errorlint
+    - misspell
+    - revive
+  settings:
+    exhaustive:
+      default-signifies-exhaustive: false
+    forbidigo:
+      forbid:
+        - pattern: '^io\.ReadAll$'
+          msg: "stream bodies; use http.MaxBytesReader for small JSON (overview §7)"
+        - pattern: '^ioutil\.'
+    depguard:
+      rules:
+        main:
+          deny:
+            - pkg: unsafe
+              desc: "no unsafe, overview §8"
+            - pkg: github.com/pkg/errors
+              desc: "use the standard library errors package"
