@@ -1,0 +1,1 @@
+container-exit-code=137 oom-killed=true memory-limit=128m GOMEMLIMIT=100MiB

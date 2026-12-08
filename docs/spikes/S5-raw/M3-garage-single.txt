@@ -1,0 +1,20 @@
+{
+  "Case": "M3",
+  "Target": "garage",
+  "Load": "single",
+  "OK": true,
+  "Outcome": "",
+  "WallSec": 2.734392689,
+  "CgroupPeakMiB": 39.859375,
+  "ProxyMaxRSSMiB": 44.39453125,
+  "ClientMaxRSSMiB": 8.59765625,
+  "NumGC": 3,
+  "GCCPUFraction": 0.00011311180253106592,
+  "PartsPerUpload": [
+    128
+  ],
+  "Uploads": [
+    "one: size 1073741824 ok, sha256 ok, etag c8981a5aa2e0532c0584a9c2dc4e07f2-128 (server parts 128)"
+  ]
+}
+container-exit-code=0 oom-killed=false memory-limit=128m GOMEMLIMIT=100MiB

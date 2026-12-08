@@ -1,0 +1,18 @@
+{
+  "Case": "M1",
+  "Target": "seaweedfs",
+  "Load": "single",
+  "OK": false,
+  "Outcome": "operation error S3: PutObject, failed to compute payload hash: failed to seek body to start, request stream is not seekable",
+  "WallSec": 2.668345827,
+  "CgroupPeakMiB": 5.2890625,
+  "ProxyMaxRSSMiB": 9.9609375,
+  "ClientMaxRSSMiB": 8.5859375,
+  "NumGC": 0,
+  "GCCPUFraction": 0,
+  "PartsPerUpload": null,
+  "Uploads": [
+    "one: HTTP 502"
+  ]
+}
+container-exit-code=0 oom-killed=false memory-limit=128m GOMEMLIMIT=100MiB

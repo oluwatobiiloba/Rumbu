@@ -1,0 +1,18 @@
+{
+  "Case": "M2",
+  "Target": "garage",
+  "Load": "single",
+  "OK": false,
+  "Outcome": "operation error S3: PutObject, failed to compute payload hash: failed to seek body to start, request stream is not seekable",
+  "WallSec": 2.697297264,
+  "CgroupPeakMiB": 4.79296875,
+  "ProxyMaxRSSMiB": 10.13671875,
+  "ClientMaxRSSMiB": 8.96875,
+  "NumGC": 0,
+  "GCCPUFraction": 0,
+  "PartsPerUpload": null,
+  "Uploads": [
+    "one: HTTP 502"
+  ]
+}
+container-exit-code=0 oom-killed=false memory-limit=128m GOMEMLIMIT=100MiB

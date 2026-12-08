@@ -1,0 +1,21 @@
+{
+  "Case": "M1b",
+  "Target": "seaweedfs",
+  "Load": "four",
+  "OK": false,
+  "Outcome": "operation error S3: PutObject, compute input header checksum failed, unseekable stream is not supported without TLS and trailing checksum",
+  "WallSec": 0.005555757,
+  "CgroupPeakMiB": 5.6328125,
+  "ProxyMaxRSSMiB": 9.703125,
+  "ClientMaxRSSMiB": 9.71484375,
+  "NumGC": 0,
+  "GCCPUFraction": 0,
+  "PartsPerUpload": null,
+  "Uploads": [
+    "q0: HTTP 502",
+    "q1: HTTP 502",
+    "q2: HTTP 502",
+    "q3: HTTP 502"
+  ]
+}
+container-exit-code=0 oom-killed=false memory-limit=128m GOMEMLIMIT=100MiB

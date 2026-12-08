@@ -1,0 +1,20 @@
+{
+  "Case": "M3",
+  "Target": "seaweedfs",
+  "Load": "single",
+  "OK": true,
+  "Outcome": "",
+  "WallSec": 3.609251576,
+  "CgroupPeakMiB": 31.390625,
+  "ProxyMaxRSSMiB": 36.6015625,
+  "ClientMaxRSSMiB": 8.46875,
+  "NumGC": 2,
+  "GCCPUFraction": 0.008981946363164961,
+  "PartsPerUpload": [
+    128
+  ],
+  "Uploads": [
+    "one: size 1073741824 ok, sha256 ok, etag c8981a5aa2e0532c0584a9c2dc4e07f2-128 (server parts 128)"
+  ]
+}
+container-exit-code=0 oom-killed=false memory-limit=128m GOMEMLIMIT=100MiB

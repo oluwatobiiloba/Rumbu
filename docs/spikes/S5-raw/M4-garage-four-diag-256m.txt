@@ -1,0 +1,26 @@
+{
+  "Case": "M4",
+  "Target": "garage",
+  "Load": "four",
+  "OK": true,
+  "Outcome": "",
+  "WallSec": 1.5285924739999999,
+  "CgroupPeakMiB": 169.59375,
+  "ProxyMaxRSSMiB": 173.48828125,
+  "ClientMaxRSSMiB": 9.3671875,
+  "NumGC": 229,
+  "GCCPUFraction": 0.09935972008534191,
+  "PartsPerUpload": [
+    32,
+    32,
+    32,
+    32
+  ],
+  "Uploads": [
+    "q0: size 268435456 ok, sha256 ok, etag 175de16ad49377b24642d86d09856f34-32 (server parts 0)",
+    "q1: size 268435456 ok, sha256 ok, etag 412362bcec8ba7d4522f12b8353994d5-32 (server parts 0)",
+    "q2: size 268435456 ok, sha256 ok, etag 5430fe7c26e8e854fede7e7d6d3b8271-32 (server parts 0)",
+    "q3: size 268435456 ok, sha256 ok, etag 47bc257b6aa9069fb5b534568666c604-32 (server parts 0)"
+  ]
+}
+container-exit-code=0 oom-killed=false memory-limit=256m GOMEMLIMIT=100MiB

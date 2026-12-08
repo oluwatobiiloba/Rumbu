@@ -1,0 +1,20 @@
+{
+  "Case": "M4",
+  "Target": "seaweedfs",
+  "Load": "single",
+  "OK": true,
+  "Outcome": "",
+  "WallSec": 3.084458805,
+  "CgroupPeakMiB": 58.85546875,
+  "ProxyMaxRSSMiB": 62.60546875,
+  "ClientMaxRSSMiB": 9.08203125,
+  "NumGC": 5,
+  "GCCPUFraction": 0.000516374665253244,
+  "PartsPerUpload": [
+    128
+  ],
+  "Uploads": [
+    "one: size 1073741824 ok, sha256 ok, etag c8981a5aa2e0532c0584a9c2dc4e07f2-128 (server parts 0)"
+  ]
+}
+container-exit-code=0 oom-killed=false memory-limit=128m GOMEMLIMIT=100MiB
