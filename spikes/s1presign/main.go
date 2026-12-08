@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"sort"
 	"strings"
 	"time"
 
@@ -131,11 +132,23 @@ func runTarget(t harness.Target) []harness.Result {
 		return rs
 	}
 	var signed []string
-	for k := range ps.SignedHeader {
-		signed = append(signed, strings.ToLower(k))
+	if pu, perr := url.Parse(ps.URL); perr == nil {
+		for k, vs := range pu.Query() {
+			if strings.EqualFold(k, "X-Amz-SignedHeaders") && len(vs) > 0 {
+				signed = strings.Split(vs[0], ";")
+			}
+		}
 	}
-	hasQueryMeta := strings.Contains(strings.ToLower(ps.URL), "x-amz-meta-")
-	add("setup", "info", fmt.Sprintf("signed headers (as returned by presigner): %s; metadata hoisted to query: %v", strings.Join(signed, ","), hasQueryMeta))
+	appendVis := ps.URL + "&" + hVis + "=public"
+	var qkeys []string
+	if pu, e := url.Parse(ps.URL); e == nil {
+		for k := range pu.Query() {
+			qkeys = append(qkeys, k)
+		}
+	}
+	sort.Strings(qkeys)
+	add("setup", "info", "query param names: "+strings.Join(qkeys, ","))
+	add("setup", "info", fmt.Sprintf("signed headers (X-Amz-SignedHeaders from URL): %s", strings.Join(signed, ",")))
 
 	// build creates a PUT with the signed headers (lowercased keys, set directly).
 	build := func(rawURL string) *http.Request {
@@ -201,7 +214,15 @@ func runTarget(t harness.Target) []harness.Result {
 			q.Header["x-amz-grant-read"] = []string{`uri="http://acs.amazonaws.com/groups/global/AllUsers"`}
 		}, check: anon},
 		{id: "T8", mod: func(q *http.Request) { q.Header["content-type"] = []string{"text/html"} }},
-		{id: "T9", url: ps.URL + "&x-amz-meta-rumbu-visibility=public", check: rejOrPrivate},
+		{id: "T9", url: appendVis, check: rejOrPrivate},
+		{id: "T11", url: appendVis, mod: func(q *http.Request) { delete(q.Header, hVis) }, check: rejOrPrivate},
+		{id: "T12", mod: func(q *http.Request) {
+			for k := range q.Header {
+				if strings.HasPrefix(strings.ToLower(k), "x-amz-meta-") {
+					delete(q.Header, k)
+				}
+			}
+		}, check: rejOrPrivate},
 	}
 	for _, cs := range cases {
 		reset()
