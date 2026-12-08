@@ -1,0 +1,277 @@
+## raw observations (non-ok cells, and uri-vs-chi cross-check failures)
+direct E1 "1025 bytes": cell=400 (server) reason="key longer than 1024 bytes" | delivered key "kkkkkkkkkkkk...(len 1025)" | server saw request_uri="/v1/stores/s...(len 1046)"
+direct E2 "1025 bytes": cell=400 (server) reason="key longer than 1024 bytes" | delivered key "kkkkkkkkkkkk...(len 1025)" | server saw request_uri="/v1/stores/s...(len 1046)"
+direct E3 "1025 bytes": cell=400 (server) reason="key longer than 1024 bytes" | delivered key "kkkkkkkkkkkk...(len 1025)" | server saw request_uri="/v1/stores/s...(len 1050)"
+direct E1 "a\\x7fb": cell=400 (server) reason="control byte 0x7f" | delivered key "a\x7fb" | server saw request_uri="/v1/stores/s/objects/a%7Fb"
+direct E2 "a\\x7fb": cell=400 (server) reason="control byte 0x7f" | delivered key "a\x7fb" | server saw request_uri="/v1/stores/s/objects/a%7Fb"
+direct E3 "a\\x7fb": cell=400 (server) reason="control byte 0x7f" | delivered key "a\x7fb" | server saw request_uri="/v1/stores/s/objects?key=a%7Fb"
+direct E1 "a\\x00b (added)": cell=400 (server) reason="control byte 0x00" | delivered key "a\x00b" | server saw request_uri="/v1/stores/s/objects/a%00b"
+direct E2 "a\\x00b (added)": cell=400 (server) reason="control byte 0x00" | delivered key "a\x00b" | server saw request_uri="/v1/stores/s/objects/a%00b"
+direct E3 "a\\x00b (added)": cell=400 (server) reason="control byte 0x00" | delivered key "a\x00b" | server saw request_uri="/v1/stores/s/objects?key=a%00b"
+direct E1 "a\\x1fb (added)": cell=400 (server) reason="control byte 0x1f" | delivered key "a\x1fb" | server saw request_uri="/v1/stores/s/objects/a%1Fb"
+direct E2 "a\\x1fb (added)": cell=400 (server) reason="control byte 0x1f" | delivered key "a\x1fb" | server saw request_uri="/v1/stores/s/objects/a%1Fb"
+direct E3 "a\\x1fb (added)": cell=400 (server) reason="control byte 0x1f" | delivered key "a\x1fb" | server saw request_uri="/v1/stores/s/objects?key=a%1Fb"
+nginx-A E1 "1025 bytes": cell=400 (server) reason="key longer than 1024 bytes" | delivered key "kkkkkkkkkkkk...(len 1025)" | server saw request_uri="/v1/stores/s...(len 1046)"
+nginx-A E2 "1025 bytes": cell=400 (server) reason="key longer than 1024 bytes" | delivered key "kkkkkkkkkkkk...(len 1025)" | server saw request_uri="/v1/stores/s...(len 1046)"
+nginx-A E3 "1025 bytes": cell=400 (server) reason="key longer than 1024 bytes" | delivered key "kkkkkkkkkkkk...(len 1025)" | server saw request_uri="/v1/stores/s...(len 1050)"
+nginx-A E1 "a\\x7fb": cell=400 (server) reason="control byte 0x7f" | delivered key "a\x7fb" | server saw request_uri="/v1/stores/s/objects/a%7Fb"
+nginx-A E2 "a\\x7fb": cell=400 (server) reason="control byte 0x7f" | delivered key "a\x7fb" | server saw request_uri="/v1/stores/s/objects/a%7Fb"
+nginx-A E3 "a\\x7fb": cell=400 (server) reason="control byte 0x7f" | delivered key "a\x7fb" | server saw request_uri="/v1/stores/s/objects?key=a%7Fb"
+nginx-A E1 "a\\x00b (added)": cell=400 status 400 from proxy, server not reached | sent "/v1/stores/s/objects/a%00b" | server saw request_uri="" raw_path="" path="" wildcard="" key= | uri_key_hex==key_hex:true | body=<html>
+<hea...(len 157)
+nginx-A E2 "a\\x00b (added)": cell=400 status 400 from proxy, server not reached | sent "/v1/stores/s/objects/a%00b" | server saw request_uri="" raw_path="" path="" wildcard="" key= | uri_key_hex==key_hex:true | body=<html>
+<hea...(len 157)
+nginx-A E3 "a\\x00b (added)": cell=400 (server) reason="control byte 0x00" | delivered key "a\x00b" | server saw request_uri="/v1/stores/s/objects?key=a%00b"
+nginx-A E1 "a\\x1fb (added)": cell=400 (server) reason="control byte 0x1f" | delivered key "a\x1fb" | server saw request_uri="/v1/stores/s/objects/a%1Fb"
+nginx-A E2 "a\\x1fb (added)": cell=400 (server) reason="control byte 0x1f" | delivered key "a\x1fb" | server saw request_uri="/v1/stores/s/objects/a%1Fb"
+nginx-A E3 "a\\x1fb (added)": cell=400 (server) reason="control byte 0x1f" | delivered key "a\x1fb" | server saw request_uri="/v1/stores/s/objects?key=a%1Fb"
+nginx-B E1 "a//b": cell=REWRITE delivered key "a/b" (hex 612f62), status 200 | sent "/v1/stores/s/objects/a//b" | server saw request_uri="/v1/stores/s/objects/a/b" raw_path="" path="/v1/stores/s/objects/a/b" wildcard="a/b" key="a/b" | uri_key_hex==key_hex:true | body={"route":"/v...(len 236)
+nginx-B E2 "a//b": cell=REWRITE delivered key "a/b" (hex 612f62), status 200 | sent "/v1/stores/s/objects/a%2F%2Fb" | server saw request_uri="/v1/stores/s/objects/a/b" raw_path="" path="/v1/stores/s/objects/a/b" wildcard="a/b" key="a/b" | uri_key_hex==key_hex:true | body={"route":"/v...(len 236)
+nginx-B E1 "/a": cell=REWRITE delivered key "a" (hex 61), status 200 | sent "/v1/stores/s/objects//a" | server saw request_uri="/v1/stores/s/objects/a" raw_path="" path="/v1/stores/s/objects/a" wildcard="a" key="a" | uri_key_hex==key_hex:true | body={"route":"/v...(len 220)
+nginx-B E2 "/a": cell=REWRITE delivered key "a" (hex 61), status 200 | sent "/v1/stores/s/objects/%2Fa" | server saw request_uri="/v1/stores/s/objects/a" raw_path="" path="/v1/stores/s/objects/a" wildcard="a" key="a" | uri_key_hex==key_hex:true | body={"route":"/v...(len 220)
+nginx-B E1 "a/./b": cell=REWRITE delivered key "a/b" (hex 612f62), status 200 | sent "/v1/stores/s/objects/a/./b" | server saw request_uri="/v1/stores/s/objects/a/b" raw_path="" path="/v1/stores/s/objects/a/b" wildcard="a/b" key="a/b" | uri_key_hex==key_hex:true | body={"route":"/v...(len 236)
+nginx-B E2 "a/./b": cell=REWRITE delivered key "a/b" (hex 612f62), status 200 | sent "/v1/stores/s/objects/a%2F.%2Fb" | server saw request_uri="/v1/stores/s/objects/a/b" raw_path="" path="/v1/stores/s/objects/a/b" wildcard="a/b" key="a/b" | uri_key_hex==key_hex:true | body={"route":"/v...(len 236)
+nginx-B E1 "a/../b": cell=REWRITE delivered key "b" (hex 62), status 200 | sent "/v1/stores/s/objects/a/../b" | server saw request_uri="/v1/stores/s/objects/b" raw_path="" path="/v1/stores/s/objects/b" wildcard="b" key="b" | uri_key_hex==key_hex:true | body={"route":"/v...(len 220)
+nginx-B E2 "a/../b": cell=REWRITE delivered key "b" (hex 62), status 200 | sent "/v1/stores/s/objects/a%2F..%2Fb" | server saw request_uri="/v1/stores/s/objects/b" raw_path="" path="/v1/stores/s/objects/b" wildcard="b" key="b" | uri_key_hex==key_hex:true | body={"route":"/v...(len 220)
+nginx-B E1 ".": cell=REWRITE delivered key "" (hex ), status 200 | sent "/v1/stores/s/objects/." | server saw request_uri="/v1/stores/s/objects/" raw_path="" path="/v1/stores/s/objects/" wildcard="" key="" | uri_key_hex==key_hex:true | body={"route":"/v...(len 212)
+nginx-B E2 ".": cell=REWRITE delivered key "" (hex ), status 200 | sent "/v1/stores/s/objects/." | server saw request_uri="/v1/stores/s/objects/" raw_path="" path="/v1/stores/s/objects/" wildcard="" key="" | uri_key_hex==key_hex:true | body={"route":"/v...(len 212)
+nginx-B E1 "..": cell=ERR404 status 404 from proxy, server not reached | sent "/v1/stores/s/objects/.." | server saw request_uri="" raw_path="" path="" wildcard="" key= | uri_key_hex==key_hex:true | body=404 page not found
+
+nginx-B E2 "..": cell=ERR404 status 404 from proxy, server not reached | sent "/v1/stores/s/objects/.." | server saw request_uri="" raw_path="" path="" wildcard="" key= | uri_key_hex==key_hex:true | body=404 page not found
+
+nginx-B E1 "./a": cell=REWRITE delivered key "a" (hex 61), status 200 | sent "/v1/stores/s/objects/./a" | server saw request_uri="/v1/stores/s/objects/a" raw_path="" path="/v1/stores/s/objects/a" wildcard="a" key="a" | uri_key_hex==key_hex:true | body={"route":"/v...(len 220)
+nginx-B E2 "./a": cell=REWRITE delivered key "a" (hex 61), status 200 | sent "/v1/stores/s/objects/.%2Fa" | server saw request_uri="/v1/stores/s/objects/a" raw_path="" path="/v1/stores/s/objects/a" wildcard="a" key="a" | uri_key_hex==key_hex:true | body={"route":"/v...(len 220)
+nginx-B E1 "../a": cell=ERR404 status 404 from proxy, server not reached | sent "/v1/stores/s/objects/../a" | server saw request_uri="" raw_path="" path="" wildcard="" key= | uri_key_hex==key_hex:true | body=404 page not found
+
+nginx-B E2 "../a": cell=ERR404 status 404 from proxy, server not reached | sent "/v1/stores/s/objects/..%2Fa" | server saw request_uri="" raw_path="" path="" wildcard="" key= | uri_key_hex==key_hex:true | body=404 page not found
+
+nginx-B E1 "a/.": cell=REWRITE delivered key "a/" (hex 612f), status 200 | sent "/v1/stores/s/objects/a/." | server saw request_uri="/v1/stores/s/objects/a/" raw_path="" path="/v1/stores/s/objects/a/" wildcard="a/" key="a/" | uri_key_hex==key_hex:true | body={"route":"/v...(len 228)
+nginx-B E2 "a/.": cell=REWRITE delivered key "a/" (hex 612f), status 200 | sent "/v1/stores/s/objects/a%2F." | server saw request_uri="/v1/stores/s/objects/a/" raw_path="" path="/v1/stores/s/objects/a/" wildcard="a/" key="a/" | uri_key_hex==key_hex:true | body={"route":"/v...(len 228)
+nginx-B E1 "a/..": cell=REWRITE delivered key "" (hex ), status 200 | sent "/v1/stores/s/objects/a/.." | server saw request_uri="/v1/stores/s/objects/" raw_path="" path="/v1/stores/s/objects/" wildcard="" key="" | uri_key_hex==key_hex:true | body={"route":"/v...(len 212)
+nginx-B E2 "a/..": cell=REWRITE delivered key "" (hex ), status 200 | sent "/v1/stores/s/objects/a%2F.." | server saw request_uri="/v1/stores/s/objects/" raw_path="" path="/v1/stores/s/objects/" wildcard="" key="" | uri_key_hex==key_hex:true | body={"route":"/v...(len 212)
+nginx-B E1 "a/../../b": cell=ERR404 status 404 from proxy, server not reached | sent "/v1/stores/s/objects/a/../../b" | server saw request_uri="" raw_path="" path="" wildcard="" key= | uri_key_hex==key_hex:true | body=404 page not found
+
+nginx-B E2 "a/../../b": cell=ERR404 status 404 from proxy, server not reached | sent "/v1/stores/s/objects/a%2F..%2F..%2Fb" | server saw request_uri="" raw_path="" path="" wildcard="" key= | uri_key_hex==key_hex:true | body=404 page not found
+
+nginx-B E1 "1025 bytes": cell=400 (server) reason="key longer than 1024 bytes" | delivered key "kkkkkkkkkkkk...(len 1025)" | server saw request_uri="/v1/stores/s...(len 1046)"
+nginx-B E2 "1025 bytes": cell=400 (server) reason="key longer than 1024 bytes" | delivered key "kkkkkkkkkkkk...(len 1025)" | server saw request_uri="/v1/stores/s...(len 1046)"
+nginx-B E3 "1025 bytes": cell=400 (server) reason="key longer than 1024 bytes" | delivered key "kkkkkkkkkkkk...(len 1025)" | server saw request_uri="/v1/stores/s...(len 1050)"
+nginx-B E1 "a\\x7fb": cell=400 (server) reason="control byte 0x7f" | delivered key "a\x7fb" | server saw request_uri="/v1/stores/s/objects/a%7Fb"
+nginx-B E2 "a\\x7fb": cell=400 (server) reason="control byte 0x7f" | delivered key "a\x7fb" | server saw request_uri="/v1/stores/s/objects/a%7Fb"
+nginx-B E3 "a\\x7fb": cell=400 (server) reason="control byte 0x7f" | delivered key "a\x7fb" | server saw request_uri="/v1/stores/s/objects?key=a%7Fb"
+nginx-B E1 "a\\x00b (added)": cell=400 status 400 from proxy, server not reached | sent "/v1/stores/s/objects/a%00b" | server saw request_uri="" raw_path="" path="" wildcard="" key= | uri_key_hex==key_hex:true | body=<html>
+<hea...(len 157)
+nginx-B E2 "a\\x00b (added)": cell=400 status 400 from proxy, server not reached | sent "/v1/stores/s/objects/a%00b" | server saw request_uri="" raw_path="" path="" wildcard="" key= | uri_key_hex==key_hex:true | body=<html>
+<hea...(len 157)
+nginx-B E3 "a\\x00b (added)": cell=400 (server) reason="control byte 0x00" | delivered key "a\x00b" | server saw request_uri="/v1/stores/s/objects?key=a%00b"
+nginx-B E1 "a\\x1fb (added)": cell=400 (server) reason="control byte 0x1f" | delivered key "a\x1fb" | server saw request_uri="/v1/stores/s/objects/a%1Fb"
+nginx-B E2 "a\\x1fb (added)": cell=400 (server) reason="control byte 0x1f" | delivered key "a\x1fb" | server saw request_uri="/v1/stores/s/objects/a%1Fb"
+nginx-B E3 "a\\x1fb (added)": cell=400 (server) reason="control byte 0x1f" | delivered key "a\x1fb" | server saw request_uri="/v1/stores/s/objects?key=a%1Fb"
+nginx-C E1 "1025 bytes": cell=400 (server) reason="key longer than 1024 bytes" | delivered key "kkkkkkkkkkkk...(len 1025)" | server saw request_uri="/v1/stores/s...(len 1046)"
+nginx-C E2 "1025 bytes": cell=400 (server) reason="key longer than 1024 bytes" | delivered key "kkkkkkkkkkkk...(len 1025)" | server saw request_uri="/v1/stores/s...(len 1046)"
+nginx-C E3 "1025 bytes": cell=400 (server) reason="key longer than 1024 bytes" | delivered key "kkkkkkkkkkkk...(len 1025)" | server saw request_uri="/v1/stores/s...(len 1050)"
+nginx-C E1 "a\\x7fb": cell=400 (server) reason="control byte 0x7f" | delivered key "a\x7fb" | server saw request_uri="/v1/stores/s/objects/a%7Fb"
+nginx-C E2 "a\\x7fb": cell=400 (server) reason="control byte 0x7f" | delivered key "a\x7fb" | server saw request_uri="/v1/stores/s/objects/a%7Fb"
+nginx-C E3 "a\\x7fb": cell=400 (server) reason="control byte 0x7f" | delivered key "a\x7fb" | server saw request_uri="/v1/stores/s/objects?key=a%7Fb"
+nginx-C E1 "a\\x00b (added)": cell=400 status 400 from proxy, server not reached | sent "/v1/stores/s/objects/a%00b" | server saw request_uri="" raw_path="" path="" wildcard="" key= | uri_key_hex==key_hex:true | body=<html>
+<hea...(len 157)
+nginx-C E2 "a\\x00b (added)": cell=400 status 400 from proxy, server not reached | sent "/v1/stores/s/objects/a%00b" | server saw request_uri="" raw_path="" path="" wildcard="" key= | uri_key_hex==key_hex:true | body=<html>
+<hea...(len 157)
+nginx-C E3 "a\\x00b (added)": cell=400 (server) reason="control byte 0x00" | delivered key "a\x00b" | server saw request_uri="/v1/stores/s/objects?key=a%00b"
+nginx-C E1 "a\\x1fb (added)": cell=400 (server) reason="control byte 0x1f" | delivered key "a\x1fb" | server saw request_uri="/v1/stores/s/objects/a%1Fb"
+nginx-C E2 "a\\x1fb (added)": cell=400 (server) reason="control byte 0x1f" | delivered key "a\x1fb" | server saw request_uri="/v1/stores/s/objects/a%1Fb"
+nginx-C E3 "a\\x1fb (added)": cell=400 (server) reason="control byte 0x1f" | delivered key "a\x1fb" | server saw request_uri="/v1/stores/s/objects?key=a%1Fb"
+caddy E1 "1025 bytes": cell=400 (server) reason="key longer than 1024 bytes" | delivered key "kkkkkkkkkkkk...(len 1025)" | server saw request_uri="/v1/stores/s...(len 1046)"
+caddy E2 "1025 bytes": cell=400 (server) reason="key longer than 1024 bytes" | delivered key "kkkkkkkkkkkk...(len 1025)" | server saw request_uri="/v1/stores/s...(len 1046)"
+caddy E3 "1025 bytes": cell=400 (server) reason="key longer than 1024 bytes" | delivered key "kkkkkkkkkkkk...(len 1025)" | server saw request_uri="/v1/stores/s...(len 1050)"
+caddy E1 "a\\x7fb": cell=400 (server) reason="control byte 0x7f" | delivered key "a\x7fb" | server saw request_uri="/v1/stores/s/objects/a%7Fb"
+caddy E2 "a\\x7fb": cell=400 (server) reason="control byte 0x7f" | delivered key "a\x7fb" | server saw request_uri="/v1/stores/s/objects/a%7Fb"
+caddy E3 "a\\x7fb": cell=400 (server) reason="control byte 0x7f" | delivered key "a\x7fb" | server saw request_uri="/v1/stores/s/objects?key=a%7Fb"
+caddy E1 "a\\x00b (added)": cell=400 (server) reason="control byte 0x00" | delivered key "a\x00b" | server saw request_uri="/v1/stores/s/objects/a%00b"
+caddy E2 "a\\x00b (added)": cell=400 (server) reason="control byte 0x00" | delivered key "a\x00b" | server saw request_uri="/v1/stores/s/objects/a%00b"
+caddy E3 "a\\x00b (added)": cell=400 (server) reason="control byte 0x00" | delivered key "a\x00b" | server saw request_uri="/v1/stores/s/objects?key=a%00b"
+caddy E1 "a\\x1fb (added)": cell=400 (server) reason="control byte 0x1f" | delivered key "a\x1fb" | server saw request_uri="/v1/stores/s/objects/a%1Fb"
+caddy E2 "a\\x1fb (added)": cell=400 (server) reason="control byte 0x1f" | delivered key "a\x1fb" | server saw request_uri="/v1/stores/s/objects/a%1Fb"
+caddy E3 "a\\x1fb (added)": cell=400 (server) reason="control byte 0x1f" | delivered key "a\x1fb" | server saw request_uri="/v1/stores/s/objects?key=a%1Fb"
+access-route cells differing from objects-route (direct, E1+E2): 0
+
+### direct
+
+| Case | E1 | E2 | E3 |
+| --- | --- | --- | --- |
+| a | ok | ok | ok |
+| a/b | ok | ok | ok |
+| a//b | ok | ok | ok |
+| a/b/ | ok | ok | ok |
+| /a | ok | ok | ok |
+| a%2Fb (literal %) | ok | ok | ok |
+| 100% | ok | ok | ok |
+| a+b | ok | ok | ok |
+| a b | ok | ok | ok |
+| a?b | ok | ok | ok |
+| a#b | ok | ok | ok |
+| a;b | ok | ok | ok |
+| a\b | ok | ok | ok |
+| café NFC | ok | ok | ok |
+| café NFD | ok | ok | ok |
+| 日本/語 | ok | ok | ok |
+| emoji | ok | ok | ok |
+| a/./b | ok | ok | ok |
+| a/../b | ok | ok | ok |
+| . | ok | ok | ok |
+| .. | ok | ok | ok |
+| ./a | ok | ok | ok |
+| ../a | ok | ok | ok |
+| a/. | ok | ok | ok |
+| a/.. | ok | ok | ok |
+| a/../../b | ok | ok | ok |
+| 1024 bytes | ok | ok | ok |
+| 1025 bytes | 400 | 400 | 400 |
+| a\x7fb | 400 | 400 | 400 |
+| a\x00b (added) | 400 | 400 | 400 |
+| a\x1fb (added) | 400 | 400 | 400 |
+
+### nginx-A
+
+| Case | E1 | E2 | E3 |
+| --- | --- | --- | --- |
+| a | ok | ok | ok |
+| a/b | ok | ok | ok |
+| a//b | ok | ok | ok |
+| a/b/ | ok | ok | ok |
+| /a | ok | ok | ok |
+| a%2Fb (literal %) | ok | ok | ok |
+| 100% | ok | ok | ok |
+| a+b | ok | ok | ok |
+| a b | ok | ok | ok |
+| a?b | ok | ok | ok |
+| a#b | ok | ok | ok |
+| a;b | ok | ok | ok |
+| a\b | ok | ok | ok |
+| café NFC | ok | ok | ok |
+| café NFD | ok | ok | ok |
+| 日本/語 | ok | ok | ok |
+| emoji | ok | ok | ok |
+| a/./b | ok | ok | ok |
+| a/../b | ok | ok | ok |
+| . | ok | ok | ok |
+| .. | ok | ok | ok |
+| ./a | ok | ok | ok |
+| ../a | ok | ok | ok |
+| a/. | ok | ok | ok |
+| a/.. | ok | ok | ok |
+| a/../../b | ok | ok | ok |
+| 1024 bytes | ok | ok | ok |
+| 1025 bytes | 400 | 400 | 400 |
+| a\x7fb | 400 | 400 | 400 |
+| a\x00b (added) | 400 | 400 | 400 |
+| a\x1fb (added) | 400 | 400 | 400 |
+
+### nginx-B
+
+| Case | E1 | E2 | E3 |
+| --- | --- | --- | --- |
+| a | ok | ok | ok |
+| a/b | ok | ok | ok |
+| a//b | REWRITE | REWRITE | ok |
+| a/b/ | ok | ok | ok |
+| /a | REWRITE | REWRITE | ok |
+| a%2Fb (literal %) | ok | ok | ok |
+| 100% | ok | ok | ok |
+| a+b | ok | ok | ok |
+| a b | ok | ok | ok |
+| a?b | ok | ok | ok |
+| a#b | ok | ok | ok |
+| a;b | ok | ok | ok |
+| a\b | ok | ok | ok |
+| café NFC | ok | ok | ok |
+| café NFD | ok | ok | ok |
+| 日本/語 | ok | ok | ok |
+| emoji | ok | ok | ok |
+| a/./b | REWRITE | REWRITE | ok |
+| a/../b | REWRITE | REWRITE | ok |
+| . | REWRITE | REWRITE | ok |
+| .. | ERR404 | ERR404 | ok |
+| ./a | REWRITE | REWRITE | ok |
+| ../a | ERR404 | ERR404 | ok |
+| a/. | REWRITE | REWRITE | ok |
+| a/.. | REWRITE | REWRITE | ok |
+| a/../../b | ERR404 | ERR404 | ok |
+| 1024 bytes | ok | ok | ok |
+| 1025 bytes | 400 | 400 | 400 |
+| a\x7fb | 400 | 400 | 400 |
+| a\x00b (added) | 400 | 400 | 400 |
+| a\x1fb (added) | 400 | 400 | 400 |
+
+### nginx-C
+
+| Case | E1 | E2 | E3 |
+| --- | --- | --- | --- |
+| a | ok | ok | ok |
+| a/b | ok | ok | ok |
+| a//b | ok | ok | ok |
+| a/b/ | ok | ok | ok |
+| /a | ok | ok | ok |
+| a%2Fb (literal %) | ok | ok | ok |
+| 100% | ok | ok | ok |
+| a+b | ok | ok | ok |
+| a b | ok | ok | ok |
+| a?b | ok | ok | ok |
+| a#b | ok | ok | ok |
+| a;b | ok | ok | ok |
+| a\b | ok | ok | ok |
+| café NFC | ok | ok | ok |
+| café NFD | ok | ok | ok |
+| 日本/語 | ok | ok | ok |
+| emoji | ok | ok | ok |
+| a/./b | ok | ok | ok |
+| a/../b | ok | ok | ok |
+| . | ok | ok | ok |
+| .. | ok | ok | ok |
+| ./a | ok | ok | ok |
+| ../a | ok | ok | ok |
+| a/. | ok | ok | ok |
+| a/.. | ok | ok | ok |
+| a/../../b | ok | ok | ok |
+| 1024 bytes | ok | ok | ok |
+| 1025 bytes | 400 | 400 | 400 |
+| a\x7fb | 400 | 400 | 400 |
+| a\x00b (added) | 400 | 400 | 400 |
+| a\x1fb (added) | 400 | 400 | 400 |
+
+### caddy
+
+| Case | E1 | E2 | E3 |
+| --- | --- | --- | --- |
+| a | ok | ok | ok |
+| a/b | ok | ok | ok |
+| a//b | ok | ok | ok |
+| a/b/ | ok | ok | ok |
+| /a | ok | ok | ok |
+| a%2Fb (literal %) | ok | ok | ok |
+| 100% | ok | ok | ok |
+| a+b | ok | ok | ok |
+| a b | ok | ok | ok |
+| a?b | ok | ok | ok |
+| a#b | ok | ok | ok |
+| a;b | ok | ok | ok |
+| a\b | ok | ok | ok |
+| café NFC | ok | ok | ok |
+| café NFD | ok | ok | ok |
+| 日本/語 | ok | ok | ok |
+| emoji | ok | ok | ok |
+| a/./b | ok | ok | ok |
+| a/../b | ok | ok | ok |
+| . | ok | ok | ok |
+| .. | ok | ok | ok |
+| ./a | ok | ok | ok |
+| ../a | ok | ok | ok |
+| a/. | ok | ok | ok |
+| a/.. | ok | ok | ok |
+| a/../../b | ok | ok | ok |
+| 1024 bytes | ok | ok | ok |
+| 1025 bytes | 400 | 400 | 400 |
+| a\x7fb | 400 | 400 | 400 |
+| a\x00b (added) | 400 | 400 | 400 |
+| a\x1fb (added) | 400 | 400 | 400 |
+

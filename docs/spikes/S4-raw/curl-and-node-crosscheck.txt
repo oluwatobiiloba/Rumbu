@@ -1,0 +1,71 @@
+# curl --path-as-is cross-check, run against 127.0.0.1:18080 (direct) 18081 (nginx A) 18082 (B) 18083 (C) 18084 (caddy)
+== 18080
+a%2Fb -> /v1/stores/s/objects/a%2Fb | raw_path= /v1/stores/s/objects/a%2Fb | path= /v1/stores/s/objects/a/b | key_hex= 612f62
+a%2F%2Fb -> /v1/stores/s/objects/a%2F%2Fb | raw_path= /v1/stores/s/objects/a%2F%2Fb | path= /v1/stores/s/objects/a//b | key_hex= 612f2f62
+a/./b -> /v1/stores/s/objects/a/./b | raw_path=  | path= /v1/stores/s/objects/a/./b | key_hex= 612f2e2f62
+a%2F..%2Fb -> /v1/stores/s/objects/a%2F..%2Fb | raw_path= /v1/stores/s/objects/a%2F..%2Fb | path= /v1/stores/s/objects/a/../b | key_hex= 612f2e2e2f62
+caf%C3%A9 -> /v1/stores/s/objects/caf%C3%A9 | raw_path=  | path= /v1/stores/s/objects/café | key_hex= 636166c3a9
+cafe%CC%81 -> /v1/stores/s/objects/cafe%CC%81 | raw_path=  | path= /v1/stores/s/objects/café | key_hex= 63616665cc81
+%252E -> /v1/stores/s/objects/%252E | raw_path=  | path= /v1/stores/s/objects/%2E | key_hex= 253245
+. -> /v1/stores/s/objects/. | raw_path=  | path= /v1/stores/s/objects/. | key_hex= 2e
+.. -> /v1/stores/s/objects/.. | raw_path=  | path= /v1/stores/s/objects/.. | key_hex= 2e2e
+a%2F.. -> /v1/stores/s/objects/a%2F.. | raw_path= /v1/stores/s/objects/a%2F.. | path= /v1/stores/s/objects/a/.. | key_hex= 612f2e2e
+== 18081
+a%2Fb -> /v1/stores/s/objects/a%2Fb | raw_path= /v1/stores/s/objects/a%2Fb | path= /v1/stores/s/objects/a/b | key_hex= 612f62
+a%2F%2Fb -> /v1/stores/s/objects/a%2F%2Fb | raw_path= /v1/stores/s/objects/a%2F%2Fb | path= /v1/stores/s/objects/a//b | key_hex= 612f2f62
+a/./b -> /v1/stores/s/objects/a/./b | raw_path=  | path= /v1/stores/s/objects/a/./b | key_hex= 612f2e2f62
+a%2F..%2Fb -> /v1/stores/s/objects/a%2F..%2Fb | raw_path= /v1/stores/s/objects/a%2F..%2Fb | path= /v1/stores/s/objects/a/../b | key_hex= 612f2e2e2f62
+caf%C3%A9 -> /v1/stores/s/objects/caf%C3%A9 | raw_path=  | path= /v1/stores/s/objects/café | key_hex= 636166c3a9
+cafe%CC%81 -> /v1/stores/s/objects/cafe%CC%81 | raw_path=  | path= /v1/stores/s/objects/café | key_hex= 63616665cc81
+%252E -> /v1/stores/s/objects/%252E | raw_path=  | path= /v1/stores/s/objects/%2E | key_hex= 253245
+. -> /v1/stores/s/objects/. | raw_path=  | path= /v1/stores/s/objects/. | key_hex= 2e
+.. -> /v1/stores/s/objects/.. | raw_path=  | path= /v1/stores/s/objects/.. | key_hex= 2e2e
+a%2F.. -> /v1/stores/s/objects/a%2F.. | raw_path= /v1/stores/s/objects/a%2F.. | path= /v1/stores/s/objects/a/.. | key_hex= 612f2e2e
+== 18082
+a%2Fb -> /v1/stores/s/objects/a/b | raw_path=  | path= /v1/stores/s/objects/a/b | key_hex= 612f62
+a%2F%2Fb -> /v1/stores/s/objects/a/b | raw_path=  | path= /v1/stores/s/objects/a/b | key_hex= 612f62
+a/./b -> /v1/stores/s/objects/a/b | raw_path=  | path= /v1/stores/s/objects/a/b | key_hex= 612f62
+a%2F..%2Fb -> /v1/stores/s/objects/b | raw_path=  | path= /v1/stores/s/objects/b | key_hex= 62
+caf%C3%A9 -> /v1/stores/s/objects/caf%C3%A9 | raw_path=  | path= /v1/stores/s/objects/café | key_hex= 636166c3a9
+cafe%CC%81 -> /v1/stores/s/objects/cafe%CC%81 | raw_path=  | path= /v1/stores/s/objects/café | key_hex= 63616665cc81
+%252E -> /v1/stores/s/objects/%252E | raw_path=  | path= /v1/stores/s/objects/%2E | key_hex= 253245
+. -> /v1/stores/s/objects/ | raw_path=  | path= /v1/stores/s/objects/ | key_hex= 
+.. -> non-JSON/proxy response: 404 page not found 
+a%2F.. -> /v1/stores/s/objects/ | raw_path=  | path= /v1/stores/s/objects/ | key_hex= 
+== 18083
+a%2Fb -> /v1/stores/s/objects/a%2Fb | raw_path= /v1/stores/s/objects/a%2Fb | path= /v1/stores/s/objects/a/b | key_hex= 612f62
+a%2F%2Fb -> /v1/stores/s/objects/a%2F%2Fb | raw_path= /v1/stores/s/objects/a%2F%2Fb | path= /v1/stores/s/objects/a//b | key_hex= 612f2f62
+a/./b -> /v1/stores/s/objects/a/./b | raw_path=  | path= /v1/stores/s/objects/a/./b | key_hex= 612f2e2f62
+a%2F..%2Fb -> /v1/stores/s/objects/a%2F..%2Fb | raw_path= /v1/stores/s/objects/a%2F..%2Fb | path= /v1/stores/s/objects/a/../b | key_hex= 612f2e2e2f62
+caf%C3%A9 -> /v1/stores/s/objects/caf%C3%A9 | raw_path=  | path= /v1/stores/s/objects/café | key_hex= 636166c3a9
+cafe%CC%81 -> /v1/stores/s/objects/cafe%CC%81 | raw_path=  | path= /v1/stores/s/objects/café | key_hex= 63616665cc81
+%252E -> /v1/stores/s/objects/%252E | raw_path=  | path= /v1/stores/s/objects/%2E | key_hex= 253245
+. -> /v1/stores/s/objects/. | raw_path=  | path= /v1/stores/s/objects/. | key_hex= 2e
+.. -> /v1/stores/s/objects/.. | raw_path=  | path= /v1/stores/s/objects/.. | key_hex= 2e2e
+a%2F.. -> /v1/stores/s/objects/a%2F.. | raw_path= /v1/stores/s/objects/a%2F.. | path= /v1/stores/s/objects/a/.. | key_hex= 612f2e2e
+== 18084
+a%2Fb -> /v1/stores/s/objects/a%2Fb | raw_path= /v1/stores/s/objects/a%2Fb | path= /v1/stores/s/objects/a/b | key_hex= 612f62
+a%2F%2Fb -> /v1/stores/s/objects/a%2F%2Fb | raw_path= /v1/stores/s/objects/a%2F%2Fb | path= /v1/stores/s/objects/a//b | key_hex= 612f2f62
+a/./b -> /v1/stores/s/objects/a/./b | raw_path=  | path= /v1/stores/s/objects/a/./b | key_hex= 612f2e2f62
+a%2F..%2Fb -> /v1/stores/s/objects/a%2F..%2Fb | raw_path= /v1/stores/s/objects/a%2F..%2Fb | path= /v1/stores/s/objects/a/../b | key_hex= 612f2e2e2f62
+caf%C3%A9 -> /v1/stores/s/objects/caf%C3%A9 | raw_path=  | path= /v1/stores/s/objects/café | key_hex= 636166c3a9
+cafe%CC%81 -> /v1/stores/s/objects/cafe%CC%81 | raw_path=  | path= /v1/stores/s/objects/café | key_hex= 63616665cc81
+%252E -> /v1/stores/s/objects/%252E | raw_path=  | path= /v1/stores/s/objects/%2E | key_hex= 253245
+. -> /v1/stores/s/objects/. | raw_path=  | path= /v1/stores/s/objects/. | key_hex= 2e
+.. -> /v1/stores/s/objects/.. | raw_path=  | path= /v1/stores/s/objects/.. | key_hex= 2e2e
+a%2F.. -> /v1/stores/s/objects/a%2F.. | raw_path= /v1/stores/s/objects/a%2F.. | path= /v1/stores/s/objects/a/.. | key_hex= 612f2e2e
+== plain curl (no --path-as-is) a/../b against direct, request line as sent:
+> GET /v1/stores/s/objects/b HTTP/1.1
+== node new URL(...).pathname
+"a/./b" -> /v1/stores/s/objects/a/b
+"a/../b" -> /v1/stores/s/objects/b
+"a//b" -> /v1/stores/s/objects/a//b
+"." -> /v1/stores/s/objects/
+".." -> /v1/stores/s/
+"%2e" -> /v1/stores/s/objects/
+"%2e%2e" -> /v1/stores/s/
+"./a" -> /v1/stores/s/objects/a
+"a/." -> /v1/stores/s/objects/a/
+"a/.." -> /v1/stores/s/objects/
+"a%2F.." -> /v1/stores/s/objects/a%2F..
+"..%2Fa" -> /v1/stores/s/objects/..%2Fa
