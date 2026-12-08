@@ -1,0 +1,98 @@
+[r2] resume: 1 existing s6 prefix(es); using the latest
+[r2] diag L1 mk1 step 0 sa="" -> ["A/"] trunc=true
+[r2] diag L1 mk1 step 1 sa="A/\U0010ffff" -> ["a-/"] trunc=true
+[r2] diag L1 mk1 step 2 sa="a-/\U0010ffff" -> ["a/"] trunc=true
+[r2] diag L1 mk1 step 3 sa="a/\U0010ffff" -> ["f00/"] trunc=true
+[r2] diag L1 mk1 step 4 sa="f00/\U0010ffff" -> ["f01/"] trunc=true
+[r2] diag L1 mk1 step 5 sa="f01/\U0010ffff" -> ["f02/"] trunc=true
+[r2] diag L1 mk1 step 6 sa="f02/\U0010ffff" -> ["f03/"] trunc=true
+[r2] diag L1 mk1 step 7 sa="f03/\U0010ffff" -> ["f04/"] trunc=true
+[r2] diag L1 mk1 step 8 sa="f04/\U0010ffff" -> ["f05/"] trunc=true
+[r2] diag L1 mk1 step 9 sa="f05/\U0010ffff" -> ["f06/"] trunc=true
+[r2] diag L1 mk1 step 10 sa="f06/\U0010ffff" -> ["f07/"] trunc=true
+[r2] diag L1 mk1 step 11 sa="f07/\U0010ffff" -> ["f08/"] trunc=true
+[r2] diag L1 mk1 step 12 sa="f08/\U0010ffff" -> ["f09/"] trunc=true
+[r2] diag L1 mk1 step 13 sa="f09/\U0010ffff" -> ["f10/"] trunc=true
+[r2] diag L1 mk1 step 14 sa="f10/\U0010ffff" -> ["f11/"] trunc=true
+[r2] diag L1 mk1 step 15 sa="f11/\U0010ffff" -> ["f12/"] trunc=true
+[r2] diag L1 mk1 step 16 sa="f12/\U0010ffff" -> ["f13/"] trunc=true
+[r2] diag L1 mk1 step 17 sa="f13/\U0010ffff" -> ["f14/"] trunc=true
+[r2] diag L1 mk1 step 18 sa="f14/\U0010ffff" -> ["f15/"] trunc=true
+[r2] diag L1 mk1 step 19 sa="f15/\U0010ffff" -> ["f16/"] trunc=true
+[r2] diag L1 mk1 step 20 sa="f16/\U0010ffff" -> ["f17/"] trunc=true
+[r2] diag L1 mk1 step 21 sa="f17/\U0010ffff" -> ["f18/"] trunc=true
+[r2] diag L1 mk1 step 22 sa="f18/\U0010ffff" -> ["f19/"] trunc=true
+[r2] diag L1 mk1 step 23 sa="f19/\U0010ffff" -> ["f20/"] trunc=true
+[r2] diag L1 mk1 step 24 sa="f20/\U0010ffff" -> ["f21/"] trunc=true
+[r2] diag L1 mk1 step 25 sa="f21/\U0010ffff" -> ["f22/"] trunc=true
+[r2] diag L1 mk1 step 26 sa="f22/\U0010ffff" -> ["f23/"] trunc=true
+[r2] diag L1 mk1 step 27 sa="f23/\U0010ffff" -> ["f24/"] trunc=true
+[r2] diag L1 mk1 step 28 sa="f24/\U0010ffff" -> ["f25/"] trunc=true
+[r2] diag L1 mk1 step 29 sa="f25/\U0010ffff" -> ["f26/"] trunc=true
+[r2] diag L1 mk1 step 30 sa="f26/\U0010ffff" -> ["f27/"] trunc=true
+[r2] diag L1 mk1 step 31 sa="f27/\U0010ffff" -> ["f28/"] trunc=true
+[r2] diag L1 mk1 step 32 sa="f28/\U0010ffff" -> ["f29/"] trunc=true
+[r2] diag L1 mk1 step 33 sa="f29/\U0010ffff" -> ["f30/"] trunc=true
+[r2] diag L1 mk1 step 34 sa="f30/\U0010ffff" -> ["f31/"] trunc=true
+[r2] diag L1 mk1 step 35 sa="f31/\U0010ffff" -> ["f32/"] trunc=true
+[r2] diag L1 mk1 step 36 sa="f32/\U0010ffff" -> ["f33/"] trunc=true
+[r2] diag L1 mk1 step 37 sa="f33/\U0010ffff" -> ["f34/"] trunc=true
+[r2] diag L1 mk1 step 38 sa="f34/\U0010ffff" -> ["f35/"] trunc=true
+[r2] diag L1 mk1 step 39 sa="f35/\U0010ffff" -> ["f36/"] trunc=true
+[r2] diag L1 mk1 step 40 sa="f36/\U0010ffff" -> ["f37/"] trunc=true
+[r2] diag L1 mk1 step 41 sa="f37/\U0010ffff" -> ["f38/"] trunc=true
+[r2] diag L1 mk1 step 42 sa="f38/\U0010ffff" -> ["f39/"] trunc=true
+[r2] diag L1 mk1 step 43 sa="f39/\U0010ffff" -> ["f40/"] trunc=true
+[r2] diag L1 mk1 step 44 sa="f40/\U0010ffff" -> ["f41/"] trunc=true
+[r2] diag L1 mk1 step 45 sa="f41/\U0010ffff" -> ["s p/"] trunc=true
+[r2] diag L1 mk1 step 46 sa="s p/\U0010ffff" -> ["t~/"] trunc=true
+[r2] diag L1 mk1 step 47 sa="t~/\U0010ffff" -> ["é/"] trunc=true
+[r2] diag L1 mk1 step 48 sa="é/\U0010ffff" -> [] trunc=false
+[r2] diag L1 mk7 tok page 0 (7 items, trunc=true): ["A/" "a-/" "a/" "a0/" "f00/" "f01/" "f02/"]
+[r2] diag L1 mk7 tok page 1 (7 items, trunc=true): ["f03/" "f04/" "f05/" "f06/" "f07/" "f08/" "f09/"]
+[r2] diag L1 mk7 tok page 2 (7 items, trunc=true): ["f10/" "f11/" "f12/" "f13/" "f14/" "f15/" "f16/"]
+[r2] diag L1 mk7 tok page 3 (7 items, trunc=true): ["f17/" "f18/" "f19/" "f20/" "f21/" "f22/" "f23/"]
+[r2] diag L1 mk7 tok page 4 (7 items, trunc=true): ["f24/" "f25/" "f26/" "f27/" "f28/" "f29/" "f30/"]
+[r2] diag L1 mk7 tok page 5 (7 items, trunc=true): ["f31/" "f32/" "f33/" "f34/" "f35/" "f36/" "f37/"]
+[r2] diag L1 mk7 tok page 6 (7 items, trunc=true): ["é/" "f38/" "f39/" "f40/" "f41/" "s p/" "t~/"]
+[r2] diag L1 mk7 tok page 7 (0 items, trunc=false): []
+[r2] diag flat list under "é"/: 441 keys (expected 500) err=false
+[r2] diag flat list under "é"/: 441 keys (expected 500) err=false
+[r2] diag level-1 CommonPrefixes containing either e-acute form: ["é/"]
+[r2] diag same, as hex bytes: [65cc812f]
+[r2] diag list a/<NFC>/ attempt 0: ok
+[r2] diag list a/<NFC>/ attempt 1: ok
+[r2] diag list a/<NFC>/ attempt 2: ok
+[r2] diag list a/<NFC>/ attempt 3: ok
+[r2] diag list a/<NFC>/ attempt 4: ok
+[r2] diag list a/<NFC>/ attempt 5: ok
+[r2] diag files "a/a/" mk1 step 0 sa="" -> ["A"] trunc=true
+[r2] diag files "a/a/" mk1 step 1 sa="A" -> ["Z"] trunc=true
+[r2] diag files "a/a/" mk1 step 2 sa="Z" -> ["a-"] trunc=true
+[r2] diag files "a/a/" mk1 step 3 sa="a-" -> ["a0"] trunc=true
+[r2] diag files "a/a/" mk1 step 4 sa="a0" -> ["a"] trunc=true
+[r2] diag files "a/a/" mk1 step 5 sa="a" -> ["a-"] trunc=true
+[r2] diag files "a/a/": cursor repeated, stopping
+[r2] diag files "a/é/" mk1 step 0 sa="" -> ["/"] trunc=true
+[r2] diag files "a/é/" mk1 step 1 sa="/\U0010ffff" -> ["/"] trunc=true
+[r2] diag files "a/é/": cursor repeated, stopping
+[r2] diag burst of 2400 lists at 16 workers: failures after retry=map[], client retries=0
+[r2] diag raw flat a/a/ mk1000: CommonPrefixes=[] Contents=["A" "Z" "a-" "a0" "a" "b" "s p" "t~" "é"] trunc=false
+[r2] diag raw flat a/a/ mk1000: non-ASCII entries as hex: [c3a9]
+[r2] diag raw delim a/a/ mk1000: CommonPrefixes=[] Contents=["A" "Z" "a-" "a0" "a" "b" "s p" "t~" "é"] trunc=false
+[r2] diag raw delim a/a/ mk1000: non-ASCII entries as hex: [c3a9]
+[r2] diag raw delim level-1 mk1000 (CPs relative): CommonPrefixes=["A/" "a-/" "a/" "a0/" "f00/" "f01/" "f02/" "f03/" "f04/" "f05/" "f06/" "f07/" "f08/" "f09/" "f10/" "f11/" "f12/" "f13/" "f14/" "f15/" "f16/" "f17/" "f18/" "f19/" "f20/" "f21/" "f22/" "f23/" "f24/" "f25/" "f26/" "f27/" "f28/" "f29/" "f30/" "f31/" "f32/" "f33/" "f34/" "f35/" "f36/" "f37/" "f38/" "f39/" "f40/" "f41/" "s p/" "t~/" "é/"] Contents=[] trunc=false
+[r2] diag raw delim level-1 mk1000 (CPs relative): non-ASCII entries as hex: [65cc812f]
+[r2] diag raw delim a/ mk1000 (mixed folder): CommonPrefixes=["A/" "a-/" "a/" "a0/" "f00/" "f01/" "f02/" "f03/" "f04/" "f05/" "f06/" "f07/" "f08/" "f09/" "f10/" "f11/" "f12/" "f13/" "f14/" "f15/" "f16/" "f17/" "f18/" "f19/" "f20/" "f21/" "f22/" "f23/" "f24/" "f25/" "f26/" "f27/" "f28/" "f29/" "f30/" "f31/" "f32/" "f33/" "f34/" "f35/" "f36/" "f37/" "f38/" "f39/" "f40/" "f41/" "s p/" "t~/" "é/" "é/"] Contents=["A" "a-" "a0" "a" "s p" "t~" "é"] trunc=false
+[r2] diag raw delim a/ mk1000 (mixed folder): non-ASCII entries as hex: [65cc81 65cc812f c3a92f]
+[r2] diag raw delim a/<NFC>/ mk5: error no-response: operation error S3: ListObjectsV2, https response error StatusCode: 0, RequestID: , HostID: , canceled, context deadline exceeded
+[r2] diag raw delim a/<NFD>/ mk5: CommonPrefixes=[] Contents=["A" "Z" "a-" "a0" "a"] trunc=true
+[r2] diag raw flat a/<NFC>/<NFC>/ mk1000: CommonPrefixes=[] Contents=[] trunc=false
+[r2] diag NFC-prefix a/<NFC>/ mk5: error after 30.002s: no-response: operation error S3: ListObjectsV2, https response error StatusCode: 0, RequestID: , HostID: , canceled, context deadline exceeded
+[r2] diag NFC-prefix a/<NFC>/ mk5: error after 30.001s: no-response: operation error S3: ListObjectsV2, https response error StatusCode: 0, RequestID: , HostID: , canceled, context deadline exceeded
+[r2] diag NFC-prefix a/<NFC>/ mk5: error after 30.001s: no-response: operation error S3: ListObjectsV2, https response error StatusCode: 0, RequestID: , HostID: , canceled, context deadline exceeded
+[r2] diag NFC-prefix a/<NFC>/ mk1: 1 items in 315ms
+[r2] diag NFC-prefix a/<NFC>/ mk7: 3 items in 284ms
+[r2] diag NFC-prefix a/<NFC>/ mk1000: 3 items in 265ms
+[r2] diag NFD-prefix a/<NFD>/ mk5: 5 items in 275ms
+[r2] diag NFD-prefix a/<NFD>/ mk1000: 9 items in 233ms

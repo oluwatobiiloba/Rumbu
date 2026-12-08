@@ -1,0 +1,65 @@
+[r2] resume: 1 existing s6 prefix(es); using the latest
+[r2] PUT: 0 keys (25000 core + 8 mixed), failures=0
+[r2] CUR-L3-1: ANOMALY dup=63 gap=396 unexpected=17 order=0 err=63 jobs=64 pages=325
+[r2]   ANOM CUR-L3-1 a/é/: error repeated cursor, walk stopped (last entry "spike/s6/20261208T102115/a/é//" cp=true)
+[r2]   ANOM CUR-L3-1 a/é/: duplicate "\"a/é//\"" x2
+[r2]   ANOM CUR-L3-1 a/é/: unexpected "\"a/é//\""
+[r2]   ANOM CUR-L3-1 a/é/: missing "\"a/é/A\""
+[r2]   ANOM CUR-L3-1 a/é/: missing "\"a/é/Z\""
+[r2]   ANOM CUR-L3-1 a/é/: missing "\"a/é/a\""
+[r2]   ANOM CUR-L3-1 a/é/: missing "\"a/é/a-\""
+[r2]   ANOM CUR-L3-1 a/é/: missing "\"a/é/a0\""
+[r2]   ANOM CUR-L3-1 a/é/: missing "\"a/é/b\""
+[r2]   ANOM CUR-L3-1 a/é/: missing "\"a/é/é\""
+[r2] TOK-REPLAY: 275 of 275 replays identical (page 0 re-request, and each token re-issued twice); level-1 page-1 token len=134 sha256[:8]=46a7f48f; tokens repeated within one listing=0; tokens embedding the last key in plain, base64 or hex=0
+[r2] TOK-MAXKEYS: accepted, ANOMALY position items=1
+[r2] TOK-PREFIX: accepted items=0 first-is-start-of-new-prefix=false
+[r2] SA+TOK: early=token wins late=StartAfter wins
+[r2] MUT-TOK: accepted; added-after seen 3/3, added-before seen 0/3, original-after missing 0, repeats 0
+[r2] MUT-SA: accepted; added-after seen 3/3, added-before seen 0/3, original-after missing 0, repeats 0
+[r2] EMPTY: ANOMALY trunc-with-empty-page=0 trunc-then-empty-next=2 of 779 pages | StartAfter past end: items=0 trunc=false
+[r2] DEL: ok 25022 keys in 26 batches, per-key errors=0, left after batches=0, prefix empty=true
+[r2] requests=783 transient/throttle retries=0
+
+| Case | garage | seaweedfs | aws | r2 | b2 | gcs |
+| --- | --- | --- | --- | --- | --- | --- |
+| PUT | not run (no account yet) | not run (no account yet) | not run (credentials pending) | reused existing keys from the interrupted run | not run (no account yet) | not run (no account yet) |
+| LV1-1000 | not run (no account yet) | not run (no account yet) | not run (credentials pending) | not run | not run (no account yet) | not run (no account yet) |
+| LV1-7 | not run (no account yet) | not run (no account yet) | not run (credentials pending) | not run | not run (no account yet) | not run (no account yet) |
+| LV1-1 | not run (no account yet) | not run (no account yet) | not run (credentials pending) | not run | not run (no account yet) | not run (no account yet) |
+| LV2-1000 | not run (no account yet) | not run (no account yet) | not run (credentials pending) | not run | not run (no account yet) | not run (no account yet) |
+| LV2-7 | not run (no account yet) | not run (no account yet) | not run (credentials pending) | not run | not run (no account yet) | not run (no account yet) |
+| LV2-1 | not run (no account yet) | not run (no account yet) | not run (credentials pending) | not run | not run (no account yet) | not run (no account yet) |
+| LV3-1000 | not run (no account yet) | not run (no account yet) | not run (credentials pending) | not run | not run (no account yet) | not run (no account yet) |
+| LV3-7 | not run (no account yet) | not run (no account yet) | not run (credentials pending) | not run | not run (no account yet) | not run (no account yet) |
+| LV3-1 | not run (no account yet) | not run (no account yet) | not run (credentials pending) | not run | not run (no account yet) | not run (no account yet) |
+| LV3-10 | not run (no account yet) | not run (no account yet) | not run (credentials pending) | not run | not run (no account yet) | not run (no account yet) |
+| FLAT-1000 | not run (no account yet) | not run (no account yet) | not run (credentials pending) | not run | not run (no account yet) | not run (no account yet) |
+| FLAT-7 | not run (no account yet) | not run (no account yet) | not run (credentials pending) | not run | not run (no account yet) | not run (no account yet) |
+| MIX-7 | not run (no account yet) | not run (no account yet) | not run (credentials pending) | not run | not run (no account yet) | not run (no account yet) |
+| SA-CP | not run (no account yet) | not run (no account yet) | not run (credentials pending) | not run | not run (no account yet) | not run (no account yet) |
+| SA-CPMAX | not run (no account yet) | not run (no account yet) | not run (credentials pending) | not run | not run (no account yet) | not run (no account yet) |
+| SA-KEY | not run (no account yet) | not run (no account yet) | not run (credentials pending) | not run | not run (no account yet) | not run (no account yet) |
+| CUR-L1-7 | not run (no account yet) | not run (no account yet) | not run (credentials pending) | not run | not run (no account yet) | not run (no account yet) |
+| CUR-L2-7 | not run (no account yet) | not run (no account yet) | not run (credentials pending) | not run | not run (no account yet) | not run (no account yet) |
+| CUR-L3-7 | not run (no account yet) | not run (no account yet) | not run (credentials pending) | not run | not run (no account yet) | not run (no account yet) |
+| CUR-L3-1 | not run (no account yet) | not run (no account yet) | not run (credentials pending) | ANOMALY dup=63 gap=396 unexpected=17 order=0 err=63 jobs=64 pages=325 | not run (no account yet) | not run (no account yet) |
+| TOK-REPLAY | not run (no account yet) | not run (no account yet) | not run (credentials pending) | ok 275/275 identical | not run (no account yet) | not run (no account yet) |
+| TOK-MAXKEYS | not run (no account yet) | not run (no account yet) | not run (credentials pending) | accepted, ANOMALY position items=1 | not run (no account yet) | not run (no account yet) |
+| TOK-PREFIX | not run (no account yet) | not run (no account yet) | not run (credentials pending) | accepted items=0 first-is-start-of-new-prefix=false | not run (no account yet) | not run (no account yet) |
+| SA+TOK-early | not run (no account yet) | not run (no account yet) | not run (credentials pending) | token wins | not run (no account yet) | not run (no account yet) |
+| SA+TOK-late | not run (no account yet) | not run (no account yet) | not run (credentials pending) | StartAfter wins | not run (no account yet) | not run (no account yet) |
+| MUT-TOK | not run (no account yet) | not run (no account yet) | not run (credentials pending) | accepted; added-after seen 3/3, added-before seen 0/3, original-after missing 0, repeats 0 | not run (no account yet) | not run (no account yet) |
+| MUT-SA | not run (no account yet) | not run (no account yet) | not run (credentials pending) | accepted; added-after seen 3/3, added-before seen 0/3, original-after missing 0, repeats 0 | not run (no account yet) | not run (no account yet) |
+| EMPTY | not run (no account yet) | not run (no account yet) | not run (credentials pending) | ANOMALY trunc-with-empty-page=0 trunc-then-empty-next=2 of 779 pages | not run (no account yet) | not run (no account yet) |
+| DEL | not run (no account yet) | not run (no account yet) | not run (credentials pending) | ok 25022 keys in 26 batches, per-key errors=0, left after batches=0, prefix empty=true | not run (no account yet) | not run (no account yet) |
+
+Details:
+- TOK-REPLAY / r2: 275 of 275 replays identical (page 0 re-request, and each token re-issued twice); level-1 page-1 token len=134 sha256[:8]=46a7f48f; tokens repeated within one listing=0; tokens embedding the last key in plain, base64 or hex=0
+- TOK-MAXKEYS / r2: token from MaxKeys=7 reused with MaxKeys=1; entry differs from the 8th expected
+- TOK-PREFIX / r2: level-1 token used with Prefix of one folder; accepted means the token does not bind the prefix
+- SA+TOK-early / r2: StartAfter is the first entry (before the token position), sent with the page-1 token (position after entry 7)
+- SA+TOK-late / r2: StartAfter is entry 21 plus U+10FFFF (after the token position), sent with the page-1 token
+- MUT-TOK / r2: replay after adding 3 entries before and 3 after the cursor position (recorded, not asserted)
+- MUT-SA / r2: replay after adding 3 entries before and 3 after the cursor position (recorded, not asserted)
+- EMPTY / r2: StartAfter past the last key: items=0 trunc=false
