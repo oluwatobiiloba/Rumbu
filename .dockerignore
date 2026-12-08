@@ -1,0 +1,10 @@
+.git
+.superpowers
+docs
+dist
+spikes
+test
+*.test
+*.out
+.env*
+rumbu

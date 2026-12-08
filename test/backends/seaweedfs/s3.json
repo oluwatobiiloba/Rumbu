@@ -1,0 +1,11 @@
+{
+  "identities": [
+    {
+      "name": "rumbu-ci",
+      "credentials": [
+        { "accessKey": "rumbu-ci", "secretKey": "rumbu-ci-secret-not-real" }
+      ],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}
