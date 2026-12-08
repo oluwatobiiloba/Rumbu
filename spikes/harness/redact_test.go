@@ -1,6 +1,8 @@
 package harness
 
 import (
+	"encoding/json"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -47,5 +49,54 @@ func TestRedactEscapedSecret(t *testing.T) {
 	RegisterSecret(secret)
 	if got := Redact("x=abc%2Fdef%2Bghi"); strings.Contains(got, "abc%2F") {
 		t.Errorf("escaped secret leaked: %s", got)
+	}
+}
+
+func TestRedactTable(t *testing.T) {
+	const ak = "AKIATABLEKEY0000001"
+	RegisterSecret(ak)
+	cases := []struct{ name, in, want string }{
+		{"xml SignatureProvided", "<SignatureProvided>abc123==</SignatureProvided>", "<SignatureProvided>[redacted]</SignatureProvided>"},
+		{"xml StringToSign multiline", "<StringToSign>AWS4-HMAC\n2026\nxyz</StringToSign>", "<StringToSign>[redacted]</StringToSign>"},
+		{"xml StringToSignBytes", "<StringToSignBytes>41 57 53</StringToSignBytes>", "<StringToSignBytes>[redacted]</StringToSignBytes>"},
+		{"xml CanonicalRequest", "<CanonicalRequest>GET\n/k</CanonicalRequest>", "<CanonicalRequest>[redacted]</CanonicalRequest>"},
+		{"xml CanonicalRequestBytes", "<CanonicalRequestBytes>47 45</CanonicalRequestBytes>", "<CanonicalRequestBytes>[redacted]</CanonicalRequestBytes>"},
+		{"xml AWSAccessKeyId", "<AWSAccessKeyId>SOMEOTHERKEY</AWSAccessKeyId>", "<AWSAccessKeyId>[redacted]</AWSAccessKeyId>"},
+		{"xml case-insensitive", "<signatureprovided>zzz</signatureprovided>", "<signatureprovided>[redacted]</signatureprovided>"},
+		{"authorization v4", "Authorization: AWS4-HMAC-SHA256 Credential=OTHERKEY/20261208/auto/s3/aws4_request, SignedHeaders=host, Signature=0123abcd",
+			"Authorization: AWS4-HMAC-SHA256 Credential=[redacted], SignedHeaders=host, Signature=[redacted]"},
+		{"authorization v2", "Authorization: AWS OTHERKEY:c2lnbmF0dXJl=", "Authorization: AWS [redacted]"},
+		{"goog params", "?X-Goog-Signature=beef&X-Goog-Credential=sa%40p.iam%2F2026&X-Goog-Date=1", "?X-Goog-Signature=[redacted]&X-Goog-Credential=[redacted]&X-Goog-Date=1"},
+		{"v2 query", "?AWSAccessKeyId=OTHERKEY&Expires=1&Signature=a%2Bb%3D", "?AWSAccessKeyId=[redacted]&Expires=1&Signature=[redacted]"},
+		{"lowercase param", "x-amz-signature=ff&X-AMZ-CREDENTIAL=k", "x-amz-signature=[redacted]&X-AMZ-CREDENTIAL=[redacted]"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := Redact(c.in); got != c.want {
+				t.Errorf("got %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+func TestRedactSecretEncodings(t *testing.T) {
+	const secret = "ab/cd+ef=gh&ij"
+	RegisterSecret(secret)
+	cases := map[string]string{
+		"raw":              secret,
+		"query upper":      url.QueryEscape(secret),
+		"query lower":      lowerPct(url.QueryEscape(secret)),
+		"path upper":       url.PathEscape(secret),
+		"path lower":       lowerPct(url.PathEscape(secret)),
+		"json":             `ab\/cd+ef=gh&ij`,
+		"json via marshal": func() string { b, _ := json.Marshal(secret); return string(b[1 : len(b)-1]) }(),
+	}
+	for name, enc := range cases {
+		t.Run(name, func(t *testing.T) {
+			got := Redact("key=" + enc + ";end")
+			if want := "key=[redacted];end"; got != want {
+				t.Errorf("got %q, want %q", got, want)
+			}
+		})
 	}
 }
