@@ -542,6 +542,7 @@ func runTarget(t *target) (rs []harness.Result) {
 	sort.Strings(all)
 	t.all = all
 	if os.Getenv("S6_DIAG") != "" {
+		// diag returns before the deferred cleanup: it must never PUT.
 		diag(t, pfx, folders, all)
 		return nil
 	}
