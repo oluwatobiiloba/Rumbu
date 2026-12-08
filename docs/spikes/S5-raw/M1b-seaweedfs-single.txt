@@ -4,15 +4,19 @@
   "Load": "single",
   "OK": false,
   "Outcome": "operation error S3: PutObject, compute input header checksum failed, unseekable stream is not supported without TLS and trailing checksum",
-  "WallSec": 0.00451219,
-  "CgroupPeakMiB": 5.328125,
-  "ProxyMaxRSSMiB": 9.72265625,
-  "ClientMaxRSSMiB": 8.80859375,
+  "WallSec": 0.002156765,
+  "CgroupPeakMiB": 4.76953125,
+  "ProxyMaxRSSMiB": 9.73828125,
+  "ClientMaxRSSMiB": 8.7109375,
   "NumGC": 0,
   "GCCPUFraction": 0,
   "PartsPerUpload": null,
   "Uploads": [
     "one: HTTP 502"
-  ]
+  ],
+  "HandlerLog": [
+    "spike/s5/20261208T094152/M1b-single/one: 502 operation error S3: PutObject, compute input header checksum failed, unseekable stream is not supported without TLS and trailing checksum (parts started 1)"
+  ],
+  "AbortCheck": null
 }
 container-exit-code=0 oom-killed=false memory-limit=128m GOMEMLIMIT=100MiB

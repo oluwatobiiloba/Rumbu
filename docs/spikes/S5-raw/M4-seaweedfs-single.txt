@@ -4,17 +4,21 @@
   "Load": "single",
   "OK": true,
   "Outcome": "",
-  "WallSec": 3.084458805,
-  "CgroupPeakMiB": 58.85546875,
-  "ProxyMaxRSSMiB": 62.60546875,
-  "ClientMaxRSSMiB": 9.08203125,
+  "WallSec": 4.066097664,
+  "CgroupPeakMiB": 59.49609375,
+  "ProxyMaxRSSMiB": 62.66015625,
+  "ClientMaxRSSMiB": 9.109375,
   "NumGC": 5,
-  "GCCPUFraction": 0.000516374665253244,
+  "GCCPUFraction": 0.00039670147173794223,
   "PartsPerUpload": [
     128
   ],
   "Uploads": [
     "one: size 1073741824 ok, sha256 ok, etag c8981a5aa2e0532c0584a9c2dc4e07f2-128 (server parts 0)"
-  ]
+  ],
+  "HandlerLog": [
+    "spike/s5/20261208T094205/M4-single/one: 200 parts 0"
+  ],
+  "AbortCheck": null
 }
 container-exit-code=0 oom-killed=false memory-limit=128m GOMEMLIMIT=100MiB

@@ -4,15 +4,19 @@
   "Load": "single",
   "OK": false,
   "Outcome": "operation error S3: PutObject, failed to compute payload hash: failed to seek body to start, request stream is not seekable",
-  "WallSec": 2.824550333,
-  "CgroupPeakMiB": 5.8203125,
-  "ProxyMaxRSSMiB": 9.69921875,
-  "ClientMaxRSSMiB": 8.828125,
+  "WallSec": 2.655949499,
+  "CgroupPeakMiB": 5.390625,
+  "ProxyMaxRSSMiB": 10.125,
+  "ClientMaxRSSMiB": 8.8671875,
   "NumGC": 0,
   "GCCPUFraction": 0,
   "PartsPerUpload": null,
   "Uploads": [
     "one: HTTP 502"
-  ]
+  ],
+  "HandlerLog": [
+    "spike/s5/20261208T094153/M2-single/one: 502 operation error S3: PutObject, failed to compute payload hash: failed to seek body to start, request stream is not seekable (parts started 1)"
+  ],
+  "AbortCheck": null
 }
 container-exit-code=0 oom-killed=false memory-limit=128m GOMEMLIMIT=100MiB

@@ -1,0 +1,24 @@
+{
+  "Case": "M3-abort",
+  "Target": "garage",
+  "Load": "abort",
+  "OK": true,
+  "Outcome": "",
+  "WallSec": 0.058738873,
+  "CgroupPeakMiB": 22.6796875,
+  "ProxyMaxRSSMiB": 27.58984375,
+  "ClientMaxRSSMiB": 8.453125,
+  "NumGC": 2,
+  "GCCPUFraction": 0.003044816632558136,
+  "PartsPerUpload": null,
+  "Uploads": null,
+  "HandlerLog": [
+    "spike/s5/20261208T094143/M3-abort-abort/ab: 502 request body broke after 2 parts: unexpected EOF (parts started 2)"
+  ],
+  "AbortCheck": [
+    "client saw: status 0, body \"client error: Put \\\"http://127.0.0.1:36197/spike/s5/20261208T094143/M3-abort-abort/ab\\\": client dropped the connection\"",
+    "HeadObject: not found (expected)",
+    "ListMultipartUploads under prefix: 0 in progress"
+  ]
+}
+container-exit-code=0 oom-killed=false memory-limit=128m GOMEMLIMIT=100MiB

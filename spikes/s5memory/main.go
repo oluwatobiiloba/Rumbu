@@ -52,6 +52,7 @@ type upload struct {
 	Key    string `json:"key"`
 	Size   int64  `json:"size"`
 	Seed   uint64 `json:"seed"`
+	Drop   bool   `json:"drop,omitempty"`
 	Status int    `json:"status"`
 	Body   string `json:"body,omitempty"`
 	MD5    string `json:"md5,omitempty"`
@@ -105,12 +106,34 @@ func (p *prngReader) Read(b []byte) (int, error) {
 	return len(b), nil
 }
 
+// dropReader turns the end of the stream into a hard error, so net/http aborts
+// the request and closes the connection without sending the final chunk.
+type dropReader struct{ r io.Reader }
+
+func (d *dropReader) Read(b []byte) (int, error) {
+	n, err := d.r.Read(b)
+	if errors.Is(err, io.EOF) {
+		return n, errors.New("client dropped the connection")
+	}
+	return n, err
+}
+
 // ---------- client ----------
 
 func loadPlan(load string) []upload {
 	switch load {
 	case "single":
 		return []upload{{Key: "one", Size: 1024 * mib, Seed: 1}}
+	case "abort":
+		// Declared as a 20 MiB body, but the client breaks the connection when
+		// the generator runs dry (Drop), instead of ending the chunked body.
+		return []upload{{Key: "ab", Size: 20 * mib, Seed: 7, Drop: true}}
+	case "sixteen":
+		var out []upload
+		for i := 0; i < 16; i++ {
+			out = append(out, upload{Key: "s" + strconv.Itoa(i), Size: 64 * mib, Seed: uint64(30 + i)})
+		}
+		return out
 	default:
 		var out []upload
 		for i := 0; i < 4; i++ {
@@ -128,7 +151,11 @@ func clientMain(addr, load string) {
 		go func(u *upload) {
 			defer wg.Done()
 			m5, s256 := md5.New(), sha256.New()
-			body := io.TeeReader(newPRNG(u.Seed, u.Size), io.MultiWriter(m5, s256))
+			var src io.Reader = newPRNG(u.Seed, u.Size)
+			if u.Drop {
+				src = &dropReader{r: src}
+			}
+			body := io.TeeReader(src, io.MultiWriter(m5, s256))
 			// Hide the concrete type so net/http cannot learn the length: chunked.
 			req, _ := http.NewRequest(http.MethodPut, "http://"+addr+"/"+os.Getenv("S5_PREFIX")+u.Key, struct{ io.Reader }{body})
 			req.ContentLength = -1
@@ -179,7 +206,8 @@ func newEnv(target string) env {
 // opaque hides Seeker/Len so the SDK sees a plain stream.
 type opaque struct{ io.Reader }
 
-func (e env) handler(caseID string) http.Handler {
+func (e env) handler(caseID string, hlog *handlerLog) http.Handler {
+	caseID = strings.SplitN(caseID, "-", 2)[0]
 	sem := semaphore.NewWeighted(budget)
 	pool := &bufPool{}
 	tm := transfermanager.New(e.client, func(o *transfermanager.Options) {
@@ -210,16 +238,31 @@ func (e env) handler(caseID string) http.Handler {
 			_, err = e.client.PutObject(ctx, &s3.PutObjectInput{Bucket: &e.bucket, Key: &key, Body: opaque{r.Body}, ContentLength: aws.Int64(n)})
 			res.Parts = 1
 		case "M3":
-			res.Parts, err = e.multipart(ctx, key, r.Body, sem, pool)
+			res.Parts, err = e.multipart(r.Context(), key, r.Body, sem, pool)
 		case "M4":
 			_, err = tm.UploadObject(ctx, &transfermanager.UploadObjectInput{Bucket: &e.bucket, Key: &key, Body: opaque{r.Body}})
 		}
 		if err != nil {
-			http.Error(w, harness.Redact(err.Error()), http.StatusBadGateway)
+			msg := harness.Redact(err.Error())
+			hlog.add(fmt.Sprintf("%s: 502 %s (parts started %d)", key, msg, res.Parts))
+			http.Error(w, msg, http.StatusBadGateway)
 			return
 		}
+		hlog.add(fmt.Sprintf("%s: 200 parts %d", key, res.Parts))
 		_ = json.NewEncoder(w).Encode(res)
 	})
+}
+
+type handlerLog struct {
+	mu    sync.Mutex
+	lines []string
+}
+
+func (h *handlerLog) add(s string) { h.mu.Lock(); h.lines = append(h.lines, s); h.mu.Unlock() }
+func (h *handlerLog) snapshot() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]string(nil), h.lines...)
 }
 
 type bufPool struct {
@@ -277,14 +320,20 @@ func (e env) multipart(ctx context.Context, key string, body io.Reader, sem *sem
 			break
 		}
 		buf := pool.get()
-		got, rerr := io.ReadFull(body, buf)
-		if got == 0 || (rerr != nil && !errors.Is(rerr, io.ErrUnexpectedEOF) && !errors.Is(rerr, io.EOF)) {
+		got, rerr := readFill(body, buf)
+		// io.EOF means the body ended cleanly. Anything else, including
+		// io.ErrUnexpectedEOF from a dropped chunked request, is a broken body.
+		if rerr != nil && !errors.Is(rerr, io.EOF) {
 			pool.put(buf)
 			sem.Release(partSize)
 			<-inflight
-			if rerr != nil && !errors.Is(rerr, io.EOF) {
-				setErr(rerr)
-			}
+			setErr(fmt.Errorf("request body broke after %d parts: %w", n, rerr))
+			break
+		}
+		if got == 0 {
+			pool.put(buf)
+			sem.Release(partSize)
+			<-inflight
 			break
 		}
 		n++
@@ -305,7 +354,7 @@ func (e env) multipart(ctx context.Context, key string, body io.Reader, sem *sem
 			parts = append(parts, types.CompletedPart{ETag: out.ETag, PartNumber: aws.Int32(num)})
 			mu.Unlock()
 		}()
-		if rerr != nil { // short final part
+		if rerr != nil { // clean EOF: short final part
 			break
 		}
 	}
@@ -332,6 +381,21 @@ func (e env) multipart(ctx context.Context, key string, body io.Reader, sem *sem
 	return n, err
 }
 
+// readFill reads until buf is full or the reader returns an error. Unlike
+// io.ReadFull it returns the reader's own error unchanged, so a clean io.EOF
+// and a broken body (io.ErrUnexpectedEOF from net/http) stay distinguishable.
+func readFill(r io.Reader, buf []byte) (int, error) {
+	n := 0
+	for n < len(buf) {
+		m, err := r.Read(buf[n:])
+		n += m
+		if err != nil {
+			return n, err
+		}
+	}
+	return n, nil
+}
+
 type cell struct {
 	Case, Target, Load string
 	OK                 bool
@@ -344,6 +408,8 @@ type cell struct {
 	GCCPUFraction      float64
 	PartsPerUpload     []int
 	Uploads            []string
+	HandlerLog         []string
+	AbortCheck         []string
 }
 
 func readCgroup(name string) float64 {
@@ -364,7 +430,8 @@ func runMain(caseID, target, load string) {
 	if err != nil {
 		fatal(err)
 	}
-	srv := &http.Server{Handler: e.handler(caseID)}
+	hlog := &handlerLog{}
+	srv := &http.Server{Handler: e.handler(caseID, hlog)}
 	go func() { _ = srv.Serve(ln) }()
 
 	start := time.Now()
@@ -392,6 +459,10 @@ func runMain(caseID, target, load string) {
 		NumGC: ms.NumGC, GCCPUFraction: ms.GCCPUFraction}
 
 	errTexts := map[string]bool{}
+	if load == "abort" {
+		abortCheck(ctx, e, prefix, ups, hlog, &c)
+		ups = nil
+	}
 	for _, u := range ups {
 		if u.Status != 200 {
 			c.OK = false
@@ -413,6 +484,7 @@ func runMain(caseID, target, load string) {
 	for t := range errTexts {
 		c.Outcome += t + " "
 	}
+	c.HandlerLog = hlog.snapshot()
 	cleanup(ctx, e, prefix)
 	c.Outcome = strings.TrimSpace(c.Outcome)
 
@@ -452,6 +524,55 @@ func verify(ctx context.Context, e env, key string, u upload) (string, bool, int
 		return "CONTENT SHA256 MISMATCH", false, parts
 	}
 	return fmt.Sprintf("size %d ok, sha256 ok, etag %s", size, etag), true, parts
+}
+
+// abortCheck: the proxy must have answered with an error, no object may exist
+// under the key, and no multipart upload may be left under the prefix. Runs
+// before cleanup so cleanup cannot hide a leak.
+func abortCheck(ctx context.Context, e env, prefix string, ups []upload, hlog *handlerLog, c *cell) {
+	c.OK = true
+	for i := 0; i < 300 && len(hlog.snapshot()) == 0; i++ {
+		time.Sleep(100 * time.Millisecond)
+	}
+	lines := hlog.snapshot()
+	if len(lines) == 0 {
+		c.OK = false
+		c.AbortCheck = append(c.AbortCheck, "proxy handler never finished within 30 s")
+	}
+	for _, l := range lines {
+		if !strings.Contains(l, ": 502 ") {
+			c.OK = false
+			c.AbortCheck = append(c.AbortCheck, "handler did not return an error status: "+l)
+		}
+	}
+	for _, u := range ups {
+		c.AbortCheck = append(c.AbortCheck, fmt.Sprintf("client saw: status %d, body %q", u.Status, u.Body))
+		key := prefix + u.Key
+		_, err := e.client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: &e.bucket, Key: &key})
+		var nf *types.NotFound
+		switch {
+		case err == nil:
+			c.OK = false
+			c.AbortCheck = append(c.AbortCheck, "HeadObject FOUND an object (truncated upload was completed)")
+		case errors.As(err, &nf):
+			c.AbortCheck = append(c.AbortCheck, "HeadObject: not found (expected)")
+		default:
+			c.AbortCheck = append(c.AbortCheck, "HeadObject: "+err.Error()+" (treated as not found only if 404)")
+			if !strings.Contains(err.Error(), "StatusCode: 404") {
+				c.OK = false
+			}
+		}
+	}
+	mu, err := e.client.ListMultipartUploads(ctx, &s3.ListMultipartUploadsInput{Bucket: &e.bucket, Prefix: &prefix})
+	if err != nil {
+		c.OK = false
+		c.AbortCheck = append(c.AbortCheck, "ListMultipartUploads failed: "+err.Error())
+		return
+	}
+	c.AbortCheck = append(c.AbortCheck, fmt.Sprintf("ListMultipartUploads under prefix: %d in progress", len(mu.Uploads)))
+	if len(mu.Uploads) != 0 {
+		c.OK = false
+	}
 }
 
 func cleanup(ctx context.Context, e env, prefix string) {
