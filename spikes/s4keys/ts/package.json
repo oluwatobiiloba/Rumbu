@@ -1,0 +1,11 @@
+{
+  "name": "s4keys-ts",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "gen": "openapi-typescript ../openapi-mini.yaml -o schema.d.ts",
+    "run": "tsx client.ts"
+  },
+  "dependencies": { "openapi-fetch": "0.17.0" },
+  "devDependencies": { "openapi-typescript": "7.13.0", "tsx": "4.23.15", "typescript": "5.9.3", "@types/node": "24.10.1" }
+}
