@@ -18,6 +18,16 @@ Rumbu is an open-source Go file service: a REST file API over S3-compatible buck
 | [0003](decisions/0003-write-only-intake-and-redacted-copies.md) | Write-only intake as an upload-token mode; redacted copies later | Accepted for scoping |
 | [0004](decisions/0004-compliance-readiness-and-audit-integrity.md) | Compliance as readiness docs; zero-PII, hash-chained audit | Accepted for scoping |
 | [0005](decisions/0005-implementation-language.md) | Go, not Rust | Accepted |
+| [0006](decisions/0006-project-name.md) | Project name is Rumbu; `RUMBU_`, `rumbu-*` and `rumbu` are permanent | Accepted |
+| [0007](decisions/0007-url-shape.md) | Key in the path under `/v1/stores/{store}/objects/{key}`; `/p/` and `/v1/d/` routes; encoded-slash policy | Accepted |
+| [0008](decisions/0008-key-grammar.md) | Valid keys, NFC only, no dot segments, reserved `.rumbu/` prefix | Accepted |
+| [0009](decisions/0009-metadata-format.md) | On-object metadata names, encoding, fail-closed reading and object identity | Accepted |
+| [0010](decisions/0010-rule-semantics.md) | Rule matching, defaults versus ceilings, class never lowered, `access:write` scope | Accepted |
+| [0011](decisions/0011-overwrite-and-copy.md) | PUT resets visibility; copy-to-self resends six headers; size checked at `complete`; public route strips `If-*` | Accepted |
+| [0012](decisions/0012-tokens-and-key-ring.md) | PASETO v4.local tokens, key ring in `RUMBU_SIGNING_KEYS`, TTL caps per class | Accepted |
+| [0013](decisions/0013-streaming.md) | Own multipart, 8 MiB parts, 64 MiB budget, slow-client deadline | Accepted |
+| [0014](decisions/0014-listing.md) | Listing: no global byte-order promise, HMAC-signed cursor, sorted mode capped at 10,000 | Accepted |
+| [0015](decisions/0015-config-health-capabilities.md) | Store-name grammar and env mapping, dev mode, API key format, health, probe | Accepted |
 
 ## Archive
 
