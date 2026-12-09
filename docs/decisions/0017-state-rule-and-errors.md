@@ -1,6 +1,7 @@
 # ADR 0017: State rule and error catalogue
 
 - **Status:** Proposed, 2026-12-07 (owner accepts at the end of Phase 0). The state rule table in section 1 is already Accepted: the owner approved it with the delivery plan, and it is copied here unchanged.
+- **Amended 2026-12-09 (fix round 1):** the public route (section 4) now has a third fixed answer, `503`, and answers 404 only for private and missing objects (R25, design call); new codes appended to section 3 (R29); `upload_mismatch`, `sort_requires_index`, `token_invalid` and `not_found` wording adjusted.
 - **Related:** [Delivery plan](../delivery-plan.md) (change 9, the state rule, Phase 0 decisions) · [ADR 0001](0001-classification-defaults-and-public-pii.md) (the 409 rules, byte-identical public 404s) · [ADR 0004](0004-compliance-readiness-and-audit-integrity.md) · [ADR 0016](0016-audit-record.md) (audit `reason` uses these codes) · [Architecture overview](../architecture/overview.md) (section 3 flows)
 
 ## Context
@@ -53,37 +54,43 @@ v0.1 has no index (it arrives in v0.3), so every `requires_index` case applies t
 | --- | --- | --- | --- |
 | `invalid_key` | 400 | Invalid key | The key breaks the key grammar, or the path is malformed (never a redirect) |
 | `reserved_prefix` | 403 | Reserved prefix | The key is under Rumbu's reserved internal prefix |
-| `not_found` | 404 | Not found | The store or object does not exist. On the public route, every refusal (section 4) |
+| `not_found` | 404 | Not found | The store or object does not exist. On the public route, every private or missing object (section 4) |
 | `unauthenticated` | 401 | Unauthenticated | No credential, or an unknown or invalid API key or JWT |
 | `scope_missing` | 403 | Scope missing | The credential lacks the scope, for example `access:write` |
 | `prefix_not_allowed` | 403 | Prefix not allowed | The key is outside the credential's allowed prefixes |
 | `capability_not_supported` | 501 | Capability not supported | The store's provider preset does not declare a capability the operation needs |
 | `requires_index` | 400, or 501 for async features | Requires an index | The state rule (section 1) |
-| `sort_requires_index` | 400 | Sorting requires an index | Sorting by size or date in a folder over the sorted-mode cap (the listing record) |
+| `sort_requires_index` | 400 | Sorting requires an index | Sorting by name, size or date in a folder over the sorted-mode cap (the listing record) |
 | `public_pii_needs_opaque_key` | 409 | Public PII needs an opaque key | A `pii` object made public under a key Rumbu did not generate ([ADR 0001](0001-classification-defaults-and-public-pii.md) section 4) |
 | `sensitive_cannot_be_public` | 409 | Sensitive objects cannot be public | Any attempt to make a `sensitive` object public |
 | `class_cannot_be_lowered` | 409 | Class cannot be lowered | A request explicitly asks for a class below the object's explicit class or its rule's class |
 | `precondition_failed` | 412 | Precondition failed | An `If-*` condition fails on the authenticated route |
 | `range_not_satisfiable` | 416 | Range not satisfiable | The Range lies outside the object, on the authenticated route |
 | `payload_too_large` | 413 | Payload too large | A body, part or batch exceeds its limit: rule, token `max_bytes` or a service limit |
-| `unsupported_media_type` | 415 | Unsupported media type | The sniffed type is outside the rule's or token's allowed types, or the request body type is wrong |
+| `unsupported_media_type` | 415 | Unsupported media type | The sniffed or stored type is outside the rule's or token's allowed types (at `complete` the object is deleted), or the request body type is wrong |
 | `rate_limited` | 429 | Too many requests | A rate limiter refused the request |
 | `budget_exhausted` | 503 | Upload buffer budget exhausted | The global part-buffer budget is full (the streaming record) |
-| `backend_unavailable` | 503 | Backend unavailable | The provider is unreachable, timed out, or failed after retries |
-| `token_invalid` | 401 | Invalid token | A signed URL or upload token is malformed, fails to verify, or does not match the request |
+| `backend_unavailable` | 503 | Backend unavailable | The provider is unreachable, timed out, or failed after retries. On the public route it is the fixed 503 of section 4 |
+| `token_invalid` | 401 | Invalid token | A signed URL or upload token is malformed, fails to verify, or does not match the request. Also a verified token that exceeds a class cap or rule ceiling now in force at redemption (design call; the token record) |
 | `token_expired` | 401 | Token expired | A verified token is past its expiry |
 | `token_revoked` | 401 | Token revoked | The token's key ID is not in the key ring |
-| `upload_mismatch` | 422 | Upload does not match its token | At `complete`, size, sniffed type or stamped metadata differs from the token; the object is deleted or quarantined |
+| `upload_mismatch` | 422 | Upload does not match its token | At `complete`, the stored size differs from the declared size, or the stamped metadata differs from the token; the object is deleted or quarantined. A size over the token's `max_bytes` is `payload_too_large` and a disallowed type is `unsupported_media_type` |
 | `cursor_invalid` | 400 | Invalid cursor | A list cursor is malformed or bound to another store or prefix |
 | `form_field_after_file` | 400 | Form field after file | A form field comes after the file part |
 | `internal` | 500 | Internal error | Anything else. `detail` is generic; `request_id` finds the log line |
+| `copy_conflict` | 409 | Copy conflict | A conditional copy during a visibility or class flip failed because the object changed (stale ETag) and the retry did not resolve it (the overwrite-and-copy record) |
+| `client_timeout` | 408 | Client too slow | A proxied upload part did not arrive within the per-part read deadline (the streaming record) |
+| `multiple_files` | 400 | Multiple files | A form upload has more than one file part (the streaming record) |
+| `bound_meta_too_large` | 400 | Bound metadata too large | An upload token's `bound_meta` is over 1 KB at mint time (the token record) |
+
+- Rows from `copy_conflict` down were appended in fix round 1 (R29). Missing signing or cursor keys outside development mode are a startup error, not an HTTP code (the config record).
 
 - **Checks run in a fixed order:** a token's signature before its expiry, so `token_expired` never confirms a forged token; authentication before scope and prefix; scope and prefix before any backend call.
 - **Codes are append-only.** A code never changes its status or meaning. Removing or renaming one is a breaking change. Codes from later releases, such as `audit_sink_unavailable` ([ADR 0004](0004-compliance-readiness-and-audit-integrity.md), v0.7), are added by amending this record.
 - **The OpenAPI `Problem.code` enum equals this table exactly.** A contract test checks it.
 
 ### 4. The public route
-The public route returns only two errors, each with a fixed body and no `detail` or `request_id`:
+The public route (fix round 1, R25, design call: the overwrite-and-copy record wins) answers 200 or 206 only for an object verified `public`, plus a locally built 304, 412 or 416 for such an object. Its only errors are three, each with a fixed body and no `detail` or `request_id`:
 
 ```json
 {"type":"urn:rumbu:problem:not_found","title":"Not found","status":404,"code":"not_found"}
@@ -93,7 +100,13 @@ The public route returns only two errors, each with a fixed body and no `detail`
 {"type":"urn:rumbu:problem:rate_limited","title":"Too many requests","status":429,"code":"rate_limited"}
 ```
 
-- Every other failure returns the same 404 bytes and headers: missing, unstamped or private objects, invalid keys, an unsatisfiable Range or failed condition, a backend error, an internal error. A visitor therefore cannot tell a private object from a missing one ([ADR 0001](0001-classification-defaults-and-public-pii.md) section 4). The overwrite-and-copy record carries the spike S2 design that achieves this.
+```json
+{"type":"urn:rumbu:problem:backend_unavailable","title":"Backend unavailable","status":503,"code":"backend_unavailable"}
+```
+
+- **404:** missing, unstamped or private objects, and invalid keys, return the same 404 bytes and headers. Conditions and Range are evaluated only after visibility is known, so an unsatisfiable Range or a failed condition on a private or missing object is that same 404. A visitor cannot tell a private object from a missing one ([ADR 0001](0001-classification-defaults-and-public-pii.md) section 4). The overwrite-and-copy record carries the spike S2 design that achieves this.
+- **503:** any backend failure (unreachable, timeout, 5xx), and any internal error before the response starts, returns the same 503 bytes and headers. This is safe because it happens before visibility is known, so it is identical for public, private and missing objects. If the failure comes after the response has started, the connection is closed (design call).
+- **429** applies to rate limiting.
 - Backend and internal errors are not added to the negative cache. They are logged with a `request_id` and counted in metrics.
 
 ## Consequences
@@ -104,7 +117,7 @@ The public route returns only two errors, each with a fixed body and no `detail`
   - Error bodies cannot leak keys or the existence of private objects.
 - **Negative:**
   - `requires_index` has two statuses, so clients must read `code`.
-  - On the public route an outage looks like a missing object. Operators rely on metrics and logs.
+  - On the public route an outage is a 503 with no `request_id`, so operators rely on metrics and logs to find the cause.
   - `type` URNs do not resolve to a page; the docs list the codes instead.
 
 ## Alternatives considered
@@ -124,7 +137,7 @@ The public route returns only two errors, each with a fixed body and no `detail`
 4. `instance` is never sent.
 5. `request_id` is a UUIDv7 generated by Rumbu, never taken from the client.
 6. `Cache-Control: no-store` on every problem response, including the public 404.
-7. The public route's fixed bodies omit `detail` and `request_id`, and every public-route failure, including backend and internal errors, returns the same 404.
+7. The public route's fixed bodies omit `detail` and `request_id`. Private and missing objects return the same 404, and any backend or internal failure returns the same 503 (R25: an outage is not hidden as "not found").
 8. An unknown key ID in a token gives `token_revoked`, since removing a key from the ring is how v0.1 revokes. A forged token with an unknown key ID gets the same code; it is still refused.
 9. `class_cannot_be_lowered` is returned only for an explicit request. Copy, move and overwrite silently keep the higher class, as [ADR 0001](0001-classification-defaults-and-public-pii.md) section 2 says.
 10. The fixed check order in section 3.

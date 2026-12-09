@@ -28,6 +28,8 @@ Rumbu is an open-source Go file service: a REST file API over S3-compatible buck
 | [0013](decisions/0013-streaming.md) | Own multipart, 8 MiB parts, 64 MiB budget, slow-client deadline | Accepted |
 | [0014](decisions/0014-listing.md) | Listing: no global byte-order promise, HMAC-signed cursor, sorted mode capped at 10,000 | Accepted |
 | [0015](decisions/0015-config-health-capabilities.md) | Store-name grammar and env mapping, dev mode, API key format, health, probe | Accepted |
+| [0016](decisions/0016-audit-record.md) | Zero-PII audit record schema, stable from the v0.1 log lines to the v0.7 table | Proposed |
+| [0017](decisions/0017-state-rule-and-errors.md) | State rule for `index: none`; RFC 9457 problem responses and the error code catalogue | Proposed |
 
 ## Archive
 

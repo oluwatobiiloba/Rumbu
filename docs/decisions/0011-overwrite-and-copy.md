@@ -1,6 +1,7 @@
 # ADR 0011: Overwrite, copy-to-self, direct-upload size and the public-route read path
 
 - **Status:** Accepted, 2026-12-09.
+- **Amended 2026-12-09 (fix round 1):** scopes for PUT and flip (R26); flip identity (R27); direct-upload visibility and the codes at `complete` (R28, R29); `copy_conflict` (R29); the public route is the reference for ADR 0017 section 4 (R25).
 - **Related:** [Delivery plan](../delivery-plan.md) (Phase 0 "overwrite and copy") · [Architecture overview](../architecture/overview.md) (section 3 flows) · [ADR 0001](0001-classification-defaults-and-public-pii.md) · [ADR 0003](0003-write-only-intake-and-redacted-copies.md) · [ADR 0012](0012-tokens-and-key-ring.md) · [ADR 0013](0013-streaming.md) · [ADR 0017](0017-state-rule-and-errors.md) · spikes [S1](../spikes/S1-presign-signed-headers.md), [S2](../spikes/S2-conditional-responses.md), [S3](../spikes/S3-copy-to-self.md)
 
 ## Context
@@ -15,17 +16,20 @@ Evidence covers Garage v2.6.0, SeaweedFS 4.56, AWS S3 and Cloudflare R2, all on 
 
 - **Visibility** is the request's value; if the request has none, the rule default; if there is no rule, `private`. It is never inherited from the object being replaced. Fail-closed: replacing a public file cannot leave a new, unreviewed body public by accident.
 - **Class** is inherited from the existing object when that class is explicit, and can only be raised ([ADR 0001](0001-classification-defaults-and-public-pii.md)). A derived class is not stamped.
+- **Scope (R26, design call):** a content PUT needs `objects:write`. With it, the PUT may take the rule default, narrow (ask `private`), or raise the class. Asking `public` where the rule default is not `public` needs `access:write` ([ADR 0010](0010-rule-semantics.md) section 6). A PUT over an existing object resets visibility as above; that is a content write, not an access change, and it stamps a fresh `rumbu-id` ([ADR 0009](0009-metadata-format.md) section 5).
 - The flow reads the existing object's metadata with a HEAD first (overview 3.1), so the check and the write are two calls. A concurrent writer between them can win a class raise (last writer wins). Where the provider supports a conditional PUT, Rumbu sends `If-Match` with the HEAD's ETag. Conditional PUT was **not** spiked; mark it "to verify at Phase 2" per provider.
 
 The plan said only that this was open; no evidence changes it.
 
 ### 2. Visibility flip: copy-to-self
 
-A flip is `CopyObject` from the key to itself with `MetadataDirective: REPLACE`.
+A flip is `CopyObject` from the key to itself with `MetadataDirective: REPLACE`. The access-change API (a flip, or a class change) always needs `access:write`, in either direction (R26, [ADR 0010](0010-rule-semantics.md) section 6).
+
+- **Identity is preserved (R27, design call).** A flip or class change keeps `rumbu-id`, `rumbu-key` and `rumbu-v` exactly as they were; only a pre-existing object with no `rumbu-id` gets one ([ADR 0009](0009-metadata-format.md) section 5). Only a copy or move to a new key changes identity: a copy gets a new id, a move keeps it, and neither carries `rumbu-key: generated`.
 
 - **Resend the six content headers.** Without them REPLACE drops all six: `Content-Type`, `Cache-Control`, `Content-Disposition`, `Content-Encoding`, `Content-Language`, `Expires` (S3 C1; aws leaves Content-Type `binary/octet-stream`, r2 leaves it empty, S3 real-provider findings). Resending all six keeps all six on all four targets (S3 C2, C7). Rumbu reads the values from a HEAD immediately before the copy. Reading them back from HEAD and resending was **not tested** (S3 conclusion 1); the spike resent constants. Phase 2 must add that case.
 - **Other attributes** (storage class, SSE, tagging, website redirect, checksums) may also be reset by REPLACE. Untested (S3 conclusion 1 and 6). Phase 2 compat tests must check them before Rumbu flips objects that use them.
-- **Condition the copy** with `CopySourceIfMatch: <ETag from that HEAD>`. All four targets return `412 PreconditionFailed` for a stale ETag and leave the concurrent writer's object untouched (S3 C4b, CP4). Rumbu answers 409 or retries once after a fresh HEAD (retry policy: error record, [ADR 0017](0017-state-rule-and-errors.md)).
+- **Condition the copy** with `CopySourceIfMatch: <ETag from that HEAD>`. All four targets return `412 PreconditionFailed` for a stale ETag and leave the concurrent writer's object untouched (S3 C4b, CP4). Rumbu retries once after a fresh HEAD, then answers `409 copy_conflict` (retry policy: error record, [ADR 0017](0017-state-rule-and-errors.md)).
 - **`conditional_copy` is a per-provider capability flag.** `true` on garage, seaweedfs, aws and r2 (S3 C3, C4b); unset for b2 and gcs until run. Where it is false, Rumbu does a HEAD-compare before and after the copy and **documents that the last writer wins**: a residual race remains.
 - **The ETag does not change on a copy** (S3 conclusion 4), so an ETag change can never be used to detect that a flip happened.
 - **Flips are repeatable** (private to public to private) on the four targets (S3 C7), so visibility is not write-once there.
@@ -47,9 +51,10 @@ Tampering cases T1 to T4, T6 to T9, T11 and T12 were all rejected on garage, sea
 
 S1-T10: a request body longer than `Content-Length` is accepted and truncated to the declared length on all four targets (200, 14 bytes stored), and `Content-Length` is not among the signed headers on any of them. A presigned PUT therefore does not bound object size: the client chooses the length.
 
-- The `complete` step (single PUT and multipart) HEADs the object (multipart: sums `ListParts`), compares the size with the token's `max_bytes` ([ADR 0012](0012-tokens-and-key-ring.md)) and checks the stored `Content-Type` against the token's `types`.
-- Over the limit or wrong type: Rumbu deletes the object (or aborts the multipart upload) and returns a 413-class error (code in [ADR 0017](0017-state-rule-and-errors.md)). It emits no `object.created`.
-- Until `complete`, an oversized object exists in the bucket, private because the metadata is signed (S1 T0 to T2). The orphan sweeper removes objects that never complete.
+- The `complete` step (single PUT and multipart) HEADs the object (multipart: sums `ListParts`), compares the size with the token's `max_bytes` ([ADR 0012](0012-tokens-and-key-ring.md)) and with the size declared when the upload started, and checks the stored `Content-Type` against the token's `types`.
+- A size over `max_bytes` gives `413 payload_too_large`; a size that differs from the declared size gives `422 upload_mismatch`; a disallowed type gives `415 unsupported_media_type` (codes in [ADR 0017](0017-state-rule-and-errors.md)). In all three cases Rumbu deletes the object (or aborts the multipart upload). It emits no `object.created`.
+- **Visibility of a direct upload (R28, design call):** a direct (presigned) upload is always stamped `private`, with the access names in signed metadata. The requested visibility is the token's `vis` claim; it is applied at `complete`, after the size and type checks pass, and the `access:write` check for it was made when the token was minted.
+- Until `complete`, an oversized object exists in the bucket. It is `private` and its signed metadata cannot be forged (S1 T1 to T4); the signature does not itself make it private, the always-`private` stamp does. The orphan sweeper removes objects that never complete.
 - Signing `Content-Length` into the URL was not tried (S1). It may be added later for clients that know their length, as an extra, not a replacement.
 - MIME sniffing for intake happens at `complete` from a ranged read of the first bytes (design call; not spiked).
 
@@ -58,7 +63,7 @@ S1-T10: a request body longer than `Content-Length` is accepted and truncated to
 Chosen on garage and seaweedfs and re-checked on aws and r2 (S2 conclusion and real-provider findings). The plan proposed (a) or (b); (a) is kept, (b) (HEAD then GET behind a cache) stays the fallback only if a provider's GET omits `x-amz-meta-*` on 200 or 206, which none did.
 
 - **General rule (R19):** the only backend statuses relayed are **200 and 206 for an object verified `public`**. Every 404 is built locally; backend error bodies and headers are never copied. Any other backend status (304, 412, 416, 400, 5xx) becomes a locally built response after visibility is known.
-- **Backend failure is a 503, never a 404.** A HEAD or GET that fails with a 5xx or a timeout returns one identical 503, so an outage is not hidden as "not found" (design call; closes the Task 7 minor).
+- **Backend failure is a 503, never a 404.** A HEAD or GET that fails with a 5xx or a timeout returns one identical `503 backend_unavailable`, so an outage is not hidden as "not found" (design call; closes the Task 7 minor). This is safe because the failure comes before visibility is known, so it is the same for public, private and missing objects. Rate limiting is `429`. ADR 0017 section 4 follows this record (R25).
 - **`If-Match`, `If-None-Match`, `If-Modified-Since`, `If-Unmodified-Since`, `If-Range` are never sent to the backend.** Rumbu evaluates them against the returned ETag and `Last-Modified` once the object is known `public` and answers 304 or 412 itself (S2 C1b, C2, C3).
 - **Range: HEAD first for every Range or If-Range request.** HEAD has no `Range` and no conditions. A private or missing object each cost exactly one backend call and give the identical 404, so there is no call-count timing difference (S2 Range rule, R19). For `public`, Rumbu parses and validates the Range against the HEAD length itself, answers a local 416 for an unsatisfiable range (S2 C5), and sends the ranged GET only for a valid one. The earlier "send Range, map 416 to 404, then HEAD" was rejected: it breaks legitimate 416s on public objects and made private cost two calls and missing one (S2).
 - **Why Rumbu validates and evaluates itself:** providers disagree. `If-Modified-Since` in the future: aws 200, r2 304 (S2 C3). Range with a wrong `If-Range`: aws 200 full body, r2 206 (S2 C6). Malformed Range: garage 416, seaweedfs and aws 200, r2 400 (S2 C9). Multi-range: r2 400, others 200 (S2 C8). r2 appears to check Range before the key exists (inference from S2 C8 and C9, not documented).

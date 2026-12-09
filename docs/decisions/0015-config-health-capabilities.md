@@ -1,7 +1,8 @@
 # ADR 0015: Configuration, health and capabilities
 
 - **Status:** Accepted, 2026-12-09.
-- **Related:** [Delivery plan](../delivery-plan.md) (Phase 0 decisions: config, health, capabilities) · [Architecture overview](../architecture/overview.md) (section 6, configuration) · [ADR 0001](0001-classification-defaults-and-public-pii.md) (`RUMBU_LOG_HMAC_KEY`) · [ADR 0014](0014-listing.md) (`RUMBU_CURSOR_KEY`) · [ADR 0016](0016-audit-record.md) (store names and API key IDs in the audit record) · [ADR 0017](0017-state-rule-and-errors.md) (`unauthenticated`) · [S5 streaming memory](../spikes/S5-streaming-memory.md) · [S3 copy to self](../spikes/S3-copy-to-self.md)
+- **Amended 2026-12-09 (fix round 1):** dev mode generates all three secrets (R30); the three secrets are shared by every replica; `.rumbu/` listing question closed by ADR 0014 (R31); stale 0016 example-id text removed.
+- **Related:** [Delivery plan](../delivery-plan.md) (Phase 0 decisions: config, health, capabilities) · [Architecture overview](../architecture/overview.md) (section 6, configuration) · [ADR 0001](0001-classification-defaults-and-public-pii.md) (`RUMBU_LOG_HMAC_KEY`) · [ADR 0014](0014-listing.md) (`RUMBU_CURSOR_KEY`, hidden `.rumbu/`) · [ADR 0012](0012-tokens-and-key-ring.md) (`RUMBU_SIGNING_KEYS`) · [ADR 0016](0016-audit-record.md) (store names and API key IDs in the audit record) · [ADR 0017](0017-state-rule-and-errors.md) (`unauthenticated`) · [S5 streaming memory](../spikes/S5-streaming-memory.md) · [S3 copy to self](../spikes/S3-copy-to-self.md)
 
 ## Context
 
@@ -26,7 +27,7 @@ The plan's `[a-z][a-z0-9-]{0,62}` allowed `a--b` and `a-`. With `-` becoming `_`
 
 Phase 1 carries a property test: for generated valid names the mapping round-trips and no two names collide. An env store with no YAML entry creates that store; a field set in both YAML and env follows the precedence in the overview (flags, then env, then YAML).
 
-**ADR 0016 cross-check:** it relies on store names not containing `|` or `:`. This grammar excludes both. Its example API key ID `k7q2m4x9p3va` contains `9`, which is not in the base32 alphabet below, so that example should be changed (see Open questions).
+**ADR 0016 cross-check:** it relies on store names not containing `|` or `:`. This grammar excludes both.
 
 ### 2. Expansion and unknown keys
 
@@ -39,12 +40,12 @@ Phase 1 carries a property test: for generated valid names the mapping round-tri
 ### 3. Development mode
 
 `RUMBU_DEV=true` (exactly that string). It is never set in the published image; a Phase 1 release check greps the Dockerfile and the image's env for it. It does two things only:
-1. A missing `RUMBU_LOG_HMAC_KEY` is generated at startup with a warning (ADR 0001, section 5).
+1. A missing `RUMBU_LOG_HMAC_KEY`, `RUMBU_SIGNING_KEYS` or `RUMBU_CURSOR_KEY` is generated at startup, for the life of the process, with a loud warning (ADR 0001 section 5; R30, design call). Outside dev mode any one of the three missing refuses startup. That is a startup error, not an HTTP code. Generated keys do not survive a restart, so signed tokens and cursors stop working then, which is fine in dev, and dev mode is single-replica.
 2. A backend `endpoint` of `http://` is accepted. Outside dev mode a plain-HTTP endpoint refuses startup.
 
 The second exists because CI and local quickstarts use garage and seaweedfs, which were run over HTTP only (S5 Setup). Rumbu's upload path (own multipart, S5 M3) needs neither TLS nor a trailing checksum, so HTTP backends lose nothing and CI stays on HTTP (S5 "CI over HTTP"; M1b is unusable even over TLS: aws 411, r2 400, S5 real-provider findings). Dev mode logs a warning at startup.
 
-`RUMBU_CURSOR_KEY` (ADR 0014) is a required secret. Dev mode also generates it when missing, with the same warning (design call; this goes one step past the plan, see Open questions). Cursors then do not survive a restart, which is fine in dev.
+**The three secrets.** `RUMBU_LOG_HMAC_KEY` (ADR 0001), `RUMBU_SIGNING_KEYS` (ADR 0012) and `RUMBU_CURSOR_KEY` (ADR 0014) are required outside dev mode. `RUMBU_SIGNING_KEYS` and `RUMBU_CURSOR_KEY` both use the ring format `kid:base64(32 bytes)`, comma-separated: the first key signs, and any listed key verifies. **All replicas must share all three secrets.** With different keys a token or cursor made by one replica fails on another, and log hashes would not correlate.
 
 ### 4. API key format
 
@@ -66,13 +67,13 @@ The second exists because CI and local quickstarts use garage and seaweedfs, whi
 - **Presets are the declared truth, and config overrides them.** A preset (garage, seaweedfs, aws, r2; b2 and gcs unset until run) sets the capability flags. Evidence-backed values so far: `conditional_copy=true` on all four (S3 C3 and C4b, CP4); unset for b2 and gcs.
 - **`rumbu probe <store>`** is an explicit command. It writes only under `.rumbu/probe/` in the store, removes what it wrote (including any multipart it started), and prints the differences between the probed result and the preset. It does not edit config. Exit status is non-zero when a difference exists (design call).
 - **No write probes at startup.** Startup reads config only. A wrong preset is found by `rumbu probe`, or by `501 capability_not_supported` at use.
-- `.rumbu/probe/` is a reserved prefix: ADR 0008 defines it and refuses client keys under `.rumbu/`. Whether listings hide it is an open question.
+- `.rumbu/probe/` is a reserved prefix: ADR 0008 defines it and refuses client keys under `.rumbu/`, and listings never return `.rumbu/` entries ([ADR 0014](0014-listing.md) section 4).
 
 ## Consequences
 
 - Store names are slightly stricter than the plan; a name like `a--b` is refused with a message naming the rule.
 - Anyone running a backend over private-network HTTP outside dev mode is refused. This is deliberate friction.
-- Every deployment needs two secrets (`RUMBU_LOG_HMAC_KEY`, `RUMBU_CURSOR_KEY`) outside dev mode.
+- Every deployment needs three secrets (`RUMBU_LOG_HMAC_KEY`, `RUMBU_SIGNING_KEYS`, `RUMBU_CURSOR_KEY`) outside dev mode, and every replica must share them.
 - One degraded store does not remove replicas from rotation; an all-stores outage keeps them in rotation too.
 
 ## Alternatives
@@ -85,8 +86,5 @@ The second exists because CI and local quickstarts use garage and seaweedfs, whi
 
 ## Open questions
 
-1. Should ADR 0016's example API key ID be changed to a valid base32 value (no `9`)? It belongs to that record.
-2. Is generating `RUMBU_CURSOR_KEY` in dev mode acceptable, or should dev mode stay limited to the log key and the cursor key be set explicitly?
-3. Should a per-store `allow_insecure_endpoint` exist for private-network HTTP backends, instead of forcing dev mode?
-4. Do listings hide `.rumbu/` at the store root? ADR 0008 reserves it for client keys but does not say (checked only by a search for the prefix, not read in full).
-5. `HeadBucket` under minimal provider permissions (not spiked).
+1. Should a per-store `allow_insecure_endpoint` exist for private-network HTTP backends, instead of forcing dev mode?
+2. `HeadBucket` under minimal provider permissions (not spiked).

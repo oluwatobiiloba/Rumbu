@@ -1,6 +1,7 @@
 # ADR 0013: Streaming uploads and the memory budget
 
 - **Status:** Accepted, 2026-12-09.
+- **Amended 2026-12-09 (fix round 1):** proxied part size capped at 16 MiB (design call); seaweedfs figures separated; error codes named (R29); overview section 7 updated to match.
 - **Related:** [Delivery plan](../delivery-plan.md) (Phase 1 gate: 1 GiB under 128 MiB) · [Architecture overview](../architecture/overview.md) (section 7) · [ADR 0005](0005-implementation-language.md) · [ADR 0011](0011-overwrite-and-copy.md) · [ADR 0012](0012-tokens-and-key-ring.md) · [ADR 0017](0017-state-rule-and-errors.md) · [S5](../spikes/S5-streaming-memory.md)
 
 ## Context
@@ -22,14 +23,14 @@ A proxied upload can arrive chunked with no length. The Phase 1 gate is 1 GiB pr
 
 ### 2. Part size
 
-- **Unknown length: 8 MiB**, so the limit is 10,000 parts x 8 MiB, about 78 GiB. Above that, the upload is aborted with a 413-class error and the caller must send `Content-Length` or use presigned multipart.
-- **Known length: scale** the part size to `ceil(size / 10,000)` rounded up to a whole MiB, never below 8 MiB, and never above **32 MiB** for proxied uploads (design call), which gives about 312 GiB. Larger objects must use presigned multipart. The cap exists because a part weight larger than the budget could never be acquired.
+- **Unknown length: 8 MiB**, so the limit is 10,000 parts x 8 MiB, about 78 GiB. Above that, the upload is aborted with `413 payload_too_large` ([ADR 0017](0017-state-rule-and-errors.md)) and the caller must send `Content-Length` or use presigned multipart.
+- **Known length: scale** the part size to `ceil(size / 10,000)` rounded up to a whole MiB, never below 8 MiB, and never above **16 MiB** for proxied uploads (design call, fix round 1), which gives about 156 GiB. Larger objects must use presigned multipart. The cap exists because a part weight larger than the budget could never be acquired, and because with 2 parts in flight a 32 MiB part size would let one known-length upload take the whole 64 MiB budget (2 x 32 MiB) and starve every other upload. At 16 MiB one upload holds at most 32 MiB, so two uploads still fit at once. This was chosen over stating the single-upload case as acceptable.
 - The 10,000-part limit and the part-size bounds are S3 facts taken from provider documentation, not measured in S5; S5 measured only 8 MiB parts (up to 128 per upload). Other providers' limits are untested.
 
 ### 3. Memory budget: 64 MiB, not 128 MiB (the plan proposed 128 MiB)
 
-- **What was measured (S5):** with a **64 MiB** semaphore inside a **128 MiB** container with `GOMEMLIMIT=100MiB`, peak container memory was 40 and 32 MiB for one 1 GiB upload (garage, seaweedfs), 36 and 40 MiB on aws and r2 (S5 M3 1x1GiB and real-provider table), 92 and 85 MiB for 4x256 MiB, and 94 and 90 MiB for 16x64 MiB. The budget bounds part buffers only; the other 28 to 30 MiB at 4 and 16 uploads is the client process (8.5 to 12 MiB, included in the cgroup number), the Go runtime, and HTTP and SDK buffers (S5 findings).
-- **Why 128 MiB does not fit:** a 128 MiB budget inside a 128 MiB container leaves nothing for the rest. The overview's 40 MiB per upload came from the SDK's default concurrency of 5; Rumbu's own code holds at most 2 x 8 MiB = 16 MiB per upload, so a 64 MiB budget lets 4 uploads run both parts at once and more share it by waiting.
+- **What was measured (S5):** with a **64 MiB** semaphore inside a **128 MiB** container with `GOMEMLIMIT=100MiB`, peak container memory was 40 and 32 MiB for one 1 GiB upload (garage, seaweedfs), 36 and 40 MiB on aws and r2 (S5 M3 1x1GiB and real-provider table), 92 and 85 MiB for 4x256 MiB, and 94 and 90 MiB for 16x64 MiB. The budget bounds part buffers only; the rest of the peak at 4 and 16 uploads (about 28 to 30 MiB on garage, 21 to 26 MiB on seaweedfs) is the client process (8.5 to 12 MiB, included in the cgroup number), the Go runtime, and HTTP and SDK buffers (S5 findings).
+- **Why 128 MiB does not fit:** a 128 MiB budget inside a 128 MiB container leaves nothing for the rest. The overview's 40 MiB per upload came from the SDK's default concurrency of 5; Rumbu's own code holds at most 2 x 8 MiB = 16 MiB per unknown-length upload (at most 2 x 16 MiB = 32 MiB for a known-length one, section 2), so a 64 MiB budget lets 4 uploads run both parts at once (2 at the largest known-length part size) and more share it by waiting.
 - **Defaults (design call):**
   - budget **64 MiB**, a process-wide semaphore;
   - at most **16 concurrent part-uploading requests** (the highest load measured, S5 recommendation); beyond that, `503`;
@@ -44,14 +45,14 @@ A proxied upload can arrive chunked with no length. The Phase 1 gate is 1 GiB pr
 S5 ran no slow-client case. As built in M3, a client that trickles bytes holds an 8 MiB buffer for as long as the part takes to fill; eight such clients hold the whole 64 MiB. Required for Phase 1:
 
 - a **per-part read deadline** via `http.ResponseController.SetReadDeadline` before each part read; default 60 seconds per part (design call; about 1.1 Mbit/s for 8 MiB), configurable;
-- on timeout: abort the multipart upload (section 1) and answer 408;
+- on timeout: abort the multipart upload (section 1) and answer `408 client_timeout` ([ADR 0017](0017-state-rule-and-errors.md));
 - a Phase 1 test with trickling clients, and one for a client that cancels while waiting on the semaphore (also untested in S5).
 
 ### 5. Form uploads
 
-- Streamed with `multipart.Reader`, never `ParseMultipartForm`. **Form fields must come before the file part**; a field after the file returns `400 form_field_after_file`, so metadata is known before the first byte of the file is read.
-- **One file per request in v0.1**; a second file part returns a 400 (code in [ADR 0017](0017-state-rule-and-errors.md)).
-- Non-file fields are capped in total size (64 KiB, design call).
+- Streamed with `multipart.Reader`, never `ParseMultipartForm`. **Form fields must come before the file part**; a field after the file returns `400 form_field_after_file` ([ADR 0017](0017-state-rule-and-errors.md)), so metadata is known before the first byte of the file is read.
+- **One file per request in v0.1**; a second file part returns `400 multiple_files` ([ADR 0017](0017-state-rule-and-errors.md)).
+- Non-file fields are capped in total size (64 KiB, design call); over the cap is `413 payload_too_large`.
 - The file part goes through the same path as section 1 and counts against the same budget. Form parsing itself was not spiked.
 
 ### 6. CI
@@ -64,7 +65,7 @@ S5 ran no slow-client case. As built in M3, a client that trickles bytes holds a
 
 - **Positive:** the 1 GiB gate is met with 60 MiB or more of headroom for one upload; one budget bounds buffers across all uploads; CI needs no TLS.
 - **Negative:** a lower default budget than the plan proposed, so heavy concurrent writers wait or get 503 sooner; more code to own than the SDK's transfer manager; two backend calls per ranged public GET is a separate cost (ADR 0011).
-- **Overview section 7, items 3 and 4,** still describe the 128 MiB proposal, the SDK default concurrency and the transfer-manager option. They should be updated to match this record.
+- **Overview section 7, items 3 and 4,** described the 128 MiB proposal, the SDK default concurrency and the transfer-manager option. They were updated to match this record in fix round 1.
 
 ## Alternatives considered
 

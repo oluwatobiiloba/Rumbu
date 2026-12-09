@@ -1,6 +1,7 @@
 # ADR 0009: On-object metadata format
 
 - **Status:** Accepted, 2026-12-09.
+- **Amended 2026-12-09 (fix round 1):** a flip preserves `rumbu-id`, `rumbu-key` and `rumbu-v` (R27).
 - **Related:** [ADR 0001](0001-classification-defaults-and-public-pii.md) (classes, derived versus explicit) · [ADR 0010](0010-rule-semantics.md) (rules) · [Architecture overview, section 8](../architecture/overview.md#8-safety-design) (fail-closed parsing) · spikes [S1](../spikes/S1-presign-signed-headers.md), [S2](../spikes/S2-conditional-responses.md), [S3](../spikes/S3-copy-to-self.md)
 
 ## Context
@@ -16,7 +17,7 @@ Rumbu keeps no database in v0.1. An object's access state lives in the object's 
 | `rumbu-visibility` | `private`, `public` | Every Rumbu write | `private` |
 | `rumbu-classification` | `none`, `internal`, `pii`, `sensitive` | Only an explicit class (ADR 0001 section 2); the derived class is never written | Derived (ADR 0001) |
 | `rumbu-key` | `generated` | Only when Rumbu generated the key | The caller chose the key |
-| `rumbu-id` | A UUIDv7, lowercase, hyphenated (the `object_id`) | Every Rumbu write (design call) | Pre-existing object (section 5) |
+| `rumbu-id` | A UUIDv7, lowercase, hyphenated (the `object_id`) | Every content write and every copy to a new key; preserved by a flip (design call, section 5) | Pre-existing object (section 5) |
 | `rumbu-filename` | RFC 8187 percent-encoded UTF-8 | Only if the effective class is `none` or `internal` | No stored filename |
 | `rumbu-v` | `1` | Every Rumbu write | Read as `1` (design call) |
 
@@ -55,7 +56,8 @@ This confirms the reading in the overview, section 8 (`ParseVisibility`, `ParseC
 
 ### 5. Object identity
 
-- Every Rumbu write stamps a fresh `rumbu-id`.
+- Every content write (a PUT, or an upload at `complete`) stamps a fresh `rumbu-id`.
+- **A flip or class change (copy-to-self REPLACE) preserves `rumbu-id`, `rumbu-key` and `rumbu-v`** (R27, design call; [ADR 0011](0011-overwrite-and-copy.md) section 2). It is the same object with new access state, so audit records keep joining on one id, and a generated key stays generated.
 - **Copy** gives the destination a new `rumbu-id`. **Move** keeps the source's `rumbu-id`, because it is the same object under a new key (design call).
 - **Copy and move do not carry `rumbu-key`.** The destination key is chosen by the caller, so `generated` would be false there and would unlock public PII under a readable key (design call).
 - **Pre-existing objects** have no `rumbu-id`. They are audited by their keyed-HMAC key only (ADR 0001 section 5). An access rewrite (a visibility or class change) on such an object stamps a `rumbu-id` from then on; audit records before that point cannot be joined to it by id.
@@ -97,7 +99,7 @@ The plan asked this record to state what Rumbu does "where unsigned extra metada
 
 1. A table-driven test covers section 3: every missing, unknown, mixed-case, empty and comma-joined value for each field resolves as stated. The key constructor and metadata parser are fuzzed (overview, section 8).
 2. A write through Rumbu stamps all six fields that apply, and a client-sent `x-amz-meta-*` header on a proxy write does not appear on the object.
-3. Copy yields a new `rumbu-id` and no `rumbu-key`; move keeps the `rumbu-id`.
+3. Copy yields a new `rumbu-id` and no `rumbu-key`; move keeps the `rumbu-id` and carries no `rumbu-key`; a flip or class change keeps `rumbu-id`, `rumbu-key` and `rumbu-v` unchanged.
 4. An object stamped `public` with class `PII` (wrong case) returns the public route's 404.
 5. `rumbu-v: 2` reads as private and sensitive.
 6. A visibility flip on an object that carries foreign metadata and all six content headers returns every one of them unchanged, on garage, seaweedfs, aws and r2.

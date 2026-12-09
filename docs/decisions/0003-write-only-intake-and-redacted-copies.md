@@ -1,6 +1,7 @@
 # ADR 0003: Write-only intake uploads and redacted public copies
 
 - **Status:** Accepted for scoping, 2026-12-07.
+  - Amended 2026-12-09 (fix round 1): the intake expiry line now says how the 15-minute default and the class cap combine.
   - Write-only intake ships in `0.1.0-beta.1`, and `max_uses` in v0.3.
   - Redacted public copies are **deferred until after v1.0**.
 - **Related:** [Delivery plan](../delivery-plan.md) · [ADR 0001](0001-classification-defaults-and-public-pii.md) · [PII and visibility](../architecture/pii-and-visibility.md)
@@ -21,7 +22,7 @@ The plan already builds a signed upload token in `0.1.0-beta.1`. A separate inta
   - store and prefix;
   - class, which can be raised but never set below the prefix's class;
   - `max_bytes` and allowed MIME types;
-  - expiry, capped by the class's maximum lifetime (15 minutes by default);
+  - expiry: 15 minutes by default, never above the class's maximum lifetime (the lower applies; [ADR 0012](0012-tokens-and-key-ring.md) section 5);
   - optional `bound_meta`, which the host application uses to match the upload to its records;
   - optional `max_uses`, which needs an index. Without one the request returns `400 requires_index`.
 - **What Rumbu enforces on upload:**

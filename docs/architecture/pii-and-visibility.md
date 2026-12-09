@@ -71,7 +71,7 @@ stores:
 
 ## 5. Keys, filenames and logs
 
-- **Generated keys.** `POST` to a prefix without a key makes Rumbu generate `<prefix><UUIDv7>` and stamp `rumbu-key: generated`.
+- **Generated keys.** `POST /v1/stores/{store}/objects?prefix=...` ([ADR 0007](../decisions/0007-url-shape.md)) without a key makes Rumbu generate `<prefix><UUIDv7>` and stamp `rumbu-key: generated`.
 - **Original filenames.**
   - For `none` and `internal` they are kept in metadata.
   - For `pii` and `sensitive` the host application stores them, keyed by object ID.
@@ -83,7 +83,7 @@ stores:
 | Threat | Mitigation |
 | --- | --- |
 | Attaching Rumbu to a bucket with a `public/` folder exposes it | The public route needs the stamped `rumbu-visibility: public` value; unstamped objects return 404 |
-| Telling missing, private and classified objects apart on the public route | One backend call and byte-identical 404s across GET, HEAD, Range and conditional requests |
+| Telling missing, private and classified objects apart on the public route | One backend call (a HEAD first for Range requests, so private and missing cost the same) and byte-identical 404s across GET, HEAD, Range and conditional requests |
 | Copying `kyc/id.jpg` to `public/id.jpg` to declassify it | Explicit classes travel with the object and never go down; public `pii` still needs a generated key |
 | A client alters access headers on a presigned PUT | Access and class headers are signed in (spike S1); `sensitive` has no presigned PUT |
 | PII in keys leaks through logs | Generated keys, keyed-HMAC redaction, canary tests |

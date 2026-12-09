@@ -1,7 +1,8 @@
 # ADR 0014: Listing, cursors and ordering
 
 - **Status:** Accepted, 2026-12-09.
-- **Related:** [Delivery plan](../delivery-plan.md) (Phase 0 decisions, "Listing") · [S6 list cursors](../spikes/S6-list-cursors.md) · [ADR 0017](0017-state-rule-and-errors.md) (`cursor_invalid`, `sort_requires_index`, `requires_index`) · [ADR 0015](0015-config-health-capabilities.md) (the cursor key)
+- **Amended 2026-12-09 (fix round 1):** reserved and invalid keys in listings (new section 4, R31); the cursor key is a ring (R30).
+- **Related:** [Delivery plan](../delivery-plan.md) (Phase 0 decisions, "Listing") · [S6 list cursors](../spikes/S6-list-cursors.md) · [ADR 0017](0017-state-rule-and-errors.md) (`cursor_invalid`, `sort_requires_index`, `requires_index`) · [ADR 0015](0015-config-health-capabilities.md) (the cursor key) · [ADR 0008](0008-key-grammar.md) (key and prefix grammar)
 
 ## Context
 
@@ -42,7 +43,7 @@ Wire form (design call, replaces the plan's bare base64url JSON):
 `base64url(payload) "." base64url(mac)`
 
 - `payload` is JSON `{"v":1,"store":…,"prefix":…,"delim":…,"sort":…,"pt":…}`.
-- `mac` is HMAC-SHA256 over `"rumbu-cursor-v1\0" || payload bytes`, with the server's cursor key (`RUMBU_CURSOR_KEY`, ADR 0015).
+- `mac` is HMAC-SHA256 over `"rumbu-cursor-v1\0" || payload bytes`, with the server's cursor key ring (`RUMBU_CURSOR_KEY`, ADR 0015). The ring has the same format as `RUMBU_SIGNING_KEYS` ([ADR 0012](0012-tokens-and-key-ring.md)): comma-separated `kid:base64(32 bytes)`. The first key signs; the MAC check tries each listed key, so any listed key verifies (design call, R30). All replicas must share the ring.
 - Maximum length 4 KiB (design call; S6 saw provider tokens of 29 to 134 characters); longer is rejected before decoding.
 - In default mode `pt` is the provider continuation token, never interpreted. In sorted mode `pt` is the keyset position `[sort value, key]` of the last entry returned (section 3).
 
@@ -55,7 +56,7 @@ Wire form (design call, replaces the plan's bare base64url JSON):
 
 The MAC signs but does not encrypt. The contents are key names under a prefix the caller was already allowed to list, so confidentiality is not needed (design call). The cursor is not bound to the API key: a second key with the same scope may continue it, which is harmless because each request is authorised alone. Rumbu never logs a raw cursor, since it can carry key names (ADR 0001, section 5 redacts keys in logs).
 
-**Forged, tampered, stale or mismatched cursors** all give one response, `400 cursor_invalid` ([ADR 0017](0017-state-rule-and-errors.md)), with the same body whatever the reason (bad length, bad MAC, bad JSON, unknown `v`, wrong store, prefix, delimiter or sort), so the response does not tell an attacker which check failed. The reason goes to the log as a code, not the cursor. Changing the signing key invalidates in-flight cursors; clients restart the listing (design call: no key ring for cursors, they are short-lived).
+**Forged, tampered, stale or mismatched cursors** all give one response, `400 cursor_invalid` ([ADR 0017](0017-state-rule-and-errors.md)), with the same body whatever the reason (bad length, bad MAC, bad JSON, unknown `v`, wrong store, prefix, delimiter or sort), so the response does not tell an attacker which check failed. The reason goes to the log as a code, not the cursor. Removing the key that signed a cursor invalidates it, and clients restart the listing. Rotation is to prepend a new key and keep the old one for a few minutes, because cursors are short-lived (design call, R30).
 
 If a validly signed `pt` is refused by the provider (for example an expired token), Rumbu maps a provider 4xx invalid-token error to `400 cursor_invalid` and anything else to the standard backend-failure response. Which errors providers send for this was not tested (S6 did not send an expired token).
 
@@ -70,11 +71,18 @@ If a validly signed `pt` is refused by the provider (for example an expired toke
 - **`StartAfter` cursor:** not used in v0.2. It stays a fallback for a provider with no continuation token. If ever used, a CommonPrefix is sent as prefix plus U+10FFFF, not the prefix itself (SA-CP, SA-CPMAX), and it is not an option on r2 (CUR-L3-1).
 - **Search:** `q` without an index returns `400 requires_index` (ADR 0017).
 
+### 4. Reserved and invalid keys in listings (R31)
+
+- **`.rumbu/` is never listed.** Neither keys nor CommonPrefixes under `.rumbu/` are returned, at the store root or anywhere else.
+- **A `prefix` under `.rumbu/` is `403 reserved_prefix`** ([ADR 0008](0008-key-grammar.md)).
+- **The `prefix` parameter must pass the 0008 grammar in prefix form** (a trailing `/` is allowed, and empty is allowed). Otherwise `400 invalid_key`.
+- **Keys that already break the grammar are omitted** and counted in a metric (design call; the name is a Phase 1 setting), because Rumbu cannot address them ([ADR 0008](0008-key-grammar.md), existing buckets).
+- **Omitting can leave a page shorter than `limit` while still truncated.** The empty and short page rules in section 3 already cover this, so a client must follow the cursor until it is absent. Omitted entries do not count toward the sorted-mode cap.
 ## Consequences
 
 - The plan's headline promise is gone. Clients that need byte order ask for `sort=name` and accept the 10,000 cap; everyone else gets "complete and once, in the provider's order".
 - Sorted pages cost up to ten backend calls. Acceptable below 10,000 entries; the cap is the safeguard, and the index replaces it later.
-- A new secret (`RUMBU_CURSOR_KEY`) is required at startup (ADR 0015).
+- A new secret (`RUMBU_CURSOR_KEY`) is required at startup outside dev mode (ADR 0015).
 - R2 listings are known-imperfect and say so in the compat matrix. This is S6's finding, not something Rumbu fixes.
 - b2 and gcs listing behaviour is untested; the preset must not claim it until run.
 

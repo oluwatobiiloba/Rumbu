@@ -1,6 +1,7 @@
 # ADR 0010: Rule semantics
 
 - **Status:** Accepted, 2026-12-09.
+- **Amended 2026-12-09 (fix round 1):** section 6 split into the access-change API and the content PUT (R26); example 2 names its generated-key route (ADR 0007).
 - **Related:** [ADR 0001](0001-classification-defaults-and-public-pii.md) (classes) · [ADR 0009](0009-metadata-format.md) (metadata) · [PII and visibility](../architecture/pii-and-visibility.md) (example config) · [Architecture overview, section 8](../architecture/overview.md#8-safety-design) (fail-closed parsing) · [Delivery plan](../delivery-plan.md)
 
 ## Context
@@ -67,15 +68,11 @@ A rule that does not set a field says nothing about it. It never counts as zero,
 ### 6. Access changes need `access:write`
 
 - **Scopes.** `access:write` is separate from `objects:write`. A key with only `objects:write` can store and replace content but cannot widen access.
-- **Needs `access:write`:**
-  - any change to an existing object's visibility, in either direction (design call: one rule, no direction to argue about);
-  - any change to an existing object's class;
-  - a write that asks for `public` where the rules' default is not `public`.
-- **Needs only `objects:write`:**
-  - a write that takes the rules' defaults, including a rule default of `public`;
-  - a write that asks for `private` where the default is `public` (narrowing);
-  - a write that stamps a class equal to or higher than the rules' class, since a class can only go up (design call).
-- For a presigned PUT, the check runs when the URL is minted, because the access names are signed into it (ADR 0009 section 6).
+- **Two kinds of change (R26, design call).**
+  - **The access-change API** (flip the visibility, or change the class, of an existing object) always needs `access:write`, in either direction.
+  - **A content PUT** needs `objects:write`. With it the PUT can take the rule default (including a rule default of `public`), narrow (ask `private` where the default is `public`), or raise the class (a class can only go up, design call). Asking `public` where the rules' default is not `public` (widening above the rule default) needs `access:write`.
+  - **A PUT over an existing object** resets visibility as [ADR 0011](0011-overwrite-and-copy.md) section 1 says. That is a content write, not an access change.
+- For a presigned PUT, the check runs when the URL is minted, because the access names are signed into it (ADR 0009 section 6). For a direct upload the requested visibility is the token's `vis` claim, checked at mint and applied at `complete` ([ADR 0012](0012-tokens-and-key-ring.md)).
 - This is the trade-off ADR 0001 accepted: someone with `access:write` can publish an unclassified private object.
 
 ### 7. `rumbu policy explain` (proposed, not implemented)
@@ -117,7 +114,7 @@ visibility      private      store default
 classification  pii          derived (private, auto); not stamped
 ```
 
-Because `public/**` is a default, a caller with `access:write` can still store `public/secret.pdf` as `private`, and `public/` never becomes a public route by itself: the public route serves only objects stamped `public` (ADR 0001 section 4).
+Because `public/**` is a default, any writer can still store `public/secret.pdf` as `private` (narrowing needs only `objects:write`), and `public/` never becomes a public route by itself: the public route serves only objects stamped `public` (ADR 0001 section 4).
 
 ### Example 2: the config in `pii-and-visibility.md`
 
@@ -145,7 +142,7 @@ public_cache_ttl 10m         rule 2 (applies only while public)
 public          refused      pii needs a generated key
 ```
 
-With a generated key (`POST` to `avatars/`, so `avatars/<UUIDv7>` stamped `rumbu-key: generated`), the same rules allow a flip to public by an `access:write` key, served with `public_cache_ttl` 10m and the hardened headers of ADR 0001.
+With a generated key (`POST /v1/stores/media/objects?prefix=avatars/`, ADR 0007, so `avatars/<UUIDv7>` stamped `rumbu-key: generated`), the same rules allow a flip to public by an `access:write` key, served with `public_cache_ttl` 10m and the hardened headers of ADR 0001.
 
 `kyc/passport.jpg`: rule 3 matches. Class `sensitive`, stamped. `signed_url_max_ttl` 5m. Class `sensitive` has no direct presign either way and can never be public (ADR 0001 sections 3 and 4).
 
@@ -276,4 +273,4 @@ Both prefixes are `a/` (2), both can match `a/x/c`, and the values differ. The l
 3. Property test: shuffling the rule list never changes any key's policy.
 4. Worked examples 1 to 3 run as golden tests of the resolver, and the `explain` output is regenerated when that command exists.
 5. A `kyc/` class can never be lowered by overwrite, copy, move or a narrower rule (shared with ADR 0001's gate).
-6. A key with `objects:write` only cannot flip visibility or class; one with `access:write` can.
+6. A key with `objects:write` only cannot flip visibility or class, and cannot PUT with `public` above the rule default; one with `access:write` can. The same key can PUT narrower or take the default.

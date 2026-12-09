@@ -1,7 +1,8 @@
 # ADR 0012: Signed tokens and the signing key ring
 
 - **Status:** Accepted, 2026-12-09.
-- **Related:** [Delivery plan](../delivery-plan.md) (Phase 4) · [ADR 0001](0001-classification-defaults-and-public-pii.md) · [ADR 0003](0003-write-only-intake-and-redacted-copies.md) (intake mode) · [ADR 0011](0011-overwrite-and-copy.md) (size enforcement at `complete`) · [ADR 0013](0013-streaming.md) · [ADR 0017](0017-state-rule-and-errors.md) · [S1](../spikes/S1-presign-signed-headers.md)
+- **Amended 2026-12-09 (fix round 1):** `vis` upload claim (R28); intake tokens carry `prefix` and take their default TTL from ADR 0003; startup behaviour and development mode per ADR 0015 (R29, R30); redemption re-checks current ceilings and names the TTL cap keys (R32).
+- **Related:** [Delivery plan](../delivery-plan.md) (Phase 4) · [ADR 0001](0001-classification-defaults-and-public-pii.md) · [ADR 0003](0003-write-only-intake-and-redacted-copies.md) (intake mode) · [ADR 0011](0011-overwrite-and-copy.md) (size enforcement at `complete`) · [ADR 0013](0013-streaming.md) · [ADR 0015](0015-config-health-capabilities.md) (dev mode, secrets) · [ADR 0017](0017-state-rule-and-errors.md) · [S1](../spikes/S1-presign-signed-headers.md)
 
 ## Context
 
@@ -22,7 +23,7 @@ Rumbu issues two kinds of its own signed links: service-signed download URLs and
 - **The first key is active** and signs every new token. **Any listed key verifies.**
 - **Removing a key revokes every token it signed.** This is the revocation story for stateless mode ([ADR 0003](0003-write-only-intake-and-redacted-copies.md)); there is no per-token revocation without an index.
 - **Rotation (design call):** prepend the new key, keep the old one for at least the longest TTL in use (24 hours at most, section 5), then remove it. To revoke everything now, remove it immediately.
-- If no keys are set, signed download and upload tokens are unavailable and the routes return an error ([ADR 0017](0017-state-rule-and-errors.md)). How development mode generates a key is the configuration record's decision.
+- **If no keys are set, startup is refused** (R29, R30). This is a startup error, not an HTTP code, so there is no 0017 entry. With `RUMBU_DEV=true` Rumbu generates a process-lifetime key instead, with a loud startup warning ([ADR 0015](0015-config-health-capabilities.md) section 3); tokens then do not survive a restart. Outside dev mode every replica must be given the same `RUMBU_SIGNING_KEYS` (ADR 0015).
 
 ### 3. Download token claims
 
@@ -33,22 +34,23 @@ Rumbu issues two kinds of its own signed links: service-signed download URLs and
 | `cls` | The object's class at mint time |
 | `disp` | `attachment` (default) or `inline` for types Rumbu allows inline; never inline HTML or SVG |
 
-On redemption Rumbu still HEADs the object (overview 3.2). It rejects the token if the object is no longer visible to this route, or if the object's **current** class has a shorter TTL cap than the token's lifetime (`exp - iat`). A class that has been raised since minting cannot keep a long link alive (design call, fail-closed).
+On redemption Rumbu still HEADs the object (overview 3.2). It rejects the token if the object is no longer visible to this route, or if the object's **current** class has a shorter TTL cap than the token's lifetime (`exp - iat`) or the current matching rules' `signed_url_max_ttl` is shorter than `exp - iat`. A class that has been raised since minting cannot keep a long link alive (design call, fail-closed). The error is `token_invalid` ([ADR 0017](0017-state-rule-and-errors.md)).
 
 ### 4. Upload token claims
 
 | Claim | Meaning |
 | --- | --- |
-| `store`; `prefix` or `key` | Where the upload may land |
+| `store`; `prefix` or `key` | Where the upload may land. `mode: intake` tokens carry `prefix` only, never `key`, because the key is generated |
 | `mode` | `direct` (client-chosen key under the scope) or `intake` (generated key, write-only; [ADR 0003](0003-write-only-intake-and-redacted-copies.md)) |
 | `cls` | Class to stamp; can be raised, never below the prefix's class |
 | `max_bytes`, `types` | Size limit and allowed MIME types; enforced while streaming ([ADR 0013](0013-streaming.md)) and at `complete` ([ADR 0011](0011-overwrite-and-copy.md), section 5) |
+| `vis` | Requested visibility, `private` (default) or `public`. Direct uploads are always stamped `private` in the signed metadata ([S1](../spikes/S1-presign-signed-headers.md)); `vis` is applied at `complete`, after the size and type checks pass ([ADR 0011](0011-overwrite-and-copy.md) section 5). The scope check ([ADR 0010](0010-rule-semantics.md) section 6, `access:write` to ask `public` above the rule default) is made when the token is minted. Absent in `intake` tokens, which force `private` |
 | `exp`, `iat`, `jti` | Expiry, issue time, token ID |
 | `bound_meta` | Optional, at most 1 KB, echoed in the event so the host application can match the upload |
 | `upload_id` | Present on multipart part and `complete` tokens |
 
 - `jti` is not checked against any store in stateless mode, so a leaked token can be replayed until it expires, within its limits ([ADR 0003](0003-write-only-intake-and-redacted-copies.md)). `max_uses` needs an index and gives `400 requires_index` without one ([ADR 0017](0017-state-rule-and-errors.md)).
-- `bound_meta` over 1 KB is refused at mint time with a 400.
+- `bound_meta` over 1 KB is refused at mint time with `400 bound_meta_too_large` ([ADR 0017](0017-state-rule-and-errors.md)).
 - A token whose `mode` is `intake` forces `private`, a generated key and a receipt-only response, per ADR 0003.
 
 ### 5. TTL caps per class
@@ -59,7 +61,9 @@ On redemption Rumbu still HEADs the object (overview 3.2). It rejects the token 
 | `pii` | 15 min |
 | `sensitive` | 5 min |
 
-Each cap is configurable downward only; a value above the default refuses startup. The cap applies to the class in force at mint time (`cls`) and again on redemption (section 3). The plan's presigned-URL rules still apply: provider-presigned GET is never issued for `pii` or `sensitive`, provider-presigned PUT never for `sensitive`.
+- **Config keys (design call):** `tokens.ttl_cap.none`, `tokens.ttl_cap.internal`, `tokens.ttl_cap.pii` and `tokens.ttl_cap.sensitive`. Each is configurable downward only; a value above the default refuses startup.
+- **Intake tokens (fix round 1):** the default lifetime is 15 minutes, as in [ADR 0003](0003-write-only-intake-and-redacted-copies.md); `tokens.intake_default_ttl` can lower it. A caller may ask for a longer one only up to the class cap, so ADR 0003's default wins when no TTL is requested and the class cap wins as a limit (the lower always applies). An intake token therefore never lives longer than its class cap.
+- **Redemption re-check (R32):** the cap applies to the class in force at mint time (`cls`) and again on redemption (section 3). On redemption of an upload token (each part, and `complete`), Rumbu also re-evaluates the current matching rules: `signed_url_max_ttl` against `exp - iat`, and `max_bytes` and `allowed_types` against the token's `max_bytes` and `types`. A token that exceeds any of them is rejected with `token_invalid`; it is never trimmed. The plan's presigned-URL rules still apply: provider-presigned GET is never issued for `pii` or `sensitive`, provider-presigned PUT never for `sensitive`.
 
 ## Consequences
 

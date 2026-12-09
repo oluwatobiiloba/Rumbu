@@ -65,7 +65,7 @@ For `pii` objects, explicit or derived:
 - Rotating the key breaks correlation across the rotation; the docs say so.
 
 ### 6. Generated keys
-- `POST` to a prefix without a key makes Rumbu generate `<prefix><UUIDv7>`: no extension and no caller text.
+- `POST /v1/stores/{store}/objects?prefix=...` ([ADR 0007](0007-url-shape.md)) without a key makes Rumbu generate `<prefix><UUIDv7>`: no extension and no caller text.
 - The original filename goes into metadata only for classes `none` and `internal`. For `pii` and `sensitive` the host application keeps the filename itself, keyed by the object ID.
 
 ## Consequences
