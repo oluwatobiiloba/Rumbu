@@ -38,4 +38,11 @@ export async function check(): Promise<void> {
     headers,
   });
   console.log(minted.data?.url, minted.data?.expires_at);
+
+  // Operation 4: getObjectAccess (GET /v1/stores/{store}/access/{key}, R36).
+  const access = await client.GET("/v1/stores/{store}/access/{key}", {
+    params: { path: { store: "media", key: "reports/q3.pdf" } },
+    headers,
+  });
+  console.log(access.data?.visibility, access.data?.classification, access.data?.classification_source);
 }

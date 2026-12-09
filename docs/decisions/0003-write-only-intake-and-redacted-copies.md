@@ -1,6 +1,6 @@
 # ADR 0003: Write-only intake uploads and redacted public copies
 
-- **Status:** Accepted for scoping, 2026-12-07.
+- **Status:** Accepted, 2026-12-09 (accepted for scoping 2026-12-07).
   - Amended 2026-12-09 (fix round 1): the intake expiry line now says how the 15-minute default and the class cap combine.
   - Write-only intake ships in `0.1.0-beta.1`, and `max_uses` in v0.3.
   - Redacted public copies are **deferred until after v1.0**.

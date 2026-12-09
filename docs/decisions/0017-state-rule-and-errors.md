@@ -1,6 +1,6 @@
 # ADR 0017: State rule and error catalogue
 
-- **Status:** Proposed, 2026-12-07 (owner accepts at the end of Phase 0). The state rule table in section 1 is already Accepted: the owner approved it with the delivery plan, and it is copied here unchanged.
+- **Status:** Accepted, 2026-12-09. The state rule table in section 1 was already approved with the delivery plan and is copied here unchanged.
 - **Amended 2026-12-09 (fix round 1):** the public route (section 4) now has a third fixed answer, `503`, and answers 404 only for private and missing objects (R25, design call); new codes appended to section 3 (R29); `upload_mismatch`, `sort_requires_index`, `token_invalid` and `not_found` wording adjusted.
 - **Related:** [Delivery plan](../delivery-plan.md) (change 9, the state rule, Phase 0 decisions) · [ADR 0001](0001-classification-defaults-and-public-pii.md) (the 409 rules, byte-identical public 404s) · [ADR 0004](0004-compliance-readiness-and-audit-integrity.md) · [ADR 0016](0016-audit-record.md) (audit `reason` uses these codes) · [Architecture overview](../architecture/overview.md) (section 3 flows)
 
@@ -132,6 +132,8 @@ The public route (fix round 1, R25, design call: the overwrite-and-copy record w
 - **An `https` docs URL for `type`:** rejected for now. The domain is not yet confirmed, and `type` is permanent.
 
 ## My calls (open to the owner's veto)
+
+Accepted by the owner on 2026-12-09 with no vetoes (R35).
 
 1. The exact 400 versus 501 split for `requires_index` in section 1, including search with `q` as 400.
 2. `type` is `urn:rumbu:problem:<code>`, not a docs URL. It uses an unregistered URN namespace, which RFC 9457 tolerates because `type` need not resolve. Veto before v0.1 if a docs-site URL is preferred.

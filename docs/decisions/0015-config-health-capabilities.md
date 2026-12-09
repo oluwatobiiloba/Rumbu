@@ -69,6 +69,12 @@ The second exists because CI and local quickstarts use garage and seaweedfs, whi
 - **No write probes at startup.** Startup reads config only. A wrong preset is found by `rumbu probe`, or by `501 capability_not_supported` at use.
 - `.rumbu/probe/` is a reserved prefix: ADR 0008 defines it and refuses client keys under `.rumbu/`, and listings never return `.rumbu/` entries ([ADR 0014](0014-listing.md) section 4).
 
+### 7. Metrics, client IP and transport (R38, R39)
+
+- **`/metrics` has no authentication and is restricted at the network** (owner decision R38).
+- **Client IP (U1, R39; release alpha.3).** By default Rumbu uses the socket address. An opt-in `trusted_proxies` list of CIDRs lets Rumbu read one forwarding header from those addresses, taking the rightmost untrusted entry.
+- **Transport security (U10, R39; release alpha.1).** The v0.1 guide says to terminate TLS in front of Rumbu. Rumbu logs a startup warning when it listens in plain HTTP on a non-loopback address without an explicit setting, named `server.allow_plain_http` (design call).
+
 ## Consequences
 
 - Store names are slightly stricter than the plan; a name like `a--b` is refused with a message naming the rule.

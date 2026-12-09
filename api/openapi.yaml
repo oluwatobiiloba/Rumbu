@@ -20,10 +20,10 @@ info:
     Scopes used in v0.1 (the controller's design call; ADRs 0010 and 0001 name only `objects:read`,
     `objects:write` and `access:write`, and `objects:delete` is added here):
 
-    - `objects:read`: GET, HEAD, list, `include=access`, presign GET, download-URL mint, copy and move source
+    - `objects:read`: GET, HEAD, list, `include=access`, the object access GET (R36), presign GET, download-URL mint, copy and move source
       (owner decision, 2026-12-09: a copy or move must never let a credential publish what it cannot read).
     - `objects:write`: PUT, form or generated-key POST, copy and move destination, metadata PATCH, presign PUT,
-      multipart create, upload-token mint (intake too).
+      multipart create, intake upload-token mint (R37).
     - `objects:delete`: DELETE, batch delete, move source.
     - `access:write`: the access PATCH. It is also needed in addition to `objects:write` when a write asks for a
       visibility wider than the rule default (ADR 0010 section 6, R26).
@@ -521,6 +521,30 @@ paths:
     parameters:
       - $ref: '#/components/parameters/Store'
       - $ref: '#/components/parameters/Key'
+    get:
+      operationId: getObjectAccess
+      tags: [access]
+      summary: Read one object's access state
+      description: |
+        Returns one object's access state (`visibility`, `classification`, `classification_source`) without listing
+        its folder (owner ruling R36, 2026-12-09). It is the same `access` object that `include=access` returns on
+        list. It needs only `objects:read` and obeys the same key grammar, prefix limits and reserved-prefix rules as
+        `getObject`.
+      security:
+        - apiKey: [objects:read]
+      responses:
+        '200':
+          description: The object's access state.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AccessInfo'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
     patch:
       operationId: patchObjectAccess
       tags: [access]
@@ -673,18 +697,16 @@ paths:
     post:
       operationId: mintUploadToken
       tags: [direct]
-      summary: Mint a signed upload token, including intake mode
+      summary: Mint a signed intake upload token
       description: |
-        Mints a PASETO `v4.local` upload token (ADR 0012 section 4). Its claims are encrypted and never appear in the
-        URL.
-
-        - `mode: direct`: the client chooses the key under the token's `key` or `prefix` scope.
-        - `mode: intake`: write-only (ADR 0003). Carries `prefix` only, forces `private`, a generated key and a
-          receipt-only response. Used on `POST /v1/u/{token}`. A `visibility` is not accepted.
+        Mints a PASETO `v4.local` intake upload token (ADR 0012 section 4). Its claims are encrypted and never appear
+        in the URL. This mint issues intake tokens only (owner ruling R37, 2026-12-09): write-only (ADR 0003), it
+        carries a `prefix`, forces `private`, a generated opaque key and a receipt-only response, and is used on
+        `POST /v1/u/{token}`. The request takes no `key`, `visibility` or `mode`. Direct-upload tokens are issued only
+        by `presignPut` and `createMultipart`.
 
         The lifetime is capped by class: 24 h for `none` and `internal`, 15 min for `pii`, 5 min for `sensitive`; an
-        intake token defaults to 15 min and never exceeds its class cap (ADR 0012 section 5). The caller's own
-        scope is checked at mint, including `access:write` for a `visibility` above the rule default.
+        intake token defaults to 15 min and never exceeds its class cap (ADR 0012 section 5).
         `bound_meta` over 1 KB is `400 bound_meta_too_large`; `max_uses` is `400 requires_index`.
       security:
         - apiKey: [objects:write]
@@ -1052,8 +1074,8 @@ paths:
       tags: [operations]
       summary: Prometheus metrics
       description: |
-        Prometheus text exposition. No API key (design call; ADR 0015 says nothing about `/metrics` access, so
-        operators restrict it at the network). Metrics never carry raw keys (ADR 0001 section 5).
+        Prometheus text exposition. There is no authentication (owner decision R38, 2026-12-09); restrict it at the
+        network. Metrics never carry raw keys (ADR 0001 section 5).
       security: []
       responses:
         '200':
@@ -1555,23 +1577,17 @@ components:
         expires_at: {type: string, format: date-time}
     UploadTokenRequest:
       type: object
-      required: [mode]
+      description: An intake upload token request. Intake only (R37), so there is no `mode`, `key` or `visibility`.
+      required: [prefix]
       properties:
-        mode:
-          type: string
-          enum: [direct, intake]
-        key:
-          type: string
-          description: 'A valid key. `direct` mode only; never with `mode: intake`.'
         prefix:
           type: string
-          description: Prefix-form key (ADR 0008). Required for `intake`; alternative to `key` for `direct`.
+          description: Prefix-form key (ADR 0008). The generated opaque key is placed under it.
         classification: {$ref: '#/components/schemas/Classification'}
         max_bytes: {type: integer, format: int64, minimum: 1}
         types:
           type: array
           items: {type: string}
-        visibility: {$ref: '#/components/schemas/Visibility'}
         ttl_seconds:
           type: integer
           minimum: 1

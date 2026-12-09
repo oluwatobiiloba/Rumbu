@@ -444,6 +444,7 @@ var expected = map[string]expect{
 	"copyObject":           {"POST /v1/stores/{store}/copy", "apiKey: objects:read + objects:write"},
 	"moveObject":           {"POST /v1/stores/{store}/move", "apiKey: objects:read + objects:write + objects:delete"},
 	"batchDeleteObjects":   {"POST /v1/stores/{store}/batch-delete", "apiKey: objects:delete"},
+	"getObjectAccess":      {"GET /v1/stores/{store}/access/{key}", "apiKey: objects:read"},
 	"patchObjectAccess":    {"PATCH /v1/stores/{store}/access/{key}", "apiKey: access:write"},
 	"presignPut":           {"POST /v1/stores/{store}/presign/put", "apiKey: objects:write"},
 	"presignGet":           {"POST /v1/stores/{store}/presign/get", "apiKey: objects:read"},

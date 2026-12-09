@@ -9,7 +9,7 @@ Rumbu's public route serves an object only when its `x-amz-meta-rumbu-visibility
 - Date: 2026-12-08. Code: `spikes/s2conditional/main.go` (throwaway, no unit tests).
 - SDK: `aws-sdk-go-v2` v1.49.0, `service/s3` v1.117.1, path-style addressing, checksum calculation `WhenRequired`. `smithy-go` v1.28.11 became a direct dependency in `spikes/go.mod` (used for the `If-Range` header and error types).
 - Targets run: Garage v2.6.0 and SeaweedFS 4.56 (local Docker, compose project `rumbu-backends`), plus aws (S3, us-east-1, https, non-versioned bucket) and r2 (Cloudflare R2, region `auto`, https, non-versioned bucket) in the real-provider pass (Task 11b, 2026-12-08). The aws and r2 columns come from `docs/spikes/S2-raw/real-providers.txt`; the local targets were not re-run.
-- Targets not run: b2 and gcs (no account yet).
+- Targets not run: b2 and gcs (no account yet). Owner ruling R40 (2026-12-09): Phase 0 closes with b2 and gcs not tested and the design unchanged; S1–S4 run on them before either is listed as supported.
 - Objects per target, under `Prefix("s2")`: `pub` (100 bytes of `a`, metadata `rumbu-visibility=public`, `rumbu-classification=none`), `priv` (100 bytes of `b`, `rumbu-visibility=private`, `rumbu-classification=none`) and `missing` (never created). The bodies differ on purpose so the two ETags differ. Objects are deleted at the end of the run (cleanup succeeded on both targets).
 - Two call paths per case (`sdk` and `raw`):
   - `sdk`: `GetObject` through the SDK client. The status comes from the SDK's `ResponseError` when the call fails (304, 412 and 416 are SDK errors), and from the success result otherwise (206 inferred from `ContentRange`).

@@ -84,7 +84,7 @@ Proxies and CDNs in front of Rumbu sit on B1, B5 and B7. Their effect on keys is
 | B2-4 | T | Browser uploads more than declared | See SP1: `Content-Length` is unsigned, so size is enforced at `complete` | beta.1 |
 | B2-5 | R | Direct transfers bypass Rumbu's request path | `token.mint` and `url.mint` are audited at mint; the write is audited at `complete` (`object.write`); reads through a provider-presigned GET exist only for class `none`, which is not audited (ADR 0016 s4) | beta.1 |
 | B2-6 | I | Presigned GET exposes `pii` or `sensitive` bytes outside Rumbu | Never issued for those classes; `409 presign_not_allowed` (ADR 0001 s3, R33). Download goes through a service-signed URL (ADR 0012) | beta.1 |
-| B2-7 | I | Provider whose presign behaviour is untested (b2, gcs) lets forgery through | Any target that fails T1, T2, T3, T4, T6 or T7 gets the quarantine path, or its preset disables direct presign for classified prefixes (S1 conclusion; plan Phase 4 gate). b2 and gcs have not been run (section 8) | beta.1 |
+| B2-7 | I | Provider whose presign behaviour is untested (b2, gcs) lets forgery through | Any target that fails T1, T2, T3, T4, T6 or T7 gets the quarantine path, or its preset disables direct presign for classified prefixes (S1 conclusion; plan Phase 4 gate). b2 and gcs have not been run (section 8; owner ruling R40) | beta.1 |
 | B2-8 | D | Oversized or abandoned direct uploads fill the bucket | `complete` deletes an object over `max_bytes`; the orphan sweeper removes objects and multipart uploads that never complete (ADR 0011 s5; ADR 0017 s1). No quota in v0.1 (U3) | beta.1 |
 | B2-9 | E | Token minted earlier outlives a tightened rule or raised class | Redemption and `complete` re-check class cap, `signed_url_max_ttl`, `max_bytes` and allowed types; a token over any of them is `token_invalid`, never trimmed (ADR 0012 s3, s5) | beta.1 |
 | B2-10 | E | Visibility requested at mint is no longer legal at `complete` | Re-evaluated at `complete`; if now illegal the object stays `private` and `complete` returns the matching 409 (ADR 0011 s5) | beta.1 |
@@ -118,7 +118,7 @@ The operator is trusted. The threats here are mistakes and a compromised config 
 | B4-5 | I | Operator cannot see the effective policy of a key | `rumbu policy explain <store> <key>` (ADR 0001 s2; ADR 0010 s7, proposed) | alpha.3 |
 | B4-6 | I | A secret is committed or exposed in a config file | `*_FILE` secrets; API keys stored hashed; `rmb_` prefix for scanners (ADR 0015 s2, s4) | alpha.1 |
 | B4-7 | D | Missing secret leaves a half-working service | Any of the three secrets missing refuses startup outside dev mode (ADR 0015 s3) | alpha.1 |
-| B4-8 | E | A wrong provider preset claims a capability the provider lacks | Presets are declared truth; `rumbu probe` checks them; `501 capability_not_supported` at use; b2 and gcs flags unset until run (ADR 0015 s6) | alpha.2 |
+| B4-8 | E | A wrong provider preset claims a capability the provider lacks | Presets are declared truth; `rumbu probe` checks them; `501 capability_not_supported` at use; b2 and gcs flags unset until run (ADR 0015 s6; owner ruling R40) | alpha.2 |
 | B4-9 | E | `default_classification: none` or a `classification: none` rule removes PII handling | Deliberate opt-out; docs state it (ADR 0001 s2; PII and visibility s4). There is no startup advisory (ADR 0004 consequences) | alpha.3 |
 
 ### 4.5 B5: public visitor and the public route
@@ -225,10 +225,10 @@ These are decided or documented by a record, or are properties of the design, an
 
 | ID | Risk | Why accepted | Source |
 | --- | --- | --- | --- |
-| A1 | `/metrics` has no authentication | ADR 0015 is silent; operators restrict it at the network. Labels use hashed keys | API README call 14 |
+| A1 | `/metrics` has no authentication | Owner decision R38 (2026-12-09); operators restrict it at the network. Labels use hashed keys | API README call 14; ADR 0015 s7 |
 | A2 | `/health`, `/ready` and `/version` are unauthenticated and disclose the version and degraded store names | Needed by orchestrators; operators restrict at the network if wanted | API README call 15; ADR 0015 s5 |
 | A3 | `@redocly/cli` is pinned at the top level only; its transitive npm dependencies are fetched unpinned in CI | The tool only lints the contract and runs in CI, not in the image | API README call 24 |
-| A4 | B2 and GCS have not been tested (S1 to S6); their presets leave capability flags unset | Direct presign for classified prefixes is disabled where a provider fails S1, or the quarantine path is used. No claim for providers never run | S1; ADR 0015 s6; plan v0.1 not-before list |
+| A4 | B2 and GCS have not been tested (S1 to S6); Phase 0 closes with them untested and the design unchanged, and S1 to S4 run on them before either is listed as supported (owner ruling R40, 2026-12-09); their presets leave capability flags unset | Direct presign for classified prefixes is disabled where a provider fails S1, or the quarantine path is used. No claim for providers never run | S1; ADR 0015 s6; plan v0.1 not-before list |
 | A5 | `Idempotency-Key` is in memory, per replica and best effort; a retry that lands on another replica, or after a restart, repeats the action | State rule; durable from v0.4 with an index | ADR 0017 s1; API README call 20 |
 | A6 | Service-side envelope encryption and FIPS 140-3 are deferred; a leaked bucket credential exposes classified objects in plaintext | A custom format is a permanent risk and breaks presign, Range and copy. The deployment guide says so | ADR 0002 |
 | A7 | Redacted public copies are deferred to after v1.0; use hardened public PII or an application-managed copy | Needs the index | ADR 0003 s2 |
@@ -245,29 +245,31 @@ These are decided or documented by a record, or are properties of the design, an
 | A18 | Evidence limits: S5 concurrency and abort were not run on a real provider; dot-segment rejection proven with the Go SDK only; S2 untested for `If-Unmodified-Since`, several validators and zero-byte objects | Become Phase 1 and 2 compat tests | S5; ADR 0008 not verified; ADR 0011 s6 |
 | A19 | PASETO library and version are not chosen; parser defaults and `govulncheck` are to be verified at Phase 4 | Checked on pkg.go.dev only | ADR 0012 s1 |
 | A20 | A bearer URL (`/v1/d/{token}`, presigned) can be used by whoever holds it until expiry | TTL caps by class; `max_downloads` needs the index (v0.3) | ADR 0012; ADR 0017 s1 |
-| A21 | `include=access` is available on list only; a single object's access state cannot be read directly | Open design call for the owner | API README call 21 |
+| A21 | `include=access` is available on list only | One object's access state is read with `GET /v1/stores/{store}/access/{key}` (owner ruling R36, 2026-12-09) | API README call 21 |
 | A22 | Rate limiter and negative cache are in memory, per replica | State rule; with N replicas the effective limit is N times the setting | ADR 0017 s1 |
 
-## 9. Unmitigated in v0.1
+## 9. Unmitigated before Phase 0: decisions adopted (R39, owner, 2026-12-09)
 
-No record contains a mitigation for these. They are not decided; each has a suggested owner decision. Severity is my view.
+No record contained a mitigation for these when the model was drafted. The owner adopted all ten suggested decisions (R39, 2026-12-09); the last column is now the adopted decision. Severity is my view.
 
-| ID | Threat | Boundary | Severity | Suggested owner decision |
-| --- | --- | --- | --- | --- |
-| U1 | **Client IP source behind proxies.** Per-IP limits (public route, intake) and the audit `client_ip` need an address, and ADR 0016 says "the one Rumbu uses for rate limiting", but no record says how it is found. Trusting `X-Forwarded-For` blindly lets a client pick any address, so it dodges the limiter; ignoring it makes every visitor behind a CDN share one bucket | B5, B6, B1 | Medium | Use the socket address by default; add an opt-in `trusted_proxies` list of CIDRs from which one forwarding header is read, rightmost untrusted entry; decide before alpha.3 |
-| U2 | **No rate limit on authenticated routes until `0.5.0-beta.1`** (overview: all-routes limiter lands then), although the contract declares 429 | B1 | Medium | State in the v0.1 deployment guide that operators rate-limit at the proxy; or add a simple per-key limiter in alpha.2 |
-| U3 | **Storage cost of an unbounded presigned PUT.** Size is bounded only at `complete`; a holder can upload up to the provider's maximum (and repeat the PUT within the token's life) before `complete` deletes it. No quota until v0.7. The sweeper age is not set | B2, B7 | Medium | Set the sweeper's default age; try signing `Content-Length` when the client knows it (ADR 0011 s5 allows it as an extra); cap direct-upload token lifetimes |
-| U4 | **A direct upload's type is the client's declared (signed) `Content-Type`.** MIME sniffing is specified for intake only (ADR 0011 s5), so a script can be stored as `image/png` in a prefix whose `types` allow images. Serving stays attachment-only for non-raster types, so impact is bounded | B2, B7 | Low | Sniff the first bytes at `complete` for every direct upload that sets `types` |
-| U5 | **Out-of-band writers.** Anyone with bucket credentials can stamp `rumbu-visibility: public` or alter classes without Rumbu; v0.1 has no detection (`audit-public` is v0.2) | B3 | Medium | Move a minimal `audit-public` earlier, or state in the v0.1 guide that bucket write access equals access-admin |
-| U6 | **Flip side effects on untested attributes.** REPLACE may reset storage class, SSE, tagging, website redirect and checksums; untested on every provider (ADR 0011 s2; S3 untested). A flip could silently drop encryption or tags | B3 | Medium | Phase 2 compat test per provider; until it passes, refuse flips on objects that carry those attributes, or document |
-| U7 | **Public-route timing oracle not measured.** HEAD-first equalises call counts, but backend latency for an existing versus a missing object may differ (S2 Range rule 5). The negative cache also answers faster on a hit | B5 | Low | Measure in the alpha.3 compat run; record the result in an ADR amendment |
-| U8 | **Versioned buckets.** A flip rewrites only the current version; old versions keep their old metadata and may stay reachable outside Rumbu; erasure on versioned buckets is v0.7 work. Nothing was run (S3 C5) | B3 | Medium | Run CP6 on a versioned AWS bucket; until then say "unsupported" in the guide |
-| U9 | **Provider credential scope.** No record says which permissions Rumbu's credential needs, and `HeadBucket` under minimal permissions was not tested (ADR 0015 open question 2). An over-privileged credential widens B3-11 | B3 | Medium | Publish a minimal policy per provider in the v0.1 guide and test `/ready` and `rumbu probe` under it |
-| U10 | **Transport from client to Rumbu.** No record requires TLS on Rumbu's listener, though API keys and tokens travel in headers and URLs. ADR 0004 asks for TLS on every hop only in the v0.7 HIPAA guide | B1, B5, B7 | Medium | Document "terminate TLS in front of Rumbu" in v0.1; consider a startup warning for a non-loopback plain-HTTP listener without an explicit setting |
+| ID | Threat | Boundary | Severity | Release | Adopted decision |
+| --- | --- | --- | --- | --- | --- |
+| U1 | **Client IP source behind proxies.** Per-IP limits (public route, intake) and the audit `client_ip` need an address, and ADR 0016 says "the one Rumbu uses for rate limiting", but no record says how it is found. Trusting `X-Forwarded-For` blindly lets a client pick any address, so it dodges the limiter; ignoring it makes every visitor behind a CDN share one bucket | B5, B6, B1 | Medium | alpha.3 | Use the socket address by default; add an opt-in `trusted_proxies` list of CIDRs from which one forwarding header is read, rightmost untrusted entry; decide before alpha.3. Recorded in [ADR 0015](../decisions/0015-config-health-capabilities.md) section 7 |
+| U2 | **No rate limit on authenticated routes until `0.5.0-beta.1`** (overview: all-routes limiter lands then), although the contract declares 429 | B1 | Medium | v0.1 guide | State in the v0.1 deployment guide that operators rate-limit at the proxy; or add a simple per-key limiter in alpha.2 |
+| U3 | **Storage cost of an unbounded presigned PUT.** Size is bounded only at `complete`; a holder can upload up to the provider's maximum (and repeat the PUT within the token's life) before `complete` deletes it. No quota until v0.7. The sweeper age is not set | B2, B7 | Medium | beta.1 | Set the sweeper's default age; try signing `Content-Length` when the client knows it (ADR 0011 s5 allows it as an extra); cap direct-upload token lifetimes. The sweeper default age and the token-lifetime cap are set when presign ships |
+| U4 | **A direct upload's type is the client's declared (signed) `Content-Type`.** MIME sniffing is specified for intake only (ADR 0011 s5), so a script can be stored as `image/png` in a prefix whose `types` allow images. Serving stays attachment-only for non-raster types, so impact is bounded | B2, B7 | Low | beta.1 | Sniff the first bytes at `complete` for every direct upload that sets `types`. Recorded in [ADR 0011](../decisions/0011-overwrite-and-copy.md) section 5 |
+| U5 | **Out-of-band writers.** Anyone with bucket credentials can stamp `rumbu-visibility: public` or alter classes without Rumbu; v0.1 has no detection (`audit-public` is v0.2) | B3 | Medium | v0.1 guide | Move a minimal `audit-public` earlier, or state in the v0.1 guide that bucket write access equals access-admin |
+| U6 | **Flip side effects on untested attributes.** REPLACE may reset storage class, SSE, tagging, website redirect and checksums; untested on every provider (ADR 0011 s2; S3 untested). A flip could silently drop encryption or tags | B3 | Medium | Phase 2 compat test; document until then | Phase 2 compat test per provider; until it passes, refuse flips on objects that carry those attributes, or document |
+| U7 | **Public-route timing oracle not measured.** HEAD-first equalises call counts, but backend latency for an existing versus a missing object may differ (S2 Range rule 5). The negative cache also answers faster on a hit | B5 | Low | alpha.3 measurement | Measure in the alpha.3 compat run; record the result in an ADR amendment |
+| U8 | **Versioned buckets.** A flip rewrites only the current version; old versions keep their old metadata and may stay reachable outside Rumbu; erasure on versioned buckets is v0.7 work. Nothing was run (S3 C5) | B3 | Medium | "unsupported" in the v0.1 guide until CP6 runs | Run CP6 on a versioned AWS bucket; until then say "unsupported" in the guide |
+| U9 | **Provider credential scope.** No record says which permissions Rumbu's credential needs, and `HeadBucket` under minimal permissions was not tested (ADR 0015 open question 2). An over-privileged credential widens B3-11 | B3 | Medium | v0.1 guide, with a minimal policy per provider, tested with `rumbu probe` | Publish a minimal policy per provider in the v0.1 guide and test `/ready` and `rumbu probe` under it |
+| U10 | **Transport from client to Rumbu.** No record requires TLS on Rumbu's listener, though API keys and tokens travel in headers and URLs. ADR 0004 asks for TLS on every hop only in the v0.7 HIPAA guide | B1, B5, B7 | Medium | v0.1 guide plus the alpha.1 startup warning | Document "terminate TLS in front of Rumbu" in v0.1; add a startup warning for a non-loopback plain-HTTP listener without an explicit setting (`server.allow_plain_http`). Recorded in [ADR 0015](../decisions/0015-config-health-capabilities.md) section 7 |
 
 Count: 10.
 
 ## 10. My calls (open to the owner's veto)
+
+Accepted by the owner on 2026-12-09 with no vetoes (R35).
 
 1. **Seven boundaries.** The brief names six; I added B7 (token holders) as the instructions asked, and treated list cursors as part of B1.
 2. **Public route and intake get their own sections**, with their STRIDE tables there, and B5 and B6 point to them.
@@ -279,5 +281,5 @@ Count: 10.
 8. **B7-10** (a holder of a part-URL token can call `complete` or abort) is judged low-impact and left open under API README calls 4 and 22, not escalated to section 9.
 9. **P-10** (flip to public may stay 404 for the negative-cache lifetime) is my inference from "bounded negative cache" and the fail-closed rule; the lifetime is not set in any record.
 10. **I-7** (UUIDv7 collisions) is my reading, not a stated guarantee.
-11. **Suggested decisions** in section 9 are proposals for the owner, not decisions.
-12. **Revisit points** are the overview's (before `0.5.0-beta.1` and v0.8). I add: before v0.7 (audit chain and erasure rely on listing completeness, SP14), and when b2 or gcs are first run.
+11. **Suggested decisions** in section 9 were proposals for the owner; the owner adopted all ten (R39).
+12. **Revisit points** are the overview's (before `0.5.0-beta.1` and v0.8). I add: before v0.7 (audit chain and erasure rely on listing completeness, SP14), and when b2 or gcs are first run (R40).

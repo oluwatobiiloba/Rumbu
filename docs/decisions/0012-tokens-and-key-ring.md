@@ -41,7 +41,7 @@ On redemption Rumbu still HEADs the object (overview 3.2). It rejects the token 
 | Claim | Meaning |
 | --- | --- |
 | `store`; `prefix` or `key` | Where the upload may land. `mode: intake` tokens carry `prefix` only, never `key`, because the key is generated |
-| `mode` | `direct` (client-chosen key under the scope) or `intake` (generated key, write-only; [ADR 0003](0003-write-only-intake-and-redacted-copies.md)) |
+| `mode` | `direct` (client-chosen key under the scope) or `intake` (generated key, write-only; [ADR 0003](0003-write-only-intake-and-redacted-copies.md)). The standalone mint issues `intake` tokens only; `direct` tokens are issued only by presign PUT and multipart create (R37) |
 | `cls` | Class to stamp; can be raised, never below the prefix's class |
 | `max_bytes`, `types` | Size limit and allowed MIME types; enforced while streaming ([ADR 0013](0013-streaming.md)) and at `complete` ([ADR 0011](0011-overwrite-and-copy.md), section 5) |
 | `vis` | Requested visibility, `private` or `public`. Absent means the rule default, resolved when the token is minted with the same clamping as [ADR 0010](0010-rule-semantics.md) section 3 (N1, design call), so a direct upload with no `vis` behaves like a proxy PUT. Direct uploads are always stamped `private` in the signed metadata ([S1](../spikes/S1-presign-signed-headers.md)); `vis` is applied at `complete`, after the size and type checks pass ([ADR 0011](0011-overwrite-and-copy.md) section 5). The scope check ([ADR 0010](0010-rule-semantics.md) section 6, `access:write` to ask `public` above the rule default) is made when the token is minted. Absent in `intake` tokens, which force `private` |
@@ -51,7 +51,7 @@ On redemption Rumbu still HEADs the object (overview 3.2). It rejects the token 
 
 - `jti` is not checked against any store in stateless mode, so a leaked token can be replayed until it expires, within its limits ([ADR 0003](0003-write-only-intake-and-redacted-copies.md)). `max_uses` needs an index and gives `400 requires_index` without one ([ADR 0017](0017-state-rule-and-errors.md)).
 - `bound_meta` over 1 KB is refused at mint time with `400 bound_meta_too_large` ([ADR 0017](0017-state-rule-and-errors.md)).
-- A token whose `mode` is `intake` forces `private`, a generated key and a receipt-only response, per ADR 0003.
+- A token whose `mode` is `intake` forces `private`, a generated key and a receipt-only response, per ADR 0003. The standalone mint issues intake tokens only; direct-upload tokens are issued only by presign PUT and multipart create (R37).
 
 ### 5. TTL caps per class
 

@@ -215,3 +215,4 @@ About $1–5 a month until v0.4 and $15–20 at the full matrix.
 - Approved on 2026-11-28. Nothing is built yet.
 - Amended on 2026-12-07 with PII defaults, hardened public PII, write-only intake and compliance readiness (rows 4 and 10–15). A same-day compliance-engine proposal was partly adopted and is archived in `docs/archive/2026-12-07-compliance-engine-proposal/`.
 - Phase 0 starts only on the owner's go-ahead.
+- 2026-12-09: Phase 0 decisions accepted (ADRs 0001 and 0003–0017; 0002 deferred), threat model v1 and the v0.1 OpenAPI contract written. B2 and GCS not tested; design unchanged (R40). Phase 0 closes when `phase-0` merges to `main` with CI green. Phase 1 starts on the owner's go-ahead.

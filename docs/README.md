@@ -1,6 +1,6 @@
 # Rumbu docs
 
-Rumbu is an open-source Go file service: a REST file API over S3-compatible buckets, stateless by default, with per-object visibility and classification. Nothing is built yet. Phase 0 starts on the owner's go-ahead.
+Rumbu is an open-source Go file service: a REST file API over S3-compatible buckets, stateless by default, with per-object visibility and classification. Nothing is built yet. Phase 0 decisions are accepted; Phase 1 starts on the owner's go-ahead.
 
 | Document | What it answers |
 | --- | --- |
@@ -8,15 +8,17 @@ Rumbu is an open-source Go file service: a REST file API over S3-compatible buck
 | [Architecture overview](architecture/overview.md) | How the parts fit: components, packages, request flows, deployment, performance and safety design |
 | [PII and visibility](architecture/pii-and-visibility.md) | How classes, visibility and the public route behave, with and without rules |
 | [Compliance and HIPAA readiness](architecture/compliance-and-hipaa.md) | What Rumbu does for HIPAA, GDPR, NDPA and SOC 2, and what the operator owns |
+| [Threat model v1](security/threat-model.md) | Assets, trust boundaries, STRIDE, and the risks accepted or still open |
+| [API contract](../api/README.md) | The v0.1 OpenAPI operations, scopes and design calls |
 
 ## Decision records
 
 | ADR | Decision | Status |
 | --- | --- | --- |
-| [0001](decisions/0001-classification-defaults-and-public-pii.md) | Class follows visibility by default; public PII only under generated keys; keyed-HMAC log redaction | Accepted for scoping |
+| [0001](decisions/0001-classification-defaults-and-public-pii.md) | Class follows visibility by default; public PII only under generated keys; keyed-HMAC log redaction | Accepted |
 | [0002](decisions/0002-envelope-encryption-and-key-management.md) | Service-side envelope encryption and FIPS image | Deferred until after v1.0 |
-| [0003](decisions/0003-write-only-intake-and-redacted-copies.md) | Write-only intake as an upload-token mode; redacted copies later | Accepted for scoping |
-| [0004](decisions/0004-compliance-readiness-and-audit-integrity.md) | Compliance as readiness docs; zero-PII, hash-chained audit | Accepted for scoping |
+| [0003](decisions/0003-write-only-intake-and-redacted-copies.md) | Write-only intake as an upload-token mode; redacted copies later | Accepted |
+| [0004](decisions/0004-compliance-readiness-and-audit-integrity.md) | Compliance as readiness docs; zero-PII, hash-chained audit | Accepted |
 | [0005](decisions/0005-implementation-language.md) | Go, not Rust | Accepted |
 | [0006](decisions/0006-project-name.md) | Project name is Rumbu; `RUMBU_`, `rumbu-*` and `rumbu` are permanent | Accepted |
 | [0007](decisions/0007-url-shape.md) | Key in the path under `/v1/stores/{store}/objects/{key}`; `/p/` and `/v1/d/` routes; encoded-slash policy | Accepted |
@@ -28,8 +30,8 @@ Rumbu is an open-source Go file service: a REST file API over S3-compatible buck
 | [0013](decisions/0013-streaming.md) | Own multipart, 8 MiB parts, 64 MiB budget, slow-client deadline | Accepted |
 | [0014](decisions/0014-listing.md) | Listing: no global byte-order promise, HMAC-signed cursor, sorted mode capped at 10,000 | Accepted |
 | [0015](decisions/0015-config-health-capabilities.md) | Store-name grammar and env mapping, dev mode, API key format, health, probe | Accepted |
-| [0016](decisions/0016-audit-record.md) | Zero-PII audit record schema, stable from the v0.1 log lines to the v0.7 table | Proposed |
-| [0017](decisions/0017-state-rule-and-errors.md) | State rule for `index: none`; RFC 9457 problem responses and the error code catalogue | Proposed |
+| [0016](decisions/0016-audit-record.md) | Zero-PII audit record schema, stable from the v0.1 log lines to the v0.7 table | Accepted |
+| [0017](decisions/0017-state-rule-and-errors.md) | State rule for `index: none`; RFC 9457 problem responses and the error code catalogue | Accepted |
 
 ## Archive
 

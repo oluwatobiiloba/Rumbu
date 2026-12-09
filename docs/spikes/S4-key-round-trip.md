@@ -231,7 +231,7 @@ Notes:
 
 - The path-form decision (Task 12) is unaffected: it concerns the HTTP path between client and Rumbu, which no provider sees.
 - It adds two storage-side constraints for Task 12 and 13, both on R2: (1) keys with `.` or `..` segments cannot be written (with the Go SDK), so Rumbu must either reject them (consistent with the dot-key rule in conclusion 5, which today only rejects the exact keys `.` and `..`) or map them to a safe storage key; (2) NFC and NFD spellings collide, so Rumbu should either normalise keys to one form itself or document that distinct-looking keys can be one object on R2.
-- Not covered: b2 and gcs; other clients and presigned URLs against these keys; keys above 1,024 bytes counted differently by prefix; Garage and SeaweedFS behaviour for the NFC/NFD probe and for dot-segment keys through the SDK (the local runs used a Rumbu chi server, not a bucket).
+- Not covered: b2 and gcs (Owner ruling R40 (2026-12-09): Phase 0 closes with b2 and gcs not tested and the design unchanged; S1–S4 run on them before either is listed as supported.); other clients and presigned URLs against these keys; keys above 1,024 bytes counted differently by prefix; Garage and SeaweedFS behaviour for the NFC/NFD probe and for dot-segment keys through the SDK (the local runs used a Rumbu chi server, not a bucket).
 
 ## Conclusion
 

@@ -1,6 +1,6 @@
 # ADR 0004: Compliance readiness and audit integrity
 
-- **Status:** Accepted for scoping, 2026-12-07.
+- **Status:** Accepted, 2026-12-09 (accepted for scoping 2026-12-07).
   - The audit record schema is fixed in Phase 0 and used by the v0.1 log lines.
   - The hash chain and the full compliance docs ship in v0.7.
 - **Related:** [Delivery plan](../delivery-plan.md) · [Compliance and HIPAA readiness](../architecture/compliance-and-hipaa.md)

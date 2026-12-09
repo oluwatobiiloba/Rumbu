@@ -57,7 +57,7 @@ S1-T10: a request body longer than `Content-Length` is accepted and truncated to
 - **Re-evaluation at `complete` (design call):** after the size and type checks pass, Rumbu re-evaluates the current rules, as for token redemption ([ADR 0012](0012-tokens-and-key-ring.md) section 5), before applying `vis`. If the requested visibility is now illegal (`pii` under a caller-chosen key, `sensitive`, or above `max_visibility`), the object is kept and stays `private`, and `complete` returns the matching 409 (`public_pii_needs_opaque_key`, `sensitive_cannot_be_public` or `visibility_above_ceiling`), saying the object was kept private. If the flip itself fails, the object stays `private` and `complete` returns `409 copy_conflict` or `503 backend_unavailable`. `complete` is retryable and idempotent: a repeat finds the object already complete and applies `vis` again.
 - Until `complete`, an oversized object exists in the bucket. It is `private` and its signed metadata cannot be forged (S1 T1 to T4); the signature does not itself make it private, the always-`private` stamp does. The orphan sweeper removes objects that never complete.
 - Signing `Content-Length` into the URL was not tried (S1). It may be added later for clients that know their length, as an extra, not a replacement.
-- MIME sniffing for intake happens at `complete` from a ranged read of the first bytes (design call; not spiked).
+- MIME sniffing for intake happens at `complete` from a ranged read of the first bytes (design call; not spiked). It also applies to every direct upload whose token sets `types`, not only to intake (U4, R39; release beta.1).
 
 ### 6. Public route: strip `If-*`, evaluate in Rumbu (design a)
 

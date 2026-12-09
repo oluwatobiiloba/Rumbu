@@ -2,7 +2,7 @@
   "name": "rumbu-api-ts-check",
   "version": "0.0.0",
   "private": true,
-  "description": "Generates types from ../openapi.yaml and type-checks a client that calls three operations.",
+  "description": "Generates types from ../openapi.yaml and type-checks a client that calls four operations.",
   "type": "module",
   "scripts": {
     "generate": "openapi-typescript ../openapi.yaml --default-non-nullable false -o schema.gen.d.ts",

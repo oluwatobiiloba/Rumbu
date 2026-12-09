@@ -1,6 +1,6 @@
 # ADR 0016: Audit record
 
-- **Status:** Proposed, 2026-12-07 (owner accepts at the end of Phase 0).
+- **Status:** Accepted, 2026-12-09.
 - **Related:** [ADR 0004](0004-compliance-readiness-and-audit-integrity.md) (zero-PII audit, hash chain) · [ADR 0001](0001-classification-defaults-and-public-pii.md) (keyed HMAC, classes) · [ADR 0003](0003-write-only-intake-and-redacted-copies.md) (intake) · [ADR 0017](0017-state-rule-and-errors.md) (error codes used in `reason`) · [Delivery plan](../delivery-plan.md) · [Architecture overview](../architecture/overview.md) (section 3 flows)
 
 ## Context
@@ -126,6 +126,8 @@ Raw keys, filenames, query strings and tokens, in any field and in any class. Al
 - **OCSF or CEF formats:** rejected for the core record. Operators can map the JSON in their pipeline.
 
 ## My calls (open to the owner's veto)
+
+Accepted by the owner on 2026-12-09 with no vetoes (R35).
 
 1. Client IP recorded as a keyed HMAC by default; `audit.raw_ip: true` keeps it raw.
 2. JWT `sub` recorded as a keyed HMAC by default; `audit.raw_subject: true` keeps it raw (a `sub` over 256 bytes is always hashed).
