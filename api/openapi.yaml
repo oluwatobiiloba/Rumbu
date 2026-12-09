@@ -20,7 +20,8 @@ info:
     Scopes used in v0.1 (the controller's design call; ADRs 0010 and 0001 name only `objects:read`,
     `objects:write` and `access:write`, and `objects:delete` is added here):
 
-    - `objects:read`: GET, HEAD, list, `include=access`, presign GET, download-URL mint.
+    - `objects:read`: GET, HEAD, list, `include=access`, presign GET, download-URL mint, copy and move source
+      (owner decision, 2026-12-09: a copy or move must never let a credential publish what it cannot read).
     - `objects:write`: PUT, form or generated-key POST, copy and move destination, metadata PATCH, presign PUT,
       multipart create, upload-token mint (intake too).
     - `objects:delete`: DELETE, batch delete, move source.
@@ -420,9 +421,10 @@ paths:
         Its explicit class is the higher of the source's and the destination rule's, never lower (ADR 0001 section 2).
         Its visibility is the destination key's rule default, or `private`, as for a `putObject` with no `visibility`
         (design call). Both keys must pass the key grammar and the credential's prefix limits. Over 5 GB it is
-        `501 requires_index`.
+        `501 requires_index`. Needs `objects:read` for the source and `objects:write` for the destination (owner
+        decision, 2026-12-09), so a write-only credential cannot copy an object it cannot read into a public prefix.
       security:
-        - apiKey: [objects:write]
+        - apiKey: [objects:read, objects:write]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -454,10 +456,10 @@ paths:
       summary: Move an object within a store
       description: |
         Copy, then delete the source. The destination keeps the source's `rumbu-id` and carries no `rumbu-key`
-        (ADR 0009 section 5). Needs `objects:write` for the destination and `objects:delete` for the source.
-        Other rules as `copyObject`.
+        (ADR 0009 section 5). Needs `objects:read` and `objects:delete` for the source and `objects:write` for
+        the destination (owner decision, 2026-12-09). Other rules as `copyObject`.
       security:
-        - apiKey: [objects:write, objects:delete]
+        - apiKey: [objects:read, objects:write, objects:delete]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:

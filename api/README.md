@@ -29,8 +29,8 @@ token in the path; "none" means no credential. Paths use `{key}` as a greedy par
 | `patchObjectMetadata` | PATCH | `/v1/stores/{store}/objects/{key}` | apiKey: objects:write | 200 | 400, 401, 403, 404, 409, 413, 429, 500, 501, 503 |
 | `listObjects` | GET | `/v1/stores/{store}/objects` | apiKey: objects:read | 200 | 400, 401, 403, 404, 429, 500, 503 |
 | `createObject` | POST | `/v1/stores/{store}/objects` | apiKey: objects:write | 201 | 400, 401, 403, 404, 408, 409, 413, 415, 429, 500, 501, 503 |
-| `copyObject` | POST | `/v1/stores/{store}/copy` | apiKey: objects:write | 201 | 400, 401, 403, 404, 409, 429, 500, 501, 503 |
-| `moveObject` | POST | `/v1/stores/{store}/move` | apiKey: objects:write + objects:delete | 200 | 400, 401, 403, 404, 409, 429, 500, 501, 503 |
+| `copyObject` | POST | `/v1/stores/{store}/copy` | apiKey: objects:read + objects:write | 201 | 400, 401, 403, 404, 409, 429, 500, 501, 503 |
+| `moveObject` | POST | `/v1/stores/{store}/move` | apiKey: objects:read + objects:write + objects:delete | 200 | 400, 401, 403, 404, 409, 429, 500, 501, 503 |
 | `batchDeleteObjects` | POST | `/v1/stores/{store}/batch-delete` | apiKey: objects:delete | 200 | 400, 401, 403, 404, 413, 429, 500, 503 |
 | `patchObjectAccess` | PATCH | `/v1/stores/{store}/access/{key}` | apiKey: access:write | 200 | 400, 401, 403, 404, 409, 429, 500, 501, 503 |
 | `presignPut` | POST | `/v1/stores/{store}/presign/put` | apiKey: objects:write | 200 | 400, 401, 403, 404, 409, 413, 429, 500, 501, 503 |
@@ -64,9 +64,10 @@ Notes on the table:
 Where the ADRs are silent, the simplest option was chosen. These are the choices to veto.
 
 1. **Scopes.** The ADRs name `objects:read`, `objects:write` and `access:write`. `objects:delete` is added and the
-   split is the controller's: read covers GET, HEAD, list, `include=access`, presign GET and download-URL mint; write
+   split is the controller's: read covers GET, HEAD, list, `include=access`, presign GET, download-URL mint, and the source of copy and move; write
    covers PUT, POST, copy and move destination, metadata PATCH, presign PUT, multipart create and upload-token mint;
-   delete covers DELETE, batch delete and move source. Copy needs only `objects:write` (no read scope for its source).
+   delete covers DELETE, batch delete and move source. Copy and move need `objects:read` on the source (owner decision,
+   2026-12-09), so a write-only key cannot copy a private object it cannot read into a public prefix.
 2. **Greedy key parameter.** `{key}` carries `x-rumbu-greedy: true` and the `Key` parameter description gives the
    grammar of ADR 0008 (a JSON Schema pattern cannot express it). `openapi-fetch` sends `a/b` as `a%2Fb`, which ADR
    0007 section 5 accepts.
@@ -112,7 +113,7 @@ Where the ADRs are silent, the simplest option was chosen. These are the choices
 19. **Request-side visibility and class (owner ruling R34).** On `putObject` and the generated-key `createObject` they travel as the headers `Rumbu-Visibility` and `Rumbu-Classification`, not query parameters, so they stay out of URLs and access logs. A form upload keeps form fields named `visibility` and `classification`. In the JSON bodies of the mints, presigns, multipart create and access PATCH the members keep the names `visibility` and `classification` (design call), with `ttl_seconds`, `types`, `max_bytes`, `disposition` and `bound_meta` also chosen here.
 20. **`Idempotency-Key`.** An optional request header, best effort, in memory, per replica in v0.1 (ADR 0017 section 1), durable with an index. Accepted on the API-key POSTs: `createObject`, `copyObject`, `moveObject`, `batchDeleteObjects`, `presignPut`, `presignGet`, `createMultipart`, `mintUploadToken`, `mintDownloadUrl`. The ADRs do not say which routes accept it.
 21. **Open: `include=access` on HEAD or GET of one object.** Today a single object's access state is readable only through a list. The owner decides in the Task 18 veto pass whether HEAD (as headers) or a GET on `/access/{key}` should expose it.
-22. **Other open points for the owner:** `/metrics` is unauthenticated (call 14); `copyObject` needs no read scope on its source (call 1); abort, parts and `complete` share one upload token where ADR 0012 may mean separate part and `complete` tokens (call 4); `mintUploadToken` accepts `mode: direct` although no route redeems a bare direct token (call 5; kept because ADR 0012 names both modes) and does not use `oneOf` to forbid `key` or `visibility` with `intake`, which the text states. The overview names the presign scope "presign"; the contract maps it to `objects:write`.
+22. **Other open points for the owner:** `/metrics` is unauthenticated (call 14); abort, parts and `complete` share one upload token where ADR 0012 may mean separate part and `complete` tokens (call 4); `mintUploadToken` accepts `mode: direct` although no route redeems a bare direct token (call 5; kept because ADR 0012 names both modes) and does not use `oneOf` to forbid `key` or `visibility` with `intake`, which the text states. The overview names the presign scope "presign"; the contract maps it to `objects:write`.
 23. **Problem responses** declare `Cache-Control: no-store` (ADR 0017 section 2); `getObject` declares `Content-Type` and `Content-Length`.
 24. **`@redocly/cli`** is pinned at the top level only; npx fetches its transitive dependencies unpinned in CI. Accepted risk.
 
