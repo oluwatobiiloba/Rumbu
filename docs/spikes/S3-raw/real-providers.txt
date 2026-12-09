@@ -1,4 +1,5 @@
 # S3 real providers (aws, r2) run 2026-12-08T21:20:50Z
+# Note: the garage, seaweedfs, b2 and gcs columns in the table below are not part of this run (they only reflect which targets were configured); local results are in docs/spikes/S3-copy-to-self.md.
 [aws] c1 after PUT: Content-Type="image/png" Cache-Control="max-age=60" Content-Disposition="attachment" Content-Encoding="gzip" Content-Language="en" Expires="Tue, 01 Jan 2030 00:00:00 GMT" meta=map[rumbu-visibility:private] etag="9c29987b869624748a7696a4a0397430"
 [aws] C1 copy status=200 code= resultETag="9c29987b869624748a7696a4a0397430"
 [aws] C1 after copy: Content-Type="binary/octet-stream" Cache-Control="" Content-Disposition="" Content-Encoding="" Content-Language="" Expires="" meta=map[rumbu-visibility:public] etag="9c29987b869624748a7696a4a0397430"

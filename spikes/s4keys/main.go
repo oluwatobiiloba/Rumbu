@@ -308,7 +308,7 @@ func bucketAll() {
 type brow struct {
 	name, want, put, head, get string
 	full                       string
-	stored                     bool
+	stored, attempted          bool
 }
 
 func bucketTarget(t harness.Target) {
@@ -320,7 +320,7 @@ func bucketTarget(t harness.Target) {
 		defer cancel()
 		n := 0
 		for _, r := range rows {
-			if r.stored {
+			if r.stored || r.attempted {
 				n++
 				_, _ = t.Client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: &t.Bucket, Key: aws.String(r.full)})
 			}
@@ -351,6 +351,7 @@ func bucketTarget(t harness.Target) {
 		r := brow{name: strings.ReplaceAll(c.Name, "|", `\|`), want: c.Want, full: pfx + key, head: "-", get: "-"}
 		body := []byte("body:" + c.Name)
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		r.attempted = true
 		_, perr := t.Client.PutObject(ctx, &s3.PutObjectInput{Bucket: &t.Bucket, Key: &r.full, Body: bytes.NewReader(body)})
 		if perr != nil {
 			r.put = "rejected: " + short(perr)
