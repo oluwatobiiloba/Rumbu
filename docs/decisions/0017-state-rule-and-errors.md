@@ -83,8 +83,9 @@ v0.1 has no index (it arrives in v0.3), so every `requires_index` case applies t
 | `multiple_files` | 400 | Multiple files | A form upload has more than one file part (the streaming record) |
 | `bound_meta_too_large` | 400 | Bound metadata too large | An upload token's `bound_meta` is over 1 KB at mint time (the token record) |
 | `visibility_above_ceiling` | 409 | Visibility above ceiling | A request asks for a visibility above the matching rules' `max_visibility`, or `complete` finds it so (the rule record) |
+| `presign_not_allowed` | 409 | Presign not allowed | A rule or class refuses a provider presign: `sensitive` in either direction, a matching rule with `presign_direct: false`, or a presign GET of `pii` (explicit or derived). A provider preset that lacks presign is `capability_not_supported` (R33, owner) |
 
-- Rows from `copy_conflict` down were appended in fix round 1 (R29, N4). Missing signing or cursor keys outside development mode are a startup error, not an HTTP code (the config record).
+- Rows from `copy_conflict` down were appended in fix round 1 (R29, N4); `presign_not_allowed` was appended by owner ruling R33. Missing signing or cursor keys outside development mode are a startup error, not an HTTP code (the config record).
 
 - **Checks run in a fixed order:** a token's signature before its expiry, so `token_expired` never confirms a forged token; authentication before scope and prefix; scope and prefix before any backend call.
 - **Codes are append-only.** A code never changes its status or meaning. Removing or renaming one is a breaking change. Codes from later releases, such as `audit_sink_unavailable` ([ADR 0004](0004-compliance-readiness-and-audit-integrity.md), v0.7), are added by amending this record.

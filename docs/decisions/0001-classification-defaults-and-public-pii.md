@@ -46,7 +46,7 @@ For `pii` objects, explicit or derived:
 - **Serving:** `Content-Disposition: attachment` and `Cache-Control: private, no-store`.
 - **Logs:** keys are hashed with a keyed HMAC (section 5).
 
-`sensitive` adds two restrictions: no direct presign in either direction, and a shorter maximum link lifetime.
+`sensitive` adds two restrictions: no direct presign in either direction, and a shorter maximum link lifetime. A refused presign (this rule, `presign_direct: false`, or a presign GET of `pii`) returns `409 presign_not_allowed` ([ADR 0017](0017-state-rule-and-errors.md), R33).
 
 ### 4. Public PII, hardened
 - **The public route serves an object only if it is stamped `rumbu-visibility: public`.** It never infers public access from a prefix. Missing, unstamped and private objects return byte-identical 404s.

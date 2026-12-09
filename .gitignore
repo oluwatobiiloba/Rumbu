@@ -8,3 +8,6 @@ spikes/.env.spikes
 node_modules/
 .DS_Store
 .superpowers/
+
+# OpenAPI type check (generated)
+api/ts-check/schema.gen.d.ts

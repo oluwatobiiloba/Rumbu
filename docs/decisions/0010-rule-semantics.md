@@ -72,6 +72,7 @@ A rule that does not set a field says nothing about it. It never counts as zero,
   - **The access-change API** (flip the visibility, or change the class, of an existing object) always needs `access:write`, in either direction.
   - **A content PUT** needs `objects:write`. With it the PUT can take the rule default (including a rule default of `public`), narrow (ask `private` where the default is `public`), or raise the class (a class can only go up, design call). Asking `public` where the rules' default is not `public` (widening above the rule default) needs `access:write`.
   - **A PUT over an existing object** resets visibility as [ADR 0011](0011-overwrite-and-copy.md) section 1 says. That is a content write, not an access change.
+- **Transport of a request's visibility and class (R34, owner).** On a content PUT and on the generated-key `POST` they travel as the request headers `Rumbu-Visibility` and `Rumbu-Classification`, not in the URL, so they stay out of access logs. A form upload uses form fields of the same names (before the file part).
 - For a direct upload, the stamped access names are always `private`. The check runs when the token is minted because the requested visibility is the token's signed `vis` claim, which is applied at `complete` ([ADR 0012](0012-tokens-and-key-ring.md)).
 - This is the trade-off ADR 0001 accepted: someone with `access:write` can publish an unclassified private object.
 

@@ -36,6 +36,26 @@ jobs:
           go-version-file: go.mod
       - run: make vuln
 
+  spec:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - name: Lint the OpenAPI contract
+        run: npx --yes @redocly/cli@2.88.0 lint --config .redocly.yaml api/openapi.yaml
+      - name: Type-check a generated client
+        working-directory: api/ts-check
+        run: |
+          npm ci
+          npm run check
+      - name: Contract tests
+        run: go test -count=1 ./api/...
+
   image:
     runs-on: ubuntu-latest
     steps:
