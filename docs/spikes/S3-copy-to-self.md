@@ -14,7 +14,8 @@ Which headers must Rumbu resend, does each provider enforce `CopySourceIfMatch`,
 - Date: 2026-12-08. Code: `spikes/s3copyself/main.go` (throwaway, no unit tests).
 - SDK: `aws-sdk-go-v2` v1.49.0, `service/s3` v1.117.1, path-style addressing, checksum calculation `WhenRequired`.
 - Targets run: Garage v2.6.0 and SeaweedFS 4.56 (local Docker, compose project `rumbu-backends`), run as `go run ./s3copyself` with `test/backends/.env.backends`.
-- Targets not run: aws and r2 (credentials pending), b2 and gcs (no account yet). **Every conclusion below is provisional until the AWS and R2 columns are filled, which must happen before the Phase 0 exit gate.**
+- Real-provider pass (Task 11b, 2026-12-08): the same code was run against aws (S3, us-east-1, https, non-versioned bucket) and r2 (Cloudflare R2, region `auto`, https, non-versioned bucket). Raw output: `docs/spikes/S3-raw/real-providers.txt` (per-case HEAD lines, cleanup and prefix-empty confirmation). The local targets were not re-run.
+- Targets not run: b2 and gcs (no account yet).
 - Each case uses its own fresh object under `Prefix("s3")`, created with `PutObject`: `Content-Type: image/png`, `Cache-Control: max-age=60`, `Content-Disposition: attachment`, `Content-Encoding: gzip`, `Content-Language: en`, `Expires: Tue, 01 Jan 2030 00:00:00 GMT`, metadata `rumbu-visibility=private`. The brief lists only the first three content headers plus the metadata; Content-Encoding, Content-Language and Expires were added so all six headers named in the review rules are exercised. Body is a short ASCII string (7 to 17 bytes), so no case is near the 5 GB single-copy limit.
 - Observations come from `HeadObject` before and after each copy. The copy status is 200 when the SDK call succeeds (the SDK turns non-2xx into an error); error statuses and codes come from the SDK `ResponseError`.
 - "Resend" means the copy request carries `ContentType`, `CacheControl`, `ContentDisposition`, `ContentEncoding`, `ContentLanguage` and `Expires` with the original values.
@@ -42,19 +43,19 @@ Cell encoding:
 - `stale:<y|n>`: whether the ETag sent in `CopySourceIfMatch` really differed from the object's current ETag at that moment.
 - `vis-changed:<y|n>`: whether the copy changed the stored `rumbu-visibility` (y for C4 means the condition was not enforced; n for C4b means the writer's object was left alone).
 - C7: `<before>><after flip 1>><after flip 2> hdr:<after flip 1>/<after flip 2>`.
-- C5: `n/a (not versioned)`: neither local target is configured versioned. The code path exists for AWS with `SPIKE_AWS_VERSIONED=true` (it prints `versions:<n> old-vis:<value>`).
+- C5: `n/a (not versioned)`: none of the four targets run is configured versioned (the aws and r2 buckets used are not versioned). The code path exists for AWS with `SPIKE_AWS_VERSIONED=true` (it prints `versions:<n> old-vis:<value>`).
 - C6: not run on any target (see Conclusion).
 
 | Case | garage | seaweedfs | aws | r2 | b2 | gcs |
 | --- | --- | --- | --- | --- | --- | --- |
-| C1 | 200 hdr:------ vis:public etag:same | 200 hdr:------ vis:public etag:same | not run (credentials pending) | not run (credentials pending) | not run (no account yet) | not run (no account yet) |
-| C2 | 200 hdr:TCDELX vis:public etag:same | 200 hdr:TCDELX vis:public etag:same | not run (credentials pending) | not run (credentials pending) | not run (no account yet) | not run (no account yet) |
-| C3 | 200 hdr:TCDELX vis:public etag:same | 200 hdr:TCDELX vis:public etag:same | not run (credentials pending) | not run (credentials pending) | not run (no account yet) | not run (no account yet) |
-| C4 | 200 stale:n vis-changed:y | 200 stale:n vis-changed:y | not run (credentials pending) | not run (credentials pending) | not run (no account yet) | not run (no account yet) |
-| C4b | 412 stale:y vis-changed:n | 412 stale:y vis-changed:n | not run (credentials pending) | not run (credentials pending) | not run (no account yet) | not run (no account yet) |
-| C5 | n/a (not versioned) | n/a (not versioned) | not run (credentials pending) | not run (credentials pending) | not run (no account yet) | not run (no account yet) |
-| C6 | not run (needs multipart copy, v0.4) | not run (needs multipart copy, v0.4) | not run (credentials pending) | not run (credentials pending) | not run (no account yet) | not run (no account yet) |
-| C7 | private>public>private hdr:TCDELX/TCDELX | private>public>private hdr:TCDELX/TCDELX | not run (credentials pending) | not run (credentials pending) | not run (no account yet) | not run (no account yet) |
+| C1 | 200 hdr:------ vis:public etag:same | 200 hdr:------ vis:public etag:same | 200 hdr:------ vis:public etag:same | 200 hdr:------ vis:public etag:same | not run (no account yet) | not run (no account yet) |
+| C2 | 200 hdr:TCDELX vis:public etag:same | 200 hdr:TCDELX vis:public etag:same | 200 hdr:TCDELX vis:public etag:same | 200 hdr:TCDELX vis:public etag:same | not run (no account yet) | not run (no account yet) |
+| C3 | 200 hdr:TCDELX vis:public etag:same | 200 hdr:TCDELX vis:public etag:same | 200 hdr:TCDELX vis:public etag:same | 200 hdr:TCDELX vis:public etag:same | not run (no account yet) | not run (no account yet) |
+| C4 | 200 stale:n vis-changed:y | 200 stale:n vis-changed:y | 200 stale:n vis-changed:y | 200 stale:n vis-changed:y | not run (no account yet) | not run (no account yet) |
+| C4b | 412 stale:y vis-changed:n | 412 stale:y vis-changed:n | 412 stale:y vis-changed:n | 412 stale:y vis-changed:n | not run (no account yet) | not run (no account yet) |
+| C5 | n/a (not versioned) | n/a (not versioned) | n/a (not versioned) | n/a (not versioned) | not run (no account yet) | not run (no account yet) |
+| C6 | not run (needs multipart copy, v0.4) | not run (needs multipart copy, v0.4) | not run (needs multipart copy, v0.4) | not run (needs multipart copy, v0.4) | not run (no account yet) | not run (no account yet) |
+| C7 | private>public>private hdr:TCDELX/TCDELX | private>public>private hdr:TCDELX/TCDELX | private>public>private hdr:TCDELX/TCDELX | private>public>private hdr:TCDELX/TCDELX | not run (no account yet) | not run (no account yet) |
 
 ### Exact observed values
 
@@ -70,6 +71,14 @@ After a copy:
 | C2, C3, C7 (both flips) | six headers identical to the PUT values, meta as requested | same as garage |
 | C4 first copy, C4 second copy | six headers identical to the PUT values; meta `public`, then `private` | same as garage |
 | C4b after the 412 | six headers identical to the PUT values; meta `writer-set` (the writer's) | same as garage |
+
+After a copy on aws and r2 (from the raw file; C2 to C7 and ETags are identical to the local values above):
+
+| Case | aws | r2 |
+| --- | --- | --- |
+| C1 | Content-Type `"binary/octet-stream"`, other five `""`, meta `public` (same as SeaweedFS) | all six headers `""`, meta `public` (same as Garage) |
+| C2, C3, C7 (both flips), C4 | six headers identical to the PUT values, meta as requested | same |
+| C4b after the 412 | six headers identical to the PUT values; meta `writer-set`; ETag the writer's | same |
 
 ETags (S3 single-part ETag is the body MD5, not a secret). The copy did not change the ETag in any case (`etag:same`; the copy result's ETag equals the HEAD ETag), for example C2 `"553412961cd10d15936ba537f55e788c"` before and after, C3 `"7c1539df201c7d45c438db736fe19a7b"` before, in `CopySourceIfMatch` and after. C4b: ETag before the writer `"26a2cb3eeb448cac6672e277e2de2491"`, after the writer `"8411fabc40ecd41ebacce6ab6b456005"`.
 
@@ -122,14 +131,20 @@ cleanup seaweedfs: 6 objects, all gone=y
 
 ## Conclusion
 
-Provisional: only Garage and SeaweedFS were run. AWS and R2 are the providers Rumbu ships against first and must be run before the Phase 0 exit gate. B2 and GCS are untested.
+Garage, SeaweedFS, AWS S3 and R2 were run. B2 and GCS are untested, so everything below holds for those four only.
 
-1. **Content headers (garage, seaweedfs).** C1 shows `MetadataDirective: REPLACE` with metadata only drops every content header (Garage: all six empty; SeaweedFS: all five other headers empty and Content-Type reset to `binary/octet-stream`). C2 shows that resending all six keeps all six on both targets. **Resend list for Task 14 (exact): `Content-Type`, `Cache-Control`, `Content-Disposition`, `Content-Encoding`, `Content-Language`, `Expires`**, with the values read from a HEAD of the object immediately before the copy (the spike resent known constants, so reading them back from HEAD and resending is an assumption, not tested; nor were `Website-Redirect-Location`, storage class, SSE or tagging, which REPLACE may also reset). AWS is documented to behave the same way, but that is an assumption until the AWS column runs.
-2. **`conditional_copy` flag (for Task 14).** `conditional_copy=true` for garage and seaweedfs: C3 returned 200 with the current ETag and C4b returned 412 for a stale ETag with the concurrent writer's metadata unchanged. aws, r2, b2, gcs: not yet known (unset until run). If a provider ignores the condition, that is `conditional_copy=false` and Rumbu must fall back to a HEAD-compare around the copy and accept a residual race. Note that the C4 cell alone (200, `stale:n`) is not evidence either way.
-3. **Flips safe or write-once (for Task 14).** Safe (repeatable) on garage and seaweedfs: C7 flipped private -> public -> private by two copies, each verified by HEAD, with all six content headers intact after both flips. Unknown for aws, r2, b2, gcs. C5 (versioned bucket: old version keeps old metadata) was not run on any target (neither local target is versioned), so nothing is claimed about versioned buckets: whether an old version stays reachable with its old visibility is untested.
-4. **ETag.** The copy did not change the ETag on either target, so the new ETag in C3 is the same as the old one. Rumbu cannot use an ETag change to detect that a flip happened.
+1. **Content headers (garage, seaweedfs).** C1 shows `MetadataDirective: REPLACE` with metadata only drops every content header (Garage: all six empty; SeaweedFS: all five other headers empty and Content-Type reset to `binary/octet-stream`). C2 shows that resending all six keeps all six on both targets. C1 on aws and r2 drops all six as well (aws resets Content-Type to `binary/octet-stream`, r2 empties it), and C2 on both keeps all six. **Resend list for Task 14 (exact): `Content-Type`, `Cache-Control`, `Content-Disposition`, `Content-Encoding`, `Content-Language`, `Expires`**, with the values read from a HEAD of the object immediately before the copy (the spike resent known constants, so reading them back from HEAD and resending is an assumption, not tested; nor were `Website-Redirect-Location`, storage class, SSE or tagging, which REPLACE may also reset). The AWS result agrees with that.
+2. **`conditional_copy` flag (for Task 14).** `conditional_copy=true` for garage, seaweedfs, aws and r2: C3 returned 200 with the current ETag and C4b returned 412 `PreconditionFailed` for a stale ETag with the concurrent writer's metadata unchanged. b2, gcs: not yet known (unset until run). If a provider ignores the condition, that is `conditional_copy=false` and Rumbu must fall back to a HEAD-compare around the copy and accept a residual race. Note that the C4 cell alone (200, `stale:n`) is not evidence either way.
+3. **Flips safe or write-once (for Task 14).** Safe (repeatable) on garage, seaweedfs, aws and r2: C7 flipped private -> public -> private by two copies, each verified by HEAD, with all six content headers intact after both flips. Unknown for b2, gcs. C5 (versioned bucket: old version keeps old metadata) was not run on any target (none of the four buckets is versioned), so nothing is claimed about versioned buckets: whether an old version stays reachable with its old visibility is untested.
+4. **ETag.** The copy did not change the ETag on any of the four targets, so the new ETag in C3 is the same as the old one. Rumbu cannot use an ETag change to detect that a flip happened.
 5. **C6 (over 5 GB): not run on any target.** A single `CopyObject` is limited to 5 GB, so larger objects need multipart copy (`UploadPartCopy`), which ships in v0.4. Until then a visibility flip on such an object is unsupported; it is not exercised here.
 6. **Untested:** each provider's response when `CopySourceIfMatch` and `MetadataDirective` are combined with checksums or SSE; `CopySourceIfUnmodifiedSince`; behaviour with non-ASCII metadata values.
+
+### Real-provider findings
+
+- AWS and R2 agree with the local targets on every case that ran (C1 to C4b, C7): 200 for a metadata-and-headers REPLACE, six headers kept when resent, 412 `PreconditionFailed` for a stale `CopySourceIfMatch` with the writer's object untouched, repeatable flips, ETag unchanged by the copy. The only difference is C1 (headers dropped, no resend): aws leaves Content-Type `binary/octet-stream`, r2 leaves it empty.
+- No earlier recommendation changes: the resend list stands, and `conditional_copy=true` now holds for aws and r2 as well as the two local backends. Since the two providers Rumbu ships against first both enforce the condition, the HEAD-compare fallback is needed only for b2 and gcs if they turn out not to.
+- Not covered on any provider: C5 (versioned bucket), C6 (over 5 GB), copy with checksums or SSE, `CopySourceIfUnmodifiedSince`.
 
 ## Compat-test cases for Phase 2 (`test/compat`)
 
@@ -137,7 +152,7 @@ Fixture: object `obj` with the six content headers above and `rumbu-visibility=p
 
 | ID | Steps | Expected |
 | --- | --- | --- |
-| CP1 | PUT `obj`; copy-to-self REPLACE with new metadata only; HEAD | Record which of the six headers survive. Garage and SeaweedFS: none (SeaweedFS Content-Type becomes `binary/octet-stream`). Documents why the resend is needed. |
+| CP1 | PUT `obj`; copy-to-self REPLACE with new metadata only; HEAD | Record which of the six headers survive. Garage, SeaweedFS, aws and r2: none (SeaweedFS and aws Content-Type becomes `binary/octet-stream`; Garage and r2 empty). Documents why the resend is needed. |
 | CP2 | PUT `obj`; `flip(public)`; HEAD | 200; all six content headers equal the PUT values; `rumbu-visibility=public` |
 | CP3 | PUT `obj`; HEAD for ETag; `flip(public)` with `CopySourceIfMatch=<that ETag>` | 200; headers kept; visibility `public` |
 | CP4 | PUT `obj`; HEAD for ETag; overwrite `obj` with a different body (`rumbu-visibility=writer-set`); `flip(public)` with `CopySourceIfMatch=<old ETag>`; HEAD | 412 `PreconditionFailed`; visibility still `writer-set`; ETag is the writer's. A provider returning 200 here sets `conditional_copy=false`. |

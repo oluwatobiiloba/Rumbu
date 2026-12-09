@@ -180,6 +180,59 @@ Other facts: the `/access/*` route was run direct for E1 and E2 over the whole c
 
 The raw output is saved as plain text in `docs/spikes/S4-raw/`: `go-raw-socket-run.txt` (output of `go run ./s4keys run`: every non-ok cell with sent target and what the server saw, then the per-target tables), `ts-client-run.txt` (output of `npx tsx client.ts`: per-target tables and, for the direct target and every non-ok cell, the URL openapi-fetch passed to fetch and the server's `request_uri`), and `curl-and-node-crosscheck.txt` (curl `--path-as-is` against each target, plain curl, and Node URL normalisation). Nothing sensitive appears in them (local ports and test keys only). The tables above are generated from the first two files. Re-run: start the server (`go run ./s4keys serve`), `docker compose -f spikes/s4keys/proxies/compose.yaml -p rumbu-s4 up -d`, then `go run ./s4keys run` and `cd s4keys/ts && npm ci && npm run gen && npx tsx client.ts`.
 
+### Real-provider bucket round-trip (Task 11b, aws and r2)
+
+The chi, nginx, Caddy and TypeScript-client results above are backend-independent (they never reach a bucket) and were not re-run: aws and r2 cells for those parts are "n/a (backend-independent; see local)". What a real provider adds is whether it stores and returns each corpus key byte for byte. `go run ./s4keys bucket` (code: `bucketAll` in `spikes/s4keys/main.go`; raw: `docs/spikes/S4-raw/real-providers.txt`, run 2026-12-08) does, for each of the 31 keys, directly on the bucket (aws: S3 us-east-1; r2: Cloudflare R2, both https, non-versioned): `PutObject` of a short body, `HeadObject` (size), `GetObject` (body compared), and one `ListObjectsV2` (with `EncodingType=url`, decoded by the harness) whose returned key must equal the stored key byte for byte. Every key sits under a per-run prefix `spike/s4/<timestamp>/` (25 bytes); the two length cases are sized so the whole key is 1,024 and 1,025 bytes. `round-trips` = put, head, get and list all returned the stored key and body. The Rumbu route decoding cases (E1, E2, E3 through chi) never touch the backend, so there is nothing further to run against aws or r2 for them.
+
+| Case | Full key bytes | aws | r2 |
+| --- | --- | --- | --- |
+| a | 26 | round-trips | round-trips |
+| a/b | 28 | round-trips | round-trips |
+| a//b | 29 | round-trips | round-trips |
+| a/b/ | 29 | round-trips | round-trips |
+| /a | 27 | round-trips | round-trips |
+| a%2Fb (literal %) | 30 | round-trips | round-trips |
+| 100% | 29 | round-trips | round-trips |
+| a+b | 28 | round-trips | round-trips |
+| a b | 28 | round-trips | round-trips |
+| a?b | 28 | round-trips | round-trips |
+| a#b | 28 | round-trips | round-trips |
+| a;b | 28 | round-trips | round-trips |
+| a\b | 28 | round-trips | round-trips |
+| café NFC | 30 | round-trips | BROKEN: put ok head ok get ok list NO |
+| café NFD | 31 | round-trips | round-trips |
+| 日本/語 | 35 | round-trips | round-trips |
+| emoji | 29 | round-trips | round-trips |
+| a/./b | 30 | round-trips | put rejected, 403 SignatureDoesNotMatch |
+| a/../b | 31 | round-trips | put rejected, 403 SignatureDoesNotMatch |
+| . | 26 | round-trips | put rejected, 403 SignatureDoesNotMatch |
+| .. | 27 | round-trips | put rejected, 403 SignatureDoesNotMatch |
+| ./a | 28 | round-trips | put rejected, 403 SignatureDoesNotMatch |
+| ../a | 29 | round-trips | put rejected, 403 SignatureDoesNotMatch |
+| a/. | 28 | round-trips | put rejected, 403 SignatureDoesNotMatch |
+| a/.. | 29 | round-trips | put rejected, 403 SignatureDoesNotMatch |
+| a/../../b | 34 | round-trips | put rejected, 403 SignatureDoesNotMatch |
+| 1024 bytes | 1024 | round-trips | round-trips |
+| 1025 bytes | 1025 | put rejected, 400 KeyTooLongError | put rejected, 400 InvalidObjectName |
+| a\x7fb | 28 | round-trips | round-trips |
+| a\x00b (added) | 28 | put rejected, 400 BadRequest | put rejected, 400 (unparsed error body) |
+| a\x1fb (added) | 28 | round-trips | round-trips |
+
+Notes:
+
+- **R2 does not keep Unicode NFC and NFD spellings distinct.** In the main run the `café NFC` key was stored (put, head and get succeeded) but did not appear in the listing, and a follow-up probe in the same run (`normalization probe` lines in the raw file) put an NFC key with body `body-NFC` and then an NFD key with body `body-NFD`: on R2 a GET of the NFC key returned `body-NFD` and one key was listed; on AWS the two keys returned their own bodies and two were listed. So on R2 the two spellings are one key (the second put overwrote the first). Rumbu keys that differ only by Unicode normalisation form collide on R2 and not on AWS (or Garage and SeaweedFS, which were not probed for this).
+- **R2 rejects every key with a `.` or `..` path segment through the Go SDK.** `a/./b`, `a/../b`, `.`, `..`, `./a`, `../a`, `a/.`, `a/..` and `a/../../b` all failed on `PutObject` with 403 `SignatureDoesNotMatch` (nine of nine). AWS stored and returned all nine. Inference, not tested: R2 resolves dot segments in the request path before it verifies the signature (or the SDK signs a different path than it sends); a presigned URL or another client was not tried, so this may not hold for them. Either way a key like `a/../b` cannot be created on R2 with this SDK.
+- **Control bytes:** both providers rejected a NUL (0x00) in the key with 400 (aws `BadRequest`; r2 an HTML error page the SDK could not parse). Both stored and returned keys containing 0x7f and 0x1f, which the Rumbu rule (400 for bytes below 0x20 and 0x7f) rejects, so that rule is stricter than either provider and must be enforced by Rumbu itself.
+- **Length:** both stored a 1,024-byte key and rejected 1,025 bytes with 400 (aws `KeyTooLongError`, r2 `InvalidObjectName`), matching the Rumbu 1,024-byte rule. The limit applies to the whole key, so the Rumbu key must leave room for any prefix the service adds.
+- Every other key (spaces, `?`, `#`, `;`, `+`, a literal `%2F`, a trailing slash, a leading slash, a double slash, backslash, CJK, emoji, NFD) round-tripped on both providers (put, head, get, and byte-identical list).
+- Cleanup: all stored keys were deleted (aws 29 plus 2 probe keys, r2 20 plus 2) and a listing of `spike/s4/` on both providers afterwards shows objects=0 and in-progress multipart uploads=0 (last lines of the raw file).
+
+#### Real-provider findings
+
+- The path-form decision (Task 12) is unaffected: it concerns the HTTP path between client and Rumbu, which no provider sees.
+- It adds two storage-side constraints for Task 12 and 13, both on R2: (1) keys with `.` or `..` segments cannot be written (with the Go SDK), so Rumbu must either reject them (consistent with the dot-key rule in conclusion 5, which today only rejects the exact keys `.` and `..`) or map them to a safe storage key; (2) NFC and NFD spellings collide, so Rumbu should either normalise keys to one form itself or document that distinct-looking keys can be one object on R2.
+- Not covered: b2 and gcs; other clients and presigned URLs against these keys; keys above 1,024 bytes counted differently by prefix; Garage and SeaweedFS behaviour for the NFC/NFD probe and for dot-segment keys through the SDK (the local runs used a Rumbu chi server, not a bucket).
+
 ## Conclusion
 
 Decision for Task 12: **keep the key in the URL path** (`/v1/stores/{store}/objects/{key}`), with the dot-key rule in item 5; do not move to `?key=`. Rule from the brief: the path form wins only if E1 or E2 survives every row on direct and Caddy, and nginx only with a documented config line.
@@ -212,3 +265,6 @@ Common setup: the 31-key corpus above; the server under test applies the two key
 | S4-K12 | Path form with an empty key (`/v1/stores/s/objects/`) | 400 (never 200, never a listing disguised as an object read) |
 | S4-K13 | Query form `?key=.`, `?key=..`, `?key=./a`, `?key=a/..` direct and through each proxy; and `./a`, `a/..`, `a/../../b` in E2 | Delivered key unchanged, 200 |
 | S4-K14 | Generated TS client against the real router: keys `.` and `..` in both operations | Path operation: the client rewrites to `/objects/` or `/v1/stores/s/`; the test records what the router does and must show that no object operation runs on the wrong target (400 for the empty key; the store route is a different resource); query operation: 200 with the exact key |
+| S4-B1 | Per provider bucket: put, head, get and list (EncodingType=url) every corpus key under a fresh prefix, comparing the listed key to the stored key byte for byte | All keys round-trip except those the provider rejects; record the rejected set. Measured: aws rejects 1,025 bytes and NUL; r2 additionally rejects the nine dot-segment keys through the Go SDK (403 `SignatureDoesNotMatch`) |
+| S4-B2 | Per provider bucket: put key `café` with body A, put key `café` with body B, get both, list the prefix | Record whether they are two objects. aws: two. r2: one (both reads return B) |
+| S4-B3 | Per provider bucket: whole key of 1,024 and 1,025 bytes | 1,024 stored; 1,025 rejected with 400 |

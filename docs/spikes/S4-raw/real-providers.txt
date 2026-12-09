@@ -1,0 +1,83 @@
+# S4 bucket round-trip, real providers (aws, r2) 2026-12-08T21:29:04Z
+### aws bucket round-trip (keys under a per-run prefix of 25 bytes)
+
+| Case | Full key bytes | Put | Head | Get | List returns the same key | Verdict |
+| --- | --- | --- | --- | --- | --- | --- |
+| a | 26 | ok | ok | ok | yes | round-trips |
+| a/b | 28 | ok | ok | ok | yes | round-trips |
+| a//b | 29 | ok | ok | ok | yes | round-trips |
+| a/b/ | 29 | ok | ok | ok | yes | round-trips |
+| /a | 27 | ok | ok | ok | yes | round-trips |
+| a%2Fb (literal %) | 30 | ok | ok | ok | yes | round-trips |
+| 100% | 29 | ok | ok | ok | yes | round-trips |
+| a+b | 28 | ok | ok | ok | yes | round-trips |
+| a b | 28 | ok | ok | ok | yes | round-trips |
+| a?b | 28 | ok | ok | ok | yes | round-trips |
+| a#b | 28 | ok | ok | ok | yes | round-trips |
+| a;b | 28 | ok | ok | ok | yes | round-trips |
+| a\b | 28 | ok | ok | ok | yes | round-trips |
+| café NFC | 30 | ok | ok | ok | yes | round-trips |
+| café NFD | 31 | ok | ok | ok | yes | round-trips |
+| 日本/語 | 35 | ok | ok | ok | yes | round-trips |
+| emoji | 29 | ok | ok | ok | yes | round-trips |
+| a/./b | 30 | ok | ok | ok | yes | round-trips |
+| a/../b | 31 | ok | ok | ok | yes | round-trips |
+| . | 26 | ok | ok | ok | yes | round-trips |
+| .. | 27 | ok | ok | ok | yes | round-trips |
+| ./a | 28 | ok | ok | ok | yes | round-trips |
+| ../a | 29 | ok | ok | ok | yes | round-trips |
+| a/. | 28 | ok | ok | ok | yes | round-trips |
+| a/.. | 29 | ok | ok | ok | yes | round-trips |
+| a/../../b | 34 | ok | ok | ok | yes | round-trips |
+| 1024 bytes | 1024 | ok | ok | ok | yes | round-trips |
+| 1025 bytes | 1025 | rejected: operation error S3: PutObject, https response error StatusCode: 400, ... api error KeyTooLongError: Your key is too long | - | - | - | rejected by provider |
+| a\x7fb | 28 | ok | ok | ok | yes | round-trips (local rule wants 400; provider stored it) |
+| a\x00b (added) | 28 | rejected: operation error S3: PutObject, https response error StatusCode: 400, ... api error BadRequest: Bad Request | - | - | - | rejected by provider |
+| a\x1fb (added) | 28 | ok | ok | ok | yes | round-trips (local rule wants 400; provider stored it) |
+
+list aws: listed 29 keys under the prefix, stored keys missing from the listing: 0
+normalization probe aws: put NFC (body-NFC) then NFD (body-NFD); NFC key -> body-NFC; NFD key -> body-NFD; 2 keys listed under the probe prefix: distinct keys
+cleanup aws: deleted 29 keys (+2 normalization-probe keys)
+### r2 bucket round-trip (keys under a per-run prefix of 25 bytes)
+
+| Case | Full key bytes | Put | Head | Get | List returns the same key | Verdict |
+| --- | --- | --- | --- | --- | --- | --- |
+| a | 26 | ok | ok | ok | yes | round-trips |
+| a/b | 28 | ok | ok | ok | yes | round-trips |
+| a//b | 29 | ok | ok | ok | yes | round-trips |
+| a/b/ | 29 | ok | ok | ok | yes | round-trips |
+| /a | 27 | ok | ok | ok | yes | round-trips |
+| a%2Fb (literal %) | 30 | ok | ok | ok | yes | round-trips |
+| 100% | 29 | ok | ok | ok | yes | round-trips |
+| a+b | 28 | ok | ok | ok | yes | round-trips |
+| a b | 28 | ok | ok | ok | yes | round-trips |
+| a?b | 28 | ok | ok | ok | yes | round-trips |
+| a#b | 28 | ok | ok | ok | yes | round-trips |
+| a;b | 28 | ok | ok | ok | yes | round-trips |
+| a\b | 28 | ok | ok | ok | yes | round-trips |
+| café NFC | 30 | ok | ok | ok | NO | BROKEN |
+| café NFD | 31 | ok | ok | ok | yes | round-trips |
+| 日本/語 | 35 | ok | ok | ok | yes | round-trips |
+| emoji | 29 | ok | ok | ok | yes | round-trips |
+| a/./b | 30 | rejected: operation error S3: PutObject, https response error StatusCode: 403, ... api error SignatureDoesNotMatch: The request signature we calculated does not match the signature you provided. Check your secret access key and signing method. | - | - | - | rejected by provider (UNEXPECTED: local rule wants ok) |
+| a/../b | 31 | rejected: operation error S3: PutObject, https response error StatusCode: 403, ... api error SignatureDoesNotMatch: The request signature we calculated does not match the signature you provided. Check your secret access key and signing method. | - | - | - | rejected by provider (UNEXPECTED: local rule wants ok) |
+| . | 26 | rejected: operation error S3: PutObject, https response error StatusCode: 403, ... api error SignatureDoesNotMatch: The request signature we calculated does not match the signature you provided. Check your secret access key and signing method. | - | - | - | rejected by provider (UNEXPECTED: local rule wants ok) |
+| .. | 27 | rejected: operation error S3: PutObject, https response error StatusCode: 403, ... api error SignatureDoesNotMatch: The request signature we calculated does not match the signature you provided. Check your secret access key and signing method. | - | - | - | rejected by provider (UNEXPECTED: local rule wants ok) |
+| ./a | 28 | rejected: operation error S3: PutObject, https response error StatusCode: 403, ... api error SignatureDoesNotMatch: The request signature we calculated does not match the signature you provided. Check your secret access key and signing method. | - | - | - | rejected by provider (UNEXPECTED: local rule wants ok) |
+| ../a | 29 | rejected: operation error S3: PutObject, https response error StatusCode: 403, ... api error SignatureDoesNotMatch: The request signature we calculated does not match the signature you provided. Check your secret access key and signing method. | - | - | - | rejected by provider (UNEXPECTED: local rule wants ok) |
+| a/. | 28 | rejected: operation error S3: PutObject, https response error StatusCode: 403, ... api error SignatureDoesNotMatch: The request signature we calculated does not match the signature you provided. Check your secret access key and signing method. | - | - | - | rejected by provider (UNEXPECTED: local rule wants ok) |
+| a/.. | 29 | rejected: operation error S3: PutObject, https response error StatusCode: 403, ... api error SignatureDoesNotMatch: The request signature we calculated does not match the signature you provided. Check your secret access key and signing method. | - | - | - | rejected by provider (UNEXPECTED: local rule wants ok) |
+| a/../../b | 34 | rejected: operation error S3: PutObject, https response error StatusCode: 403, ... api error SignatureDoesNotMatch: The request signature we calculated does not match the signature you provided. Check your secret access key and signing method. | - | - | - | rejected by provider (UNEXPECTED: local rule wants ok) |
+| 1024 bytes | 1024 | ok | ok | ok | yes | round-trips |
+| 1025 bytes | 1025 | rejected: operation error S3: PutObject, https response error StatusCode: 400, ... api error InvalidObjectName: The specified object name is not valid. | - | - | - | rejected by provider |
+| a\x7fb | 28 | ok | ok | ok | yes | round-trips (local rule wants 400; provider stored it) |
+| a\x00b (added) | 28 | rejected: operation error S3: PutObject, https response error StatusCode: 400, ... error while deserializing xml error response : XML syntax error on line 6: element <hr> closed by </body> | - | - | - | rejected by provider |
+| a\x1fb (added) | 28 | ok | ok | ok | yes | round-trips (local rule wants 400; provider stored it) |
+
+list r2: listed 19 keys under the prefix, stored keys missing from the listing: 1
+normalization probe r2: put NFC (body-NFC) then NFD (body-NFD); NFC key -> body-NFD; NFD key -> body-NFD; 1 keys listed under the probe prefix: NFC and NFD spellings are NOT kept distinct
+cleanup r2: deleted 20 keys (+2 normalization-probe keys)
+
+# cleanup check
+prefix spike/s4/ on aws: objects=0 versions=0 in-progress-multipart=0
+prefix spike/s4/ on r2: objects=0 versions=0 in-progress-multipart=0

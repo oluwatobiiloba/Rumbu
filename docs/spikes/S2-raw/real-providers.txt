@@ -1,0 +1,126 @@
+# S2 real providers (aws, r2) run 2026-12-08T21:19:46Z
+cleanup aws: pub gone=y priv gone=y
+cleanup r2: pub gone=y priv gone=y
+| Case | Path | Object | garage | seaweedfs | aws | r2 | b2 | gcs |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| C0 | sdk | pub | not run (no account yet) | not run (no account yet) | 200 meta:y len:100 etag:y | 200 meta:y len:100 etag:y | not run (no account yet) | not run (no account yet) |
+| C0 | sdk | priv | not run (no account yet) | not run (no account yet) | 200 meta:y len:100 etag:y | 200 meta:y len:100 etag:y | not run (no account yet) | not run (no account yet) |
+| C0 | sdk | missing | not run (no account yet) | not run (no account yet) | 404 meta:n len: etag:n code:NoSuchKey | 404 meta:n len:127 etag:n code:NoSuchKey | not run (no account yet) | not run (no account yet) |
+| C0 | raw | pub | not run (no account yet) | not run (no account yet) | 200 meta:y len:100 etag:y | 200 meta:y len:100 etag:y | not run (no account yet) | not run (no account yet) |
+| C0 | raw | priv | not run (no account yet) | not run (no account yet) | 200 meta:y len:100 etag:y | 200 meta:y len:100 etag:y | not run (no account yet) | not run (no account yet) |
+| C0 | raw | missing | not run (no account yet) | not run (no account yet) | 404 meta:n len:303 etag:n code:NoSuchKey | 404 meta:n len:127 etag:n code:NoSuchKey | not run (no account yet) | not run (no account yet) |
+| C1 | sdk | pub | not run (no account yet) | not run (no account yet) | 304 meta:y len: etag:y code:NotModified | 304 meta:y len: etag:y code:NotModified | not run (no account yet) | not run (no account yet) |
+| C1 | sdk | priv | not run (no account yet) | not run (no account yet) | 200 meta:y len:100 etag:y | 200 meta:y len:100 etag:y | not run (no account yet) | not run (no account yet) |
+| C1 | sdk | missing | not run (no account yet) | not run (no account yet) | 404 meta:n len: etag:n code:NoSuchKey | 404 meta:n len:127 etag:n code:NoSuchKey | not run (no account yet) | not run (no account yet) |
+| C1 | raw | pub | not run (no account yet) | not run (no account yet) | 304 meta:y len:0 etag:y | 304 meta:y len:0 etag:y | not run (no account yet) | not run (no account yet) |
+| C1 | raw | priv | not run (no account yet) | not run (no account yet) | 200 meta:y len:100 etag:y | 200 meta:y len:100 etag:y | not run (no account yet) | not run (no account yet) |
+| C1 | raw | missing | not run (no account yet) | not run (no account yet) | 404 meta:n len:303 etag:n code:NoSuchKey | 404 meta:n len:127 etag:n code:NoSuchKey | not run (no account yet) | not run (no account yet) |
+| C1b | sdk | pub | not run (no account yet) | not run (no account yet) | 304 meta:y len: etag:y code:NotModified | 304 meta:y len: etag:y code:NotModified | not run (no account yet) | not run (no account yet) |
+| C1b | sdk | priv | not run (no account yet) | not run (no account yet) | 304 meta:y len: etag:y code:NotModified | 304 meta:y len: etag:y code:NotModified | not run (no account yet) | not run (no account yet) |
+| C1b | sdk | missing | not run (no account yet) | not run (no account yet) | 404 meta:n len: etag:n code:NoSuchKey | 404 meta:n len:127 etag:n code:NoSuchKey | not run (no account yet) | not run (no account yet) |
+| C1b | raw | pub | not run (no account yet) | not run (no account yet) | 304 meta:y len:0 etag:y | 304 meta:y len:0 etag:y | not run (no account yet) | not run (no account yet) |
+| C1b | raw | priv | not run (no account yet) | not run (no account yet) | 304 meta:y len:0 etag:y | 304 meta:y len:0 etag:y | not run (no account yet) | not run (no account yet) |
+| C1b | raw | missing | not run (no account yet) | not run (no account yet) | 404 meta:n len:303 etag:n code:NoSuchKey | 404 meta:n len:127 etag:n code:NoSuchKey | not run (no account yet) | not run (no account yet) |
+| C2 | sdk | pub | not run (no account yet) | not run (no account yet) | 412 meta:n len: etag:n code:PreconditionFailed | 412 meta:n len:165 etag:n code:PreconditionFailed | not run (no account yet) | not run (no account yet) |
+| C2 | sdk | priv | not run (no account yet) | not run (no account yet) | 412 meta:n len: etag:n code:PreconditionFailed | 412 meta:n len:165 etag:n code:PreconditionFailed | not run (no account yet) | not run (no account yet) |
+| C2 | sdk | missing | not run (no account yet) | not run (no account yet) | 404 meta:n len: etag:n code:NoSuchKey | 404 meta:n len:127 etag:n code:NoSuchKey | not run (no account yet) | not run (no account yet) |
+| C2 | raw | pub | not run (no account yet) | not run (no account yet) | 412 meta:n len:328 etag:n code:PreconditionFailed | 412 meta:n len:165 etag:n code:PreconditionFailed | not run (no account yet) | not run (no account yet) |
+| C2 | raw | priv | not run (no account yet) | not run (no account yet) | 412 meta:n len:328 etag:n code:PreconditionFailed | 412 meta:n len:165 etag:n code:PreconditionFailed | not run (no account yet) | not run (no account yet) |
+| C2 | raw | missing | not run (no account yet) | not run (no account yet) | 404 meta:n len:303 etag:n code:NoSuchKey | 404 meta:n len:127 etag:n code:NoSuchKey | not run (no account yet) | not run (no account yet) |
+| C3 | sdk | pub | not run (no account yet) | not run (no account yet) | 200 meta:y len:100 etag:y | 304 meta:y len: etag:y code:NotModified | not run (no account yet) | not run (no account yet) |
+| C3 | sdk | priv | not run (no account yet) | not run (no account yet) | 200 meta:y len:100 etag:y | 304 meta:y len: etag:y code:NotModified | not run (no account yet) | not run (no account yet) |
+| C3 | sdk | missing | not run (no account yet) | not run (no account yet) | 404 meta:n len: etag:n code:NoSuchKey | 404 meta:n len:127 etag:n code:NoSuchKey | not run (no account yet) | not run (no account yet) |
+| C3 | raw | pub | not run (no account yet) | not run (no account yet) | 200 meta:y len:100 etag:y | 304 meta:y len:0 etag:y | not run (no account yet) | not run (no account yet) |
+| C3 | raw | priv | not run (no account yet) | not run (no account yet) | 200 meta:y len:100 etag:y | 304 meta:y len:0 etag:y | not run (no account yet) | not run (no account yet) |
+| C3 | raw | missing | not run (no account yet) | not run (no account yet) | 404 meta:n len:303 etag:n code:NoSuchKey | 404 meta:n len:127 etag:n code:NoSuchKey | not run (no account yet) | not run (no account yet) |
+| C4 | sdk | pub | not run (no account yet) | not run (no account yet) | 206 meta:y len:10 etag:y | 206 meta:y len:10 etag:y | not run (no account yet) | not run (no account yet) |
+| C4 | sdk | priv | not run (no account yet) | not run (no account yet) | 206 meta:y len:10 etag:y | 206 meta:y len:10 etag:y | not run (no account yet) | not run (no account yet) |
+| C4 | sdk | missing | not run (no account yet) | not run (no account yet) | 404 meta:n len: etag:n code:NoSuchKey | 404 meta:n len:127 etag:n code:NoSuchKey | not run (no account yet) | not run (no account yet) |
+| C4 | raw | pub | not run (no account yet) | not run (no account yet) | 206 meta:y len:10 etag:y | 206 meta:y len:10 etag:y | not run (no account yet) | not run (no account yet) |
+| C4 | raw | priv | not run (no account yet) | not run (no account yet) | 206 meta:y len:10 etag:y | 206 meta:y len:10 etag:y | not run (no account yet) | not run (no account yet) |
+| C4 | raw | missing | not run (no account yet) | not run (no account yet) | 404 meta:n len:303 etag:n code:NoSuchKey | 404 meta:n len:127 etag:n code:NoSuchKey | not run (no account yet) | not run (no account yet) |
+| C5 | sdk | pub | not run (no account yet) | not run (no account yet) | 416 meta:n len: etag:n code:InvalidRange | 416 meta:n len:135 etag:n code:InvalidRange | not run (no account yet) | not run (no account yet) |
+| C5 | sdk | priv | not run (no account yet) | not run (no account yet) | 416 meta:n len: etag:n code:InvalidRange | 416 meta:n len:135 etag:n code:InvalidRange | not run (no account yet) | not run (no account yet) |
+| C5 | sdk | missing | not run (no account yet) | not run (no account yet) | 404 meta:n len: etag:n code:NoSuchKey | 404 meta:n len:127 etag:n code:NoSuchKey | not run (no account yet) | not run (no account yet) |
+| C5 | raw | pub | not run (no account yet) | not run (no account yet) | 416 meta:n len:351 etag:n code:InvalidRange | 416 meta:n len:135 etag:n code:InvalidRange | not run (no account yet) | not run (no account yet) |
+| C5 | raw | priv | not run (no account yet) | not run (no account yet) | 416 meta:n len:351 etag:n code:InvalidRange | 416 meta:n len:135 etag:n code:InvalidRange | not run (no account yet) | not run (no account yet) |
+| C5 | raw | missing | not run (no account yet) | not run (no account yet) | 404 meta:n len:303 etag:n code:NoSuchKey | 404 meta:n len:127 etag:n code:NoSuchKey | not run (no account yet) | not run (no account yet) |
+| C6 | sdk | pub | not run (no account yet) | not run (no account yet) | 200 meta:y len:100 etag:y | 206 meta:y len:10 etag:y | not run (no account yet) | not run (no account yet) |
+| C6 | sdk | priv | not run (no account yet) | not run (no account yet) | 200 meta:y len:100 etag:y | 206 meta:y len:10 etag:y | not run (no account yet) | not run (no account yet) |
+| C6 | sdk | missing | not run (no account yet) | not run (no account yet) | 404 meta:n len: etag:n code:NoSuchKey | 404 meta:n len:127 etag:n code:NoSuchKey | not run (no account yet) | not run (no account yet) |
+| C6 | raw | pub | not run (no account yet) | not run (no account yet) | 200 meta:y len:100 etag:y | 206 meta:y len:10 etag:y | not run (no account yet) | not run (no account yet) |
+| C6 | raw | priv | not run (no account yet) | not run (no account yet) | 200 meta:y len:100 etag:y | 206 meta:y len:10 etag:y | not run (no account yet) | not run (no account yet) |
+| C6 | raw | missing | not run (no account yet) | not run (no account yet) | 404 meta:n len:303 etag:n code:NoSuchKey | 404 meta:n len:127 etag:n code:NoSuchKey | not run (no account yet) | not run (no account yet) |
+| C7 | sdk | pub | not run (no account yet) | not run (no account yet) | 206 meta:y len:10 etag:y | 206 meta:y len:10 etag:y | not run (no account yet) | not run (no account yet) |
+| C7 | sdk | priv | not run (no account yet) | not run (no account yet) | 206 meta:y len:10 etag:y | 206 meta:y len:10 etag:y | not run (no account yet) | not run (no account yet) |
+| C7 | sdk | missing | not run (no account yet) | not run (no account yet) | 404 meta:n len: etag:n code:NoSuchKey | 404 meta:n len:127 etag:n code:NoSuchKey | not run (no account yet) | not run (no account yet) |
+| C7 | raw | pub | not run (no account yet) | not run (no account yet) | 206 meta:y len:10 etag:y | 206 meta:y len:10 etag:y | not run (no account yet) | not run (no account yet) |
+| C7 | raw | priv | not run (no account yet) | not run (no account yet) | 206 meta:y len:10 etag:y | 206 meta:y len:10 etag:y | not run (no account yet) | not run (no account yet) |
+| C7 | raw | missing | not run (no account yet) | not run (no account yet) | 404 meta:n len:303 etag:n code:NoSuchKey | 404 meta:n len:127 etag:n code:NoSuchKey | not run (no account yet) | not run (no account yet) |
+| C8 | sdk | pub | not run (no account yet) | not run (no account yet) | 200 meta:y len:100 etag:y | 400 meta:n len:213 etag:n code:InvalidArgument | not run (no account yet) | not run (no account yet) |
+| C8 | sdk | priv | not run (no account yet) | not run (no account yet) | 200 meta:y len:100 etag:y | 400 meta:n len:213 etag:n code:InvalidArgument | not run (no account yet) | not run (no account yet) |
+| C8 | sdk | missing | not run (no account yet) | not run (no account yet) | 404 meta:n len: etag:n code:NoSuchKey | 400 meta:n len:213 etag:n code:InvalidArgument | not run (no account yet) | not run (no account yet) |
+| C8 | raw | pub | not run (no account yet) | not run (no account yet) | 200 meta:y len:100 etag:y | 400 meta:n len:213 etag:n code:InvalidArgument | not run (no account yet) | not run (no account yet) |
+| C8 | raw | priv | not run (no account yet) | not run (no account yet) | 200 meta:y len:100 etag:y | 400 meta:n len:213 etag:n code:InvalidArgument | not run (no account yet) | not run (no account yet) |
+| C8 | raw | missing | not run (no account yet) | not run (no account yet) | 404 meta:n len:303 etag:n code:NoSuchKey | 400 meta:n len:213 etag:n code:InvalidArgument | not run (no account yet) | not run (no account yet) |
+| C9 | sdk | pub | not run (no account yet) | not run (no account yet) | 200 meta:y len:100 etag:y | 400 meta:n len:213 etag:n code:InvalidArgument | not run (no account yet) | not run (no account yet) |
+| C9 | sdk | priv | not run (no account yet) | not run (no account yet) | 200 meta:y len:100 etag:y | 400 meta:n len:213 etag:n code:InvalidArgument | not run (no account yet) | not run (no account yet) |
+| C9 | sdk | missing | not run (no account yet) | not run (no account yet) | 404 meta:n len: etag:n code:NoSuchKey | 400 meta:n len:213 etag:n code:InvalidArgument | not run (no account yet) | not run (no account yet) |
+| C9 | raw | pub | not run (no account yet) | not run (no account yet) | 200 meta:y len:100 etag:y | 400 meta:n len:213 etag:n code:InvalidArgument | not run (no account yet) | not run (no account yet) |
+| C9 | raw | priv | not run (no account yet) | not run (no account yet) | 200 meta:y len:100 etag:y | 400 meta:n len:213 etag:n code:InvalidArgument | not run (no account yet) | not run (no account yet) |
+| C9 | raw | missing | not run (no account yet) | not run (no account yet) | 404 meta:n len:303 etag:n code:NoSuchKey | 400 meta:n len:213 etag:n code:InvalidArgument | not run (no account yet) | not run (no account yet) |
+| C10 | sdk | pub | not run (no account yet) | not run (no account yet) | 206 meta:y len:1 etag:y | 206 meta:y len:1 etag:y | not run (no account yet) | not run (no account yet) |
+| C10 | sdk | priv | not run (no account yet) | not run (no account yet) | 206 meta:y len:1 etag:y | 206 meta:y len:1 etag:y | not run (no account yet) | not run (no account yet) |
+| C10 | sdk | missing | not run (no account yet) | not run (no account yet) | 404 meta:n len: etag:n code:NoSuchKey | 404 meta:n len:127 etag:n code:NoSuchKey | not run (no account yet) | not run (no account yet) |
+| C10 | raw | pub | not run (no account yet) | not run (no account yet) | 206 meta:y len:1 etag:y | 206 meta:y len:1 etag:y | not run (no account yet) | not run (no account yet) |
+| C10 | raw | priv | not run (no account yet) | not run (no account yet) | 206 meta:y len:1 etag:y | 206 meta:y len:1 etag:y | not run (no account yet) | not run (no account yet) |
+| C10 | raw | missing | not run (no account yet) | not run (no account yet) | 404 meta:n len:303 etag:n code:NoSuchKey | 404 meta:n len:127 etag:n code:NoSuchKey | not run (no account yet) | not run (no account yet) |
+| H0 | sdk | pub | not run (no account yet) | not run (no account yet) | 200 meta:y len:100 etag:y | 200 meta:y len:100 etag:y | not run (no account yet) | not run (no account yet) |
+| H0 | sdk | priv | not run (no account yet) | not run (no account yet) | 200 meta:y len:100 etag:y | 200 meta:y len:100 etag:y | not run (no account yet) | not run (no account yet) |
+| H0 | sdk | missing | not run (no account yet) | not run (no account yet) | 404 meta:n len: etag:n code:NotFound | 404 meta:n len: etag:n code:NotFound | not run (no account yet) | not run (no account yet) |
+| H0 | raw | pub | not run (no account yet) | not run (no account yet) | 200 meta:y len:100 etag:y | 200 meta:y len:100 etag:y | not run (no account yet) | not run (no account yet) |
+| H0 | raw | priv | not run (no account yet) | not run (no account yet) | 200 meta:y len:100 etag:y | 200 meta:y len:100 etag:y | not run (no account yet) | not run (no account yet) |
+| H0 | raw | missing | not run (no account yet) | not run (no account yet) | 404 meta:n len:0 etag:n | 404 meta:n len:0 etag:n | not run (no account yet) | not run (no account yet) |
+| H1 | sdk | pub | not run (no account yet) | not run (no account yet) | 206 meta:y len:10 etag:y | 206 meta:y len:10 etag:y | not run (no account yet) | not run (no account yet) |
+| H1 | sdk | priv | not run (no account yet) | not run (no account yet) | 206 meta:y len:10 etag:y | 206 meta:y len:10 etag:y | not run (no account yet) | not run (no account yet) |
+| H1 | sdk | missing | not run (no account yet) | not run (no account yet) | 404 meta:n len: etag:n code:NotFound | 404 meta:n len: etag:n code:NotFound | not run (no account yet) | not run (no account yet) |
+| H1 | raw | pub | not run (no account yet) | not run (no account yet) | 206 meta:y len:10 etag:y | 206 meta:y len:10 etag:y | not run (no account yet) | not run (no account yet) |
+| H1 | raw | priv | not run (no account yet) | not run (no account yet) | 206 meta:y len:10 etag:y | 206 meta:y len:10 etag:y | not run (no account yet) | not run (no account yet) |
+| H1 | raw | missing | not run (no account yet) | not run (no account yet) | 404 meta:n len:0 etag:n | 404 meta:n len:0 etag:n | not run (no account yet) | not run (no account yet) |
+
+Priv vs missing (same = identical status, vis header, length, ETag, code, SDK error type):
+
+| Case | Path | garage | seaweedfs | aws | r2 | b2 | gcs |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| C0 | sdk | not run (no account yet) | not run (no account yet) | DIFFERS | DIFFERS | not run (no account yet) | not run (no account yet) |
+| C0 | raw | not run (no account yet) | not run (no account yet) | DIFFERS | DIFFERS | not run (no account yet) | not run (no account yet) |
+| C1 | sdk | not run (no account yet) | not run (no account yet) | DIFFERS | DIFFERS | not run (no account yet) | not run (no account yet) |
+| C1 | raw | not run (no account yet) | not run (no account yet) | DIFFERS | DIFFERS | not run (no account yet) | not run (no account yet) |
+| C1b | sdk | not run (no account yet) | not run (no account yet) | DIFFERS | DIFFERS | not run (no account yet) | not run (no account yet) |
+| C1b | raw | not run (no account yet) | not run (no account yet) | DIFFERS | DIFFERS | not run (no account yet) | not run (no account yet) |
+| C2 | sdk | not run (no account yet) | not run (no account yet) | DIFFERS | DIFFERS | not run (no account yet) | not run (no account yet) |
+| C2 | raw | not run (no account yet) | not run (no account yet) | DIFFERS | DIFFERS | not run (no account yet) | not run (no account yet) |
+| C3 | sdk | not run (no account yet) | not run (no account yet) | DIFFERS | DIFFERS | not run (no account yet) | not run (no account yet) |
+| C3 | raw | not run (no account yet) | not run (no account yet) | DIFFERS | DIFFERS | not run (no account yet) | not run (no account yet) |
+| C4 | sdk | not run (no account yet) | not run (no account yet) | DIFFERS | DIFFERS | not run (no account yet) | not run (no account yet) |
+| C4 | raw | not run (no account yet) | not run (no account yet) | DIFFERS | DIFFERS | not run (no account yet) | not run (no account yet) |
+| C5 | sdk | not run (no account yet) | not run (no account yet) | DIFFERS | DIFFERS | not run (no account yet) | not run (no account yet) |
+| C5 | raw | not run (no account yet) | not run (no account yet) | DIFFERS | DIFFERS | not run (no account yet) | not run (no account yet) |
+| C6 | sdk | not run (no account yet) | not run (no account yet) | DIFFERS | DIFFERS | not run (no account yet) | not run (no account yet) |
+| C6 | raw | not run (no account yet) | not run (no account yet) | DIFFERS | DIFFERS | not run (no account yet) | not run (no account yet) |
+| C7 | sdk | not run (no account yet) | not run (no account yet) | DIFFERS | DIFFERS | not run (no account yet) | not run (no account yet) |
+| C7 | raw | not run (no account yet) | not run (no account yet) | DIFFERS | DIFFERS | not run (no account yet) | not run (no account yet) |
+| C8 | sdk | not run (no account yet) | not run (no account yet) | DIFFERS | same | not run (no account yet) | not run (no account yet) |
+| C8 | raw | not run (no account yet) | not run (no account yet) | DIFFERS | same | not run (no account yet) | not run (no account yet) |
+| C9 | sdk | not run (no account yet) | not run (no account yet) | DIFFERS | same | not run (no account yet) | not run (no account yet) |
+| C9 | raw | not run (no account yet) | not run (no account yet) | DIFFERS | same | not run (no account yet) | not run (no account yet) |
+| C10 | sdk | not run (no account yet) | not run (no account yet) | DIFFERS | DIFFERS | not run (no account yet) | not run (no account yet) |
+| C10 | raw | not run (no account yet) | not run (no account yet) | DIFFERS | DIFFERS | not run (no account yet) | not run (no account yet) |
+| H0 | sdk | not run (no account yet) | not run (no account yet) | DIFFERS | DIFFERS | not run (no account yet) | not run (no account yet) |
+| H0 | raw | not run (no account yet) | not run (no account yet) | DIFFERS | DIFFERS | not run (no account yet) | not run (no account yet) |
+| H1 | sdk | not run (no account yet) | not run (no account yet) | DIFFERS | DIFFERS | not run (no account yet) | not run (no account yet) |
+| H1 | raw | not run (no account yet) | not run (no account yet) | DIFFERS | DIFFERS | not run (no account yet) | not run (no account yet) |
+
+# cleanup check
+prefix spike/s2/ on aws: objects=0 versions=0 in-progress-multipart=0
+prefix spike/s2/ on r2: objects=0 versions=0 in-progress-multipart=0

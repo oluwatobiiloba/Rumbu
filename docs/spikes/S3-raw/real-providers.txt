@@ -1,0 +1,56 @@
+# S3 real providers (aws, r2) run 2026-12-08T21:20:50Z
+[aws] c1 after PUT: Content-Type="image/png" Cache-Control="max-age=60" Content-Disposition="attachment" Content-Encoding="gzip" Content-Language="en" Expires="Tue, 01 Jan 2030 00:00:00 GMT" meta=map[rumbu-visibility:private] etag="9c29987b869624748a7696a4a0397430"
+[aws] C1 copy status=200 code= resultETag="9c29987b869624748a7696a4a0397430"
+[aws] C1 after copy: Content-Type="binary/octet-stream" Cache-Control="" Content-Disposition="" Content-Encoding="" Content-Language="" Expires="" meta=map[rumbu-visibility:public] etag="9c29987b869624748a7696a4a0397430"
+[aws] c2 after PUT: Content-Type="image/png" Cache-Control="max-age=60" Content-Disposition="attachment" Content-Encoding="gzip" Content-Language="en" Expires="Tue, 01 Jan 2030 00:00:00 GMT" meta=map[rumbu-visibility:private] etag="553412961cd10d15936ba537f55e788c"
+[aws] C2 copy status=200 code= resultETag="553412961cd10d15936ba537f55e788c"
+[aws] C2 after copy: Content-Type="image/png" Cache-Control="max-age=60" Content-Disposition="attachment" Content-Encoding="gzip" Content-Language="en" Expires="Tue, 01 Jan 2030 00:00:00 GMT" meta=map[rumbu-visibility:public] etag="553412961cd10d15936ba537f55e788c"
+[aws] c3 after PUT: Content-Type="image/png" Cache-Control="max-age=60" Content-Disposition="attachment" Content-Encoding="gzip" Content-Language="en" Expires="Tue, 01 Jan 2030 00:00:00 GMT" meta=map[rumbu-visibility:private] etag="7c1539df201c7d45c438db736fe19a7b"
+[aws] C3 copy status=200 code= resultETag="7c1539df201c7d45c438db736fe19a7b" ifMatch="7c1539df201c7d45c438db736fe19a7b"
+[aws] C3 after copy: Content-Type="image/png" Cache-Control="max-age=60" Content-Disposition="attachment" Content-Encoding="gzip" Content-Language="en" Expires="Tue, 01 Jan 2030 00:00:00 GMT" meta=map[rumbu-visibility:public] etag="7c1539df201c7d45c438db736fe19a7b"
+[aws] c4 after PUT: Content-Type="image/png" Cache-Control="max-age=60" Content-Disposition="attachment" Content-Encoding="gzip" Content-Language="en" Expires="Tue, 01 Jan 2030 00:00:00 GMT" meta=map[rumbu-visibility:private] etag="5fdeb473e0b531d0af54cd50dec92e00"
+[aws] C4 after first copy: Content-Type="image/png" Cache-Control="max-age=60" Content-Disposition="attachment" Content-Encoding="gzip" Content-Language="en" Expires="Tue, 01 Jan 2030 00:00:00 GMT" meta=map[rumbu-visibility:public] etag="5fdeb473e0b531d0af54cd50dec92e00"
+[aws] C4 second copy (ifMatch=previous "5fdeb473e0b531d0af54cd50dec92e00", current "5fdeb473e0b531d0af54cd50dec92e00", actually stale=n) status=200 code=
+[aws] C4 after second copy: Content-Type="image/png" Cache-Control="max-age=60" Content-Disposition="attachment" Content-Encoding="gzip" Content-Language="en" Expires="Tue, 01 Jan 2030 00:00:00 GMT" meta=map[rumbu-visibility:private] etag="5fdeb473e0b531d0af54cd50dec92e00"
+[aws] c4b after PUT: Content-Type="image/png" Cache-Control="max-age=60" Content-Disposition="attachment" Content-Encoding="gzip" Content-Language="en" Expires="Tue, 01 Jan 2030 00:00:00 GMT" meta=map[rumbu-visibility:private] etag="26a2cb3eeb448cac6672e277e2de2491"
+[aws] C4b writer etag="8411fabc40ecd41ebacce6ab6b456005", copy ifMatch="26a2cb3eeb448cac6672e277e2de2491" (stale=y) status=412 code=PreconditionFailed
+[aws] C4b after copy: Content-Type="image/png" Cache-Control="max-age=60" Content-Disposition="attachment" Content-Encoding="gzip" Content-Language="en" Expires="Tue, 01 Jan 2030 00:00:00 GMT" meta=map[rumbu-visibility:writer-set] etag="8411fabc40ecd41ebacce6ab6b456005"
+[aws] c7 after PUT: Content-Type="image/png" Cache-Control="max-age=60" Content-Disposition="attachment" Content-Encoding="gzip" Content-Language="en" Expires="Tue, 01 Jan 2030 00:00:00 GMT" meta=map[rumbu-visibility:private] etag="2891e062c75f64a4630356ce4a54ee87"
+[aws] C7 after flip to public: Content-Type="image/png" Cache-Control="max-age=60" Content-Disposition="attachment" Content-Encoding="gzip" Content-Language="en" Expires="Tue, 01 Jan 2030 00:00:00 GMT" meta=map[rumbu-visibility:public] etag="2891e062c75f64a4630356ce4a54ee87"
+[aws] C7 after flip back to private: Content-Type="image/png" Cache-Control="max-age=60" Content-Disposition="attachment" Content-Encoding="gzip" Content-Language="en" Expires="Tue, 01 Jan 2030 00:00:00 GMT" meta=map[rumbu-visibility:private] etag="2891e062c75f64a4630356ce4a54ee87"
+cleanup aws: 6 objects, all gone=y
+[r2] c1 after PUT: Content-Type="image/png" Cache-Control="max-age=60" Content-Disposition="attachment" Content-Encoding="gzip" Content-Language="en" Expires="Tue, 01 Jan 2030 00:00:00 GMT" meta=map[rumbu-visibility:private] etag="9c29987b869624748a7696a4a0397430"
+[r2] C1 copy status=200 code= resultETag="9c29987b869624748a7696a4a0397430"
+[r2] C1 after copy: Content-Type="" Cache-Control="" Content-Disposition="" Content-Encoding="" Content-Language="" Expires="" meta=map[rumbu-visibility:public] etag="9c29987b869624748a7696a4a0397430"
+[r2] c2 after PUT: Content-Type="image/png" Cache-Control="max-age=60" Content-Disposition="attachment" Content-Encoding="gzip" Content-Language="en" Expires="Tue, 01 Jan 2030 00:00:00 GMT" meta=map[rumbu-visibility:private] etag="553412961cd10d15936ba537f55e788c"
+[r2] C2 copy status=200 code= resultETag="553412961cd10d15936ba537f55e788c"
+[r2] C2 after copy: Content-Type="image/png" Cache-Control="max-age=60" Content-Disposition="attachment" Content-Encoding="gzip" Content-Language="en" Expires="Tue, 01 Jan 2030 00:00:00 GMT" meta=map[rumbu-visibility:public] etag="553412961cd10d15936ba537f55e788c"
+[r2] c3 after PUT: Content-Type="image/png" Cache-Control="max-age=60" Content-Disposition="attachment" Content-Encoding="gzip" Content-Language="en" Expires="Tue, 01 Jan 2030 00:00:00 GMT" meta=map[rumbu-visibility:private] etag="7c1539df201c7d45c438db736fe19a7b"
+[r2] C3 copy status=200 code= resultETag="7c1539df201c7d45c438db736fe19a7b" ifMatch="7c1539df201c7d45c438db736fe19a7b"
+[r2] C3 after copy: Content-Type="image/png" Cache-Control="max-age=60" Content-Disposition="attachment" Content-Encoding="gzip" Content-Language="en" Expires="Tue, 01 Jan 2030 00:00:00 GMT" meta=map[rumbu-visibility:public] etag="7c1539df201c7d45c438db736fe19a7b"
+[r2] c4 after PUT: Content-Type="image/png" Cache-Control="max-age=60" Content-Disposition="attachment" Content-Encoding="gzip" Content-Language="en" Expires="Tue, 01 Jan 2030 00:00:00 GMT" meta=map[rumbu-visibility:private] etag="5fdeb473e0b531d0af54cd50dec92e00"
+[r2] C4 after first copy: Content-Type="image/png" Cache-Control="max-age=60" Content-Disposition="attachment" Content-Encoding="gzip" Content-Language="en" Expires="Tue, 01 Jan 2030 00:00:00 GMT" meta=map[rumbu-visibility:public] etag="5fdeb473e0b531d0af54cd50dec92e00"
+[r2] C4 second copy (ifMatch=previous "5fdeb473e0b531d0af54cd50dec92e00", current "5fdeb473e0b531d0af54cd50dec92e00", actually stale=n) status=200 code=
+[r2] C4 after second copy: Content-Type="image/png" Cache-Control="max-age=60" Content-Disposition="attachment" Content-Encoding="gzip" Content-Language="en" Expires="Tue, 01 Jan 2030 00:00:00 GMT" meta=map[rumbu-visibility:private] etag="5fdeb473e0b531d0af54cd50dec92e00"
+[r2] c4b after PUT: Content-Type="image/png" Cache-Control="max-age=60" Content-Disposition="attachment" Content-Encoding="gzip" Content-Language="en" Expires="Tue, 01 Jan 2030 00:00:00 GMT" meta=map[rumbu-visibility:private] etag="26a2cb3eeb448cac6672e277e2de2491"
+[r2] C4b writer etag="8411fabc40ecd41ebacce6ab6b456005", copy ifMatch="26a2cb3eeb448cac6672e277e2de2491" (stale=y) status=412 code=PreconditionFailed
+[r2] C4b after copy: Content-Type="image/png" Cache-Control="max-age=60" Content-Disposition="attachment" Content-Encoding="gzip" Content-Language="en" Expires="Tue, 01 Jan 2030 00:00:00 GMT" meta=map[rumbu-visibility:writer-set] etag="8411fabc40ecd41ebacce6ab6b456005"
+[r2] c7 after PUT: Content-Type="image/png" Cache-Control="max-age=60" Content-Disposition="attachment" Content-Encoding="gzip" Content-Language="en" Expires="Tue, 01 Jan 2030 00:00:00 GMT" meta=map[rumbu-visibility:private] etag="2891e062c75f64a4630356ce4a54ee87"
+[r2] C7 after flip to public: Content-Type="image/png" Cache-Control="max-age=60" Content-Disposition="attachment" Content-Encoding="gzip" Content-Language="en" Expires="Tue, 01 Jan 2030 00:00:00 GMT" meta=map[rumbu-visibility:public] etag="2891e062c75f64a4630356ce4a54ee87"
+[r2] C7 after flip back to private: Content-Type="image/png" Cache-Control="max-age=60" Content-Disposition="attachment" Content-Encoding="gzip" Content-Language="en" Expires="Tue, 01 Jan 2030 00:00:00 GMT" meta=map[rumbu-visibility:private] etag="2891e062c75f64a4630356ce4a54ee87"
+cleanup r2: 6 objects, all gone=y
+
+| Case | garage | seaweedfs | aws | r2 | b2 | gcs |
+| --- | --- | --- | --- | --- | --- | --- |
+| C1 | not run (no account yet) | not run (no account yet) | 200 hdr:------ vis:public etag:same | 200 hdr:------ vis:public etag:same | not run (no account yet) | not run (no account yet) |
+| C2 | not run (no account yet) | not run (no account yet) | 200 hdr:TCDELX vis:public etag:same | 200 hdr:TCDELX vis:public etag:same | not run (no account yet) | not run (no account yet) |
+| C3 | not run (no account yet) | not run (no account yet) | 200 hdr:TCDELX vis:public etag:same | 200 hdr:TCDELX vis:public etag:same | not run (no account yet) | not run (no account yet) |
+| C4 | not run (no account yet) | not run (no account yet) | 200 stale:n vis-changed:y | 200 stale:n vis-changed:y | not run (no account yet) | not run (no account yet) |
+| C4b | not run (no account yet) | not run (no account yet) | 412 stale:y vis-changed:n | 412 stale:y vis-changed:n | not run (no account yet) | not run (no account yet) |
+| C5 | not run (no account yet) | not run (no account yet) | n/a (not versioned) | n/a (not versioned) | not run (no account yet) | not run (no account yet) |
+| C6 | not run (no account yet) | not run (no account yet) | not run (needs multipart copy, v0.4) | not run (needs multipart copy, v0.4) | not run (no account yet) | not run (no account yet) |
+| C7 | not run (no account yet) | not run (no account yet) | private>public>private hdr:TCDELX/TCDELX | private>public>private hdr:TCDELX/TCDELX | not run (no account yet) | not run (no account yet) |
+
+# cleanup check
+prefix spike/s3/ on aws: objects=0 versions=0 in-progress-multipart=0
+prefix spike/s3/ on r2: objects=0 versions=0 in-progress-multipart=0

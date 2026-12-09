@@ -1,0 +1,105 @@
+# S5 real providers (aws, r2), run 2026-12-08, one fresh container per run: --memory=128m --memory-swap=128m -e GOMEMLIMIT=100MiB, https endpoints, single 1 GiB upload
+
+## M1b-r2-single
+{
+  "Case": "M1b",
+  "Target": "r2",
+  "Load": "single",
+  "OK": false,
+  "Outcome": "operation error S3: PutObject, https response error StatusCode: 400, RequestID: , HostID: , InvalidRequest: Trailer section exceeds maximum size",
+  "WallSec": 1.04706239,
+  "CgroupPeakMiB": 21.2578125,
+  "ProxyMaxRSSMiB": 14.40625,
+  "ClientMaxRSSMiB": 8.81640625,
+  "NumGC": 1,
+  "GCCPUFraction": 0.0009334457593577146,
+  "PartsPerUpload": null,
+  "Uploads": [
+    "one: HTTP 502"
+  ],
+  "HandlerLog": [
+    "spike/s5/20261208T213143/M1b-single/one: 502 operation error S3: PutObject, https response error StatusCode: 400, RequestID: , HostID: , InvalidRequest: Trailer section exceeds maximum size (parts started 1)"
+  ],
+  "AbortCheck": null
+}
+container exit code: 0, OOMKilled: false
+
+## M1b-aws-single
+{
+  "Case": "M1b",
+  "Target": "aws",
+  "Load": "single",
+  "OK": false,
+  "Outcome": "operation error S3: PutObject, https response error StatusCode: 411, RequestID: RN0N5MXPFR20YDHH, HostID: qRVBSdXsc9siUji6Iq6c/UBHniBEmuqYto63EtMiK3iUZz9SfDfxT83ozbx0Fq1QfBle8m9JzciYrQVwGQWliJaELbsw7Z+q, api error MissingContentLength: You must provide the Content-Length HTTP header.",
+  "WallSec": 1.179628852,
+  "CgroupPeakMiB": 9.72265625,
+  "ProxyMaxRSSMiB": 14.18359375,
+  "ClientMaxRSSMiB": 8.796875,
+  "NumGC": 1,
+  "GCCPUFraction": 0.00022493333294281776,
+  "PartsPerUpload": null,
+  "Uploads": [
+    "one: HTTP 502"
+  ],
+  "HandlerLog": [
+    "spike/s5/20261208T213235/M1b-single/one: 502 operation error S3: PutObject, https response error StatusCode: 411, RequestID: RN0N5MXPFR20YDHH, HostID: qRVBSdXsc9siUji6Iq6c/UBHniBEmuqYto63EtMiK3iUZz9SfDfxT83ozbx0Fq1QfBle8m9JzciYrQVwGQWliJaELbsw7Z+q, api error MissingContentLength: You must provide the Content-Length HTTP header. (parts started 1)"
+  ],
+  "AbortCheck": null
+}
+container exit code: 0, OOMKilled: false
+
+## M3-r2-single
+{
+  "Case": "M3",
+  "Target": "r2",
+  "Load": "single",
+  "OK": true,
+  "Outcome": "",
+  "WallSec": 665.371613223,
+  "CgroupPeakMiB": 39.69140625,
+  "ProxyMaxRSSMiB": 32.08984375,
+  "ClientMaxRSSMiB": 8.33984375,
+  "NumGC": 8,
+  "GCCPUFraction": 0.000025935599455890266,
+  "PartsPerUpload": [
+    128
+  ],
+  "Uploads": [
+    "one: size 1073741824 ok, sha256 ok, etag c8981a5aa2e0532c0584a9c2dc4e07f2-128 (server parts 128)"
+  ],
+  "HandlerLog": [
+    "spike/s5/20261208T213340/M3-single/one: 200 parts 128"
+  ],
+  "AbortCheck": null
+}
+container exit code: 0, OOMKilled: false
+
+## M3-aws-single
+{
+  "Case": "M3",
+  "Target": "aws",
+  "Load": "single",
+  "OK": true,
+  "Outcome": "",
+  "WallSec": 2745.300259443,
+  "CgroupPeakMiB": 36.2265625,
+  "ProxyMaxRSSMiB": 30.44921875,
+  "ClientMaxRSSMiB": 8.3203125,
+  "NumGC": 23,
+  "GCCPUFraction": 0.00001552120387345101,
+  "PartsPerUpload": [
+    128
+  ],
+  "Uploads": [
+    "one: size 1073741824 ok, sha256 ok, etag c8981a5aa2e0532c0584a9c2dc4e07f2-128 (server parts 128)"
+  ],
+  "HandlerLog": [
+    "spike/s5/20261208T214944/M3-single/one: 200 parts 128"
+  ],
+  "AbortCheck": null
+}
+container exit code: 0, OOMKilled: false
+
+## cleanup check
+prefix spike/s5/ on aws: objects=0 versions=0 in-progress-multipart=0
+prefix spike/s5/ on r2: objects=0 versions=0 in-progress-multipart=0

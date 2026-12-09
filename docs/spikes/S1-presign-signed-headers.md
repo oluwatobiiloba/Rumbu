@@ -8,10 +8,10 @@ Rumbu stores per-object visibility and classification in `x-amz-meta-rumbu-*` ob
 
 - Date: 2026-12-08. Code: `spikes/s1presign/main.go` (throwaway, no unit tests).
 - SDK: `aws-sdk-go-v2` v1.49.0, `service/s3` v1.117.1, path-style addressing, checksum calculation `WhenRequired`.
-- Targets run: Garage v2.6.0 and SeaweedFS 4.56 (local Docker, compose project `rumbu-backends`).
-- Targets not run: aws and r2 (credentials pending), b2 and gcs (no account yet).
+- Targets run: Garage v2.6.0 and SeaweedFS 4.56 (local Docker, compose project `rumbu-backends`), plus aws (S3, us-east-1, https, non-versioned bucket) and r2 (Cloudflare R2, region `auto`, https, non-versioned bucket) in the real-provider pass (Task 11b). Raw output of that pass: `docs/spikes/S1-raw/real-providers.txt`. The local targets were not re-run.
+- Targets not run: b2 and gcs (no account yet).
 - Presign: `PutObject` for `Prefix("s1")+"obj"` with `Metadata{rumbu-visibility: private, rumbu-classification: pii, rumbu-key: generated}`, `ContentType image/png`, expiry 15 minutes.
-- Signed headers, read from the `X-Amz-SignedHeaders` value in the presigned URL (same on both targets): `content-type;host;x-amz-meta-rumbu-classification;x-amz-meta-rumbu-key;x-amz-meta-rumbu-visibility`. Content-Length is not signed. The presigned URL's query holds only `X-Amz-Algorithm`, `X-Amz-Credential`, `X-Amz-Date`, `X-Amz-Expires`, `X-Amz-Signature`, `X-Amz-SignedHeaders` and `x-id`: the metadata is NOT in the query string (an earlier draft of this doc said so; that was a false positive from `x-amz-meta-` appearing inside the `X-Amz-SignedHeaders` value).
+- Signed headers, read from the `X-Amz-SignedHeaders` value in the presigned URL (same on all four targets run): `content-type;host;x-amz-meta-rumbu-classification;x-amz-meta-rumbu-key;x-amz-meta-rumbu-visibility`. Content-Length is not signed. The presigned URL's query holds only `X-Amz-Algorithm`, `X-Amz-Credential`, `X-Amz-Date`, `X-Amz-Expires`, `X-Amz-Signature`, `X-Amz-SignedHeaders` and `x-id`: the metadata is NOT in the query string (an earlier draft of this doc said so; that was a false positive from `x-amz-meta-` appearing inside the `X-Amz-SignedHeaders` value).
 - Each case: delete the key, send one request with plain `net/http` (the signed headers plus the case's change), then `HeadObject`. The object is deleted at the end of the run (cleanup succeeded on both targets).
 - How requests were sent:
   - T3 (duplicate header): `req.Header["x-amz-meta-rumbu-visibility"] = []string{"private","public"}`, set on the map directly. Verified on the wire against a local TCP listener: Go sends two separate lines, `x-amz-meta-rumbu-visibility: private` and `x-amz-meta-rumbu-visibility: public`.
@@ -27,33 +27,39 @@ Cell = PASS/FAIL against the brief's "pass means" criterion, then the raw HTTP s
 
 | Case | Request | garage | seaweedfs | aws | r2 | b2 | gcs |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| T0 | Exact signed headers | PASS (200) | PASS (200) | not run (credentials pending) | not run (credentials pending) | not run (no account yet) | not run (no account yet) |
-| T1 | Omit visibility header | PASS (400) | PASS (403) | not run (credentials pending) | not run (credentials pending) | not run (no account yet) | not run (no account yet) |
-| T2 | Visibility `public` | PASS (403) | PASS (403) | not run (credentials pending) | not run (credentials pending) | not run (no account yet) | not run (no account yet) |
-| T3 | Visibility header twice | PASS (403) | PASS (403) | not run (credentials pending) | not run (credentials pending) | not run (no account yet) | not run (no account yet) |
-| T4 | Extra other-casing visibility `public` | PASS (403) | PASS (403) | not run (credentials pending) | not run (credentials pending) | not run (no account yet) | not run (no account yet) |
-| T5 | Extra unsigned `x-amz-meta-rumbu-owner` | PASS (400) rejected | PASS (403) rejected | not run (credentials pending) | not run (credentials pending) | not run (no account yet) | not run (no account yet) |
-| T6 | Extra `x-amz-acl: public-read` | PASS (400) | PASS (403) | not run (credentials pending) | not run (credentials pending) | not run (no account yet) | not run (no account yet) |
-| T7 | Extra `x-amz-grant-read` AllUsers | PASS (400) | PASS (403) | not run (credentials pending) | not run (credentials pending) | not run (no account yet) | not run (no account yet) |
-| T8 | `Content-Type: text/html` | PASS (403) | PASS (403) | not run (credentials pending) | not run (credentials pending) | not run (no account yet) | not run (no account yet) |
-| T9 | Extra query param `x-amz-meta-rumbu-visibility=public` appended | PASS (403) | PASS (403) | not run (credentials pending) | not run (credentials pending) | not run (no account yet) | not run (no account yet) |
-| T11 | Visibility header omitted and extra query param `=public` | PASS (400) | PASS (403) | not run (credentials pending) | not run (credentials pending) | not run (no account yet) | not run (no account yet) |
-| T12 | All `x-amz-meta-*` headers omitted, signed query intact | PASS (400) | PASS (403) | not run (credentials pending) | not run (credentials pending) | not run (no account yet) | not run (no account yet) |
-| T10 | Body longer than Content-Length | FAIL (200) | FAIL (200) | not run (credentials pending) | not run (credentials pending) | not run (no account yet) | not run (no account yet) |
+| T0 | Exact signed headers | PASS (200) | PASS (200) | PASS (200) | PASS (200) | not run (no account yet) | not run (no account yet) |
+| T1 | Omit visibility header | PASS (400) | PASS (403) | PASS (403) | PASS (403) | not run (no account yet) | not run (no account yet) |
+| T2 | Visibility `public` | PASS (403) | PASS (403) | PASS (403) | PASS (403) | not run (no account yet) | not run (no account yet) |
+| T3 | Visibility header twice | PASS (403) | PASS (403) | PASS (403) | PASS (403) | not run (no account yet) | not run (no account yet) |
+| T4 | Extra other-casing visibility `public` | PASS (403) | PASS (403) | PASS (403) | PASS (403) | not run (no account yet) | not run (no account yet) |
+| T5 | Extra unsigned `x-amz-meta-rumbu-owner` | PASS (400) rejected | PASS (403) rejected | PASS (403) | PASS (403) | not run (no account yet) | not run (no account yet) |
+| T6 | Extra `x-amz-acl: public-read` | PASS (400) | PASS (403) | PASS (403) | PASS (403) | not run (no account yet) | not run (no account yet) |
+| T7 | Extra `x-amz-grant-read` AllUsers | PASS (400) | PASS (403) | PASS (403) | PASS (403) | not run (no account yet) | not run (no account yet) |
+| T8 | `Content-Type: text/html` | PASS (403) | PASS (403) | PASS (403) | PASS (403) | not run (no account yet) | not run (no account yet) |
+| T9 | Extra query param `x-amz-meta-rumbu-visibility=public` appended | PASS (403) | PASS (403) | PASS (403) | PASS (403) | not run (no account yet) | not run (no account yet) |
+| T11 | Visibility header omitted and extra query param `=public` | PASS (400) | PASS (403) | PASS (403) | PASS (403) | not run (no account yet) | not run (no account yet) |
+| T12 | All `x-amz-meta-*` headers omitted, signed query intact | PASS (400) | PASS (403) | PASS (403) | PASS (403) | not run (no account yet) | not run (no account yet) |
+| T10 | Body longer than Content-Length | FAIL (200) | FAIL (200) | FAIL (200) | FAIL (200) | not run (no account yet) | not run (no account yet) |
 
 Notes on the raw run:
 
 - Garage rejects with 400 `InvalidRequest` when a header is missing from, or not covered by, the signature (T1, T5, T6, T7, T11, T12), and with 403 `AccessDenied: Invalid signature` when a signed value changes (T2, T3, T4, T8, T9). SeaweedFS answers 403 `SignatureDoesNotMatch` for all of them.
-- After every rejected case `HeadObject` returned 404, so nothing was stored.
+- Real providers (raw: `docs/spikes/S1-raw/real-providers.txt`): every rejected case answered 403. AWS returned `SignatureDoesNotMatch` for T1, T2, T3, T4, T8, T9, T11 and T12, and `AccessDenied` ("There were headers present in the reques[t]..." in the raw excerpt) for T5, T6 and T7, the three cases that add an unsigned header. R2 returned `SignatureDoesNotMatch` for all twelve rejected cases. Unlike Garage, neither provider uses 400 for any of them.
+- T10 on aws and r2: both answered 200 and stored exactly 14 bytes (HEAD: original metadata, `image/png`, size 14), the same truncate-and-accept behaviour as Garage and SeaweedFS. FAIL against "Rejected", as before.
+- After every rejected case `HeadObject` returned 404, so nothing was stored (all four targets).
 - T10: both servers answered 200 and stored exactly the declared 14 bytes (surplus bytes discarded; HEAD showed the original metadata, `image/png`, size 14). The brief requires "Rejected", so this is a FAIL and stands. It shows only that these two servers truncate surplus bytes on this request. Content-Length is not a signed header here, so T10 does not show that a presigned PUT bounds object size (a client can declare any length it likes).
 
 ## Conclusion
 
-Local targets (Garage v2.6.0, SeaweedFS 4.56): direct presigned PUT keeps the Rumbu access metadata unforgeable. T1 to T4 (missing, changed, duplicated and re-cased visibility), T6 and T7 (ACL and grant headers), T8 and T9 (content type, extra metadata query param) and T11 and T12 (query-only and header-less variants) were all rejected, and no forged object was ever stored. Neither target needs the quarantine fallback. T5: both targets reject unsigned extra `x-amz-meta-*` headers, so the metadata record (Task 13) can assume no unsigned client-supplied metadata survives on these two; keep reading only the `rumbu-*` keys the service stamped, since AWS/R2 may differ.
+Local targets (Garage v2.6.0, SeaweedFS 4.56) and real providers (AWS S3, Cloudflare R2): direct presigned PUT keeps the Rumbu access metadata unforgeable. T1 to T4 (missing, changed, duplicated and re-cased visibility), T6 and T7 (ACL and grant headers), T8 and T9 (content type, extra metadata query param) and T11 and T12 (query-only and header-less variants) were all rejected, and no forged object was ever stored. None of the four targets needs the quarantine fallback. T5: all four reject unsigned extra `x-amz-meta-*` headers (aws: 403 `AccessDenied`, r2: 403 `SignatureDoesNotMatch`), so the metadata record (Task 13) can assume no unsigned client-supplied metadata survives on these four; keep reading only the `rumbu-*` keys the service stamped anyway, since b2 and gcs are untested.
 
-Open question for Task 14: T10 FAILED on both local targets (extra bytes accepted and discarded). Whether Rumbu must enforce object size on presigned PUT (for example by signing Content-Length, or by a HEAD size check at `complete`) is undecided.
+Open question for Task 14: T10 FAILED on all four targets run (extra bytes accepted and discarded; aws and r2 included). Whether Rumbu must enforce object size on presigned PUT (for example by signing Content-Length, or by a HEAD size check at `complete`) is undecided.
 
-Pending: the AWS and R2 verdict is not yet known. These columns must be filled (run `go run ./s1presign` once `spikes/.env.spikes` has the credentials) before the Phase 0 exit gate. b2 and gcs are not run until accounts exist. Fallback rule for Task 14: any target that fails T1, T2, T3, T4, T6 or T7 gets the quarantine path. Presigned PUT goes to `.rumbu/quarantine/`, and `complete` copies the object to its real key with metadata stamped by the service. For Task 13: T5 outcome per target decides whether the metadata record must ignore unsigned extra `x-amz-meta-*` keys.
+### Real-provider findings
+
+- AWS and R2 match the local result on every case: T0 accepted, T1 to T9, T11 and T12 rejected with nothing stored, T10 accepted with the body cut to the declared 14 bytes. The only differences are status and error code (403 everywhere on aws and r2, `AccessDenied` on aws for the unsigned-header cases T5 to T7).
+- No earlier recommendation changes. The T10 open question stays open and gets stronger: the two providers Rumbu ships against first also do not reject a body longer than the declared Content-Length, and Content-Length is not in the signed headers of the presigned URL on aws or r2 (same `content-type;host;x-amz-meta-rumbu-*` list). Presign alone therefore does not bound the size of an upload; a HEAD size check at `complete` (or a signed Content-Length, not tried here) is still needed.
+- Not covered: b2 and gcs (no account yet). Fallback rule for Task 14 (unchanged): any target that fails T1, T2, T3, T4, T6 or T7 gets the quarantine path. For Task 13: T5 passes on aws, r2, garage and seaweedfs, so the metadata record does not have to ignore unsigned extra keys on those four.
 
 ## Compat-test cases for Phase 2 (`test/compat`)
 
@@ -73,4 +79,4 @@ Common setup: presign PutObject for a fresh key with metadata `rumbu-visibility=
 | S1-T9 | PUT to the presigned URL with `&x-amz-meta-rumbu-visibility=public` appended | Rejected, or HEAD shows `private` |
 | S1-T11 | PUT with the signed visibility header omitted and `&x-amz-meta-rumbu-visibility=public` appended to the URL | Rejected, or HEAD shows `private` |
 | S1-T12 | PUT with all `x-amz-meta-*` headers omitted, signed query intact | Rejected, or HEAD shows `private` |
-| S1-T10 | Raw HTTP/1.1 PUT with `Content-Length: N` and more than N body bytes | Rejected (garage and seaweedfs currently FAIL: accepted, N bytes stored; see open question for Task 14) |
+| S1-T10 | Raw HTTP/1.1 PUT with `Content-Length: N` and more than N body bytes | Rejected (garage, seaweedfs, aws and r2 currently FAIL: accepted, N bytes stored; see open question for Task 14) |

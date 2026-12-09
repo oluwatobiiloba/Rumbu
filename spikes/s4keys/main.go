@@ -4,10 +4,13 @@
 //	go run ./s4keys serve [addr]        spike server (default 127.0.0.1:18080)
 //	go run ./s4keys corpus <dir>        write corpus.txt (Go-quoted) and corpus.json
 //	go run ./s4keys run                 send the corpus raw to every target, print tables
+//	go run ./s4keys bucket              put/head/get/list every corpus key on each configured real provider (aws, r2)
 package main
 
 import (
 	"bufio"
+	"bytes"
+	"context"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -20,7 +23,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/go-chi/chi/v5"
+
+	"github.com/oluwatobiiloba/rumbu/spikes/harness"
 )
 
 type kc struct {
@@ -263,7 +271,7 @@ func writeCorpus(dir string) {
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Println("usage: serve [addr] | corpus <dir> | run")
+		fmt.Println("usage: serve [addr] | corpus <dir> | run | bucket")
 		os.Exit(2)
 	}
 	switch os.Args[1] {
@@ -277,5 +285,194 @@ func main() {
 		writeCorpus(os.Args[2])
 	case "run":
 		runAll()
+	case "bucket":
+		bucketAll()
 	}
+}
+
+// bucketAll round-trips every corpus key through the configured S3 providers:
+// PutObject, HeadObject, GetObject (body compared) and ListObjectsV2 (key
+// compared byte for byte). Keys sit under a per-run prefix; the 1024 and 1025
+// byte cases are sized so the whole key, prefix included, is 1024 or 1025 bytes.
+func bucketAll() {
+	ts, err := harness.Targets()
+	if err != nil {
+		fmt.Println("targets:", harness.Redact(err.Error()))
+		os.Exit(1)
+	}
+	for _, t := range ts {
+		bucketTarget(t)
+	}
+}
+
+type brow struct {
+	name, want, put, head, get string
+	full                       string
+	stored                     bool
+}
+
+func bucketTarget(t harness.Target) {
+	pfx := harness.Prefix("s4")
+	var rows []brow
+	normKeys := []string{pfx + "norm/caf\u00e9", pfx + "norm/cafe\u0301"}
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer cancel()
+		n := 0
+		for _, r := range rows {
+			if r.stored {
+				n++
+				_, _ = t.Client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: &t.Bucket, Key: aws.String(r.full)})
+			}
+		}
+		for _, k := range normKeys {
+			_, _ = t.Client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: &t.Bucket, Key: aws.String(k)})
+		}
+		fmt.Printf("cleanup %s: deleted %d keys (+%d normalization-probe keys)\n", t.Name, n, len(normKeys))
+	}()
+	short := func(e error) string {
+		m := harness.Redact(e.Error())
+		if i := strings.Index(m, "RequestID"); i > 0 {
+			m = m[:i] + "..." + m[strings.LastIndex(m, ", ")+1:]
+		}
+		if len(m) > 300 {
+			m = m[:300] + "..."
+		}
+		return strings.ReplaceAll(m, "|", `\|`)
+	}
+	for _, c := range corpus() {
+		key := c.Key
+		switch c.Name {
+		case "1024 bytes":
+			key = strings.Repeat("k", 1024-len(pfx))
+		case "1025 bytes":
+			key = strings.Repeat("k", 1025-len(pfx))
+		}
+		r := brow{name: strings.ReplaceAll(c.Name, "|", `\|`), want: c.Want, full: pfx + key, head: "-", get: "-"}
+		body := []byte("body:" + c.Name)
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		_, perr := t.Client.PutObject(ctx, &s3.PutObjectInput{Bucket: &t.Bucket, Key: &r.full, Body: bytes.NewReader(body)})
+		if perr != nil {
+			r.put = "rejected: " + short(perr)
+			cancel()
+			rows = append(rows, r)
+			continue
+		}
+		r.put, r.stored = "ok", true
+		r.head, r.get = "ok", "ok"
+		hd, herr := t.Client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: &t.Bucket, Key: &r.full})
+		if herr != nil {
+			r.head = "ERR " + short(herr)
+		} else if aws.ToInt64(hd.ContentLength) != int64(len(body)) {
+			r.head = "WRONG SIZE"
+		}
+		g, gerr := t.Client.GetObject(ctx, &s3.GetObjectInput{Bucket: &t.Bucket, Key: &r.full})
+		if gerr != nil {
+			r.get = "ERR " + short(gerr)
+		} else {
+			b, _ := io.ReadAll(io.LimitReader(g.Body, 4096))
+			g.Body.Close()
+			if !bytes.Equal(b, body) {
+				r.get = "BODY MISMATCH"
+			}
+		}
+		cancel()
+		rows = append(rows, r)
+	}
+	// one listing of the prefix; compare against every stored key byte for byte
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	listed := map[string]bool{}
+	nListed := 0
+	var tok *string
+	var lerr error
+	for {
+		lo, e := t.Client.ListObjectsV2(ctx, &s3.ListObjectsV2Input{Bucket: &t.Bucket, Prefix: aws.String(pfx), ContinuationToken: tok, EncodingType: s3types.EncodingTypeUrl})
+		if e != nil {
+			lerr = e
+			break
+		}
+		for _, o := range lo.Contents {
+			// EncodingType=url: the SDK leaves keys encoded, so decode here (+ is a space).
+			k, derr := url.QueryUnescape(aws.ToString(o.Key))
+			if derr != nil {
+				k = "<undecodable:" + aws.ToString(o.Key) + ">"
+			}
+			listed[k] = true
+			nListed++
+		}
+		if !aws.ToBool(lo.IsTruncated) {
+			break
+		}
+		tok = lo.NextContinuationToken
+	}
+	fmt.Printf("### %s bucket round-trip (keys under a per-run prefix of %d bytes)\n\n", t.Name, len(pfx))
+	if lerr != nil {
+		fmt.Println("list error:", short(lerr))
+	}
+	fmt.Println("| Case | Full key bytes | Put | Head | Get | List returns the same key | Verdict |")
+	fmt.Println("| --- | --- | --- | --- | --- | --- | --- |")
+	missing := 0
+	for _, r := range rows {
+		ls, v := "-", ""
+		if r.stored {
+			ls = "yes"
+			if !listed[r.full] {
+				ls = "NO"
+				missing++
+			}
+			if r.head == "ok" && r.get == "ok" && ls == "yes" {
+				v = "round-trips"
+			} else {
+				v = "BROKEN"
+			}
+			if r.want == "400" {
+				v += " (local rule wants 400; provider stored it)"
+			}
+		} else {
+			v = "rejected by provider"
+			if r.want == "ok" {
+				v += " (UNEXPECTED: local rule wants ok)"
+			}
+		}
+		fmt.Printf("| %s | %d | %s | %s | %s | %s | %s |\n", r.name, len(r.full), r.put, r.head, r.get, ls, v)
+	}
+	fmt.Printf("\nlist %s: listed %d keys under the prefix, stored keys missing from the listing: %d\n", t.Name, nListed, missing)
+	normProbe(t, normKeys)
+}
+
+// normProbe puts an NFC and an NFD spelling of "cafe" with different bodies and
+// reads both back: two distinct keys must return two distinct bodies.
+func normProbe(t harness.Target, keys []string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	bodies := []string{"body-NFC", "body-NFD"}
+	labels := []string{"NFC", "NFD"}
+	for i, k := range keys {
+		if _, err := t.Client.PutObject(ctx, &s3.PutObjectInput{Bucket: &t.Bucket, Key: aws.String(k), Body: strings.NewReader(bodies[i])}); err != nil {
+			fmt.Printf("normalization probe %s: put %s failed\n", t.Name, labels[i])
+			return
+		}
+	}
+	var got []string
+	for i, k := range keys {
+		g, err := t.Client.GetObject(ctx, &s3.GetObjectInput{Bucket: &t.Bucket, Key: aws.String(k)})
+		if err != nil {
+			got = append(got, labels[i]+" key -> error")
+			continue
+		}
+		b, _ := io.ReadAll(io.LimitReader(g.Body, 64))
+		g.Body.Close()
+		got = append(got, labels[i]+" key -> "+string(b))
+	}
+	lo, err := t.Client.ListObjectsV2(ctx, &s3.ListObjectsV2Input{Bucket: &t.Bucket, Prefix: aws.String(keys[0][:strings.LastIndex(keys[0], "/")+1])})
+	n := -1
+	if err == nil {
+		n = len(lo.Contents)
+	}
+	verdict := "distinct keys"
+	if got[0] != "NFC key -> body-NFC" || got[1] != "NFD key -> body-NFD" || n != 2 {
+		verdict = "NFC and NFD spellings are NOT kept distinct"
+	}
+	fmt.Printf("normalization probe %s: put NFC (body-NFC) then NFD (body-NFD); %s; %d keys listed under the probe prefix: %s\n", t.Name, strings.Join(got, "; "), n, verdict)
 }

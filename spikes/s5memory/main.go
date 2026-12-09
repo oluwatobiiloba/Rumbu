@@ -67,7 +67,7 @@ type serverResult struct {
 func main() {
 	mode := flag.String("mode", "run", "run|client")
 	caseID := flag.String("case", "M3", "M1|M1b|M2|M3|M4")
-	target := flag.String("target", "garage", "garage|seaweedfs")
+	target := flag.String("target", "garage", "garage|seaweedfs|aws|r2")
 	load := flag.String("load", "single", "single (1x1GiB) | four (4x256MiB)")
 	addr := flag.String("addr", "", "client: proxy address")
 	flag.Parse()
@@ -184,6 +184,9 @@ type env struct {
 
 func newEnv(target string) env {
 	p := "RUMBU_COMPAT_" + strings.ToUpper(target) + "_"
+	if os.Getenv(p+"ENDPOINT") == "" { // real providers (aws, r2) use SPIKE_<P>_*
+		p = "SPIKE_" + strings.ToUpper(target) + "_"
+	}
 	ak, sk := os.Getenv(p+"ACCESS_KEY"), os.Getenv(p+"SECRET_KEY")
 	harness.RegisterSecret(ak)
 	harness.RegisterSecret(sk)
@@ -195,7 +198,7 @@ func newEnv(target string) env {
 		BaseEndpoint:               aws.String(endpoint),
 		Region:                     os.Getenv(p + "REGION"),
 		Credentials:                credentials.NewStaticCredentialsProvider(ak, sk, ""),
-		HTTPClient:                 &http.Client{},
+		HTTPClient:                 &http.Client{Timeout: 25 * time.Minute}, // fail instead of hanging on a real provider
 		UsePathStyle:               true,
 		RequestChecksumCalculation: aws.RequestChecksumCalculationWhenRequired,
 		ResponseChecksumValidation: aws.ResponseChecksumValidationWhenRequired,
