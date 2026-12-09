@@ -190,7 +190,9 @@ func runTarget(t harness.Target) (rs []harness.Result) {
 		}
 		fmt.Printf("cleanup %s: %d objects, all gone=%s\n", t.Name, len(keys), yn(gone))
 	}()
-	log := func(f string, a ...any) { fmt.Println(harness.Redact(fmt.Sprintf("[%s] ", t.Name) + fmt.Sprintf(f, a...))) }
+	log := func(f string, a ...any) {
+		fmt.Println(harness.Redact(fmt.Sprintf("[%s] ", t.Name) + fmt.Sprintf(f, a...)))
+	}
 	add := func(c, o string) { rs = append(rs, harness.Result{Case: c, Target: t.Name, Outcome: o}) }
 	fresh := func(name string, body string) (string, snap, bool) {
 		k := pfx + name

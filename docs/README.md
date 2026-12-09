@@ -10,6 +10,7 @@ Rumbu is an open-source Go file service: a REST file API over S3-compatible buck
 | [Compliance and HIPAA readiness](architecture/compliance-and-hipaa.md) | What Rumbu does for HIPAA, GDPR, NDPA and SOC 2, and what the operator owns |
 | [Threat model v1](security/threat-model.md) | Assets, trust boundaries, STRIDE, and the risks accepted or still open |
 | [API contract](../api/README.md) | The v0.1 OpenAPI operations, scopes and design calls |
+| [Rulings map](decisions/rulings.md) | What the R1 to R40 and N1 to N6 labels in the docs refer to, and what Phase 0 carries forward |
 
 ## Decision records
 

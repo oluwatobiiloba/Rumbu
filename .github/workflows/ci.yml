@@ -6,7 +6,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   lint:
@@ -55,6 +55,16 @@ jobs:
           npm run check
       - name: Contract tests
         run: go test -count=1 ./api/...
+
+  spikes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: spikes/go.mod
+      - name: Vet and test the harness (no provider credentials, no spike runs)
+        run: cd spikes && go vet ./... && go test -count=1 ./harness/...
 
   image:
     runs-on: ubuntu-latest

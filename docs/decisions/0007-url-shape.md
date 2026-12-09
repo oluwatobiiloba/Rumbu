@@ -32,6 +32,8 @@ What S4 showed:
 7. **A bad path gives `400 invalid_key`, never a redirect** (S4-K7 expects no redirect; code per [ADR 0017](0017-state-rule-and-errors.md)). The router must not use `RedirectSlashes`, `StripSlashes` or `http.ServeMux` (the spike server used none; S4 Setup).
 8. **Dot segments after one decode are rejected.** A request whose key, after the single decode, contains a `.` or `..` segment is `400 invalid_key`. That includes raw `%2E`, `%2e` and `%2E%2E`. A request with `%252E` decodes once to the literal text `%2E`, which is a valid key, so it succeeds. The behaviour follows from items 5 and the key grammar; S4 did not run these exact raw-wire cases (see Phase 1 tests below).
 
+The remaining v0.1 route families (copy, move, batch delete, presign, multipart, upload tokens, download URLs and `/v1/u/{token}`) are defined in [`api/openapi.yaml`](../../api/openapi.yaml), approved by the owner through [`api/README.md`](../../api/README.md) (R35).
+
 ## Deployment requirements
 
 - nginx: `proxy_pass http://upstream;` **with no URI part**, and no `rewrite` of the path (S4, conclusions 2 and 6). A URI on `proxy_pass` rewrites `a//b`, `/a`, `a/./b` and `a/../b` into different objects (S4, "Exact observed values"; case S4-K3 as negative control).

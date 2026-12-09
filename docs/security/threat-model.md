@@ -1,6 +1,6 @@
 # Rumbu threat model v1
 
-- **Status:** Draft for owner review, 2026-12-09. Phase 0 exit-gate item; revisited before `0.5.0-beta.1` and v0.8 ([overview](../architecture/overview.md) section 8, item 8).
+- **Status:** Accepted by the owner on 2026-12-09 (R35, R39). Phase 0 exit-gate item; revisited before `0.5.0-beta.1` and v0.8 ([overview](../architecture/overview.md) section 8, item 8).
 - **Starts from:** [PII and visibility, section 6](../architecture/pii-and-visibility.md#6-threat-model-summary). Every row there is carried into the tables below.
 - **Sources of truth:** [ADRs 0001 to 0017](../decisions/), the [API contract](../../api/README.md), spikes [S1](../spikes/S1-presign-signed-headers.md) to [S6](../spikes/S6-list-cursors.md), the [overview](../architecture/overview.md) and the [delivery plan](../delivery-plan.md).
 - **Scope:** Rumbu v0.1 (a stateless Go REST API in front of S3-compatible buckets). Later releases are named only where a mitigation ships there. Nothing here is a mitigation that no record contains; gaps are listed in section 9 as "unmitigated in v0.1".

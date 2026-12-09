@@ -191,7 +191,7 @@ sequenceDiagram
   participant W as Browser
   participant R as Rumbu
   participant B as Bucket
-  A->>R: POST presign PUT (API key, scope presign)
+  A->>R: POST presign PUT (API key, scope objects:write)
   R->>R: access: refuse for sensitive or presign_direct false
   R->>B: presign PutObject with rumbu-* headers signed in
   R-->>A: URL, required headers, signed upload token for complete

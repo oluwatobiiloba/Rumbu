@@ -20,19 +20,19 @@ while IFS= read -r f; do
   while IFS=: read -r n line; do
     [[ "$line" == *@sha256:* ]] || bad "$f" "$n" "image not pinned by @sha256: ${line}"
   done < <(grep -nE '^[[:space:]]*image:' "$f")
-done < <(find test -name 'compose.y*ml' 2>/dev/null | sort)
+done < <(find test spikes -name 'compose.y*ml' -not -path '*/node_modules/*' 2>/dev/null | sort)
 
-if [ -f Dockerfile ]; then
+while IFS= read -r df; do
   stages=""
   while IFS=: read -r n line; do
-    img=$(printf '%s' "$line" | sed -E 's/^[[:space:]]*FROM[[:space:]]+(--[^[:space:]]+[[:space:]]+)*//' | awk '{print $1}')
+    img=$(printf '%s' "$line" | sed -E 's/^[[:space:]]*[Ff][Rr][Oo][Mm][[:space:]]+(--[^[:space:]]+[[:space:]]+)*//' | awk '{print $1}')
     alias=$(printf '%s' "$line" | awk 'tolower($(NF-1))=="as"{print $NF}')
     if [ "$img" != scratch ] && [[ " $stages " != *" $img "* ]] && [[ "$img" != *@sha256:* ]]; then
-      bad Dockerfile "$n" "FROM not pinned by @sha256: $img"
+      bad "$df" "$n" "FROM not pinned by @sha256: $img"
     fi
     [ -n "$alias" ] && stages="$stages $alias"
-  done < <(grep -niE '^[[:space:]]*FROM[[:space:]]' Dockerfile)
-fi
+  done < <(grep -niE '^[[:space:]]*FROM[[:space:]]' "$df")
+done < <(find . -name 'Dockerfile*' -not -name '*.dockerignore' -not -path '*/node_modules/*' -not -path './.git/*' | sort)
 
 grep -qxF '.env*' .gitignore 2>/dev/null || bad .gitignore 0 "missing line: .env*"
 grep -qxF 'spikes/.env.spikes' .gitignore 2>/dev/null || bad .gitignore 0 "missing line: spikes/.env.spikes"
