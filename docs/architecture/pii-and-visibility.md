@@ -80,6 +80,8 @@ stores:
 
 ## 6. Threat model summary
 
+The full threat model, with STRIDE per trust boundary, is in [the threat model](../security/threat-model.md).
+
 | Threat | Mitigation |
 | --- | --- |
 | Attaching Rumbu to a bucket with a `public/` folder exposes it | The public route needs the stamped `rumbu-visibility: public` value; unstamped objects return 404 |

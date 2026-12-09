@@ -32,7 +32,7 @@ The owner decided on 2026-12-07 that PII protection must work with no setup and 
   - `pii` while it is private;
   - `none` while it is public.
 - **The derived class is never stamped.** Only explicit classes, from a rule or from the caller, are written.
-- **Explicit classes are carried on copy and move and are never lowered.** Overwrite, `PATCH`, copy and move can raise a class but never lower it. The destination gets the higher of the source's explicit class and the destination rule's class.
+- **Explicit classes are carried on copy and move and are never lowered.** Overwrite, the access `PATCH`, copy and move can raise a class but never lower it. The destination gets the higher of the source's explicit class and the destination rule's class.
 - **Derived classes are recomputed at the destination.**
 - **Trade-off:** someone holding `access:write` can publish an unclassified private object, and it becomes class `none`. Explicitly classified data cannot be declassified that way. Stamping `pii` on every private upload would close that gap, but it would break "upload private, then publish", the most common flow.
 - `?include=access` returns `classification` and `classification_source` (`default`, `rule` or `object`).

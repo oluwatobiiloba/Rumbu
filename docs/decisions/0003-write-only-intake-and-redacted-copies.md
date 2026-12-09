@@ -32,7 +32,7 @@ The plan already builds a signed upload token in `0.1.0-beta.1`. A separate inta
   - uploads are rate-limited per IP and per token.
 - **What the response contains:** a receipt only, `{object_id, sha256, size_bytes, classification}`. There is no key, bucket name or download URL.
 - **Events:** the upload emits `object.created` with `intake: true` and `bound_meta`, and no raw PII.
-- **Revoking tokens:** rotating the signing key version revokes every outstanding token.
+- **Revoking tokens:** removing the signing key from the key ring revokes every outstanding token it signed ([ADR 0012](0012-tokens-and-key-ring.md)).
 - **Stateless-mode risk:** without `max_uses`, a leaked token can be replayed until it expires, within its size limit and the rate limit. The docs state this.
 
 ### 2. Redacted public copies (after v1.0)
@@ -63,4 +63,4 @@ The design, kept for when it is built:
 - An intake upload lands `private` under a generated key.
 - MIME-type and size mismatches are rejected.
 - The response grants no read capability.
-- Rotating the key version revokes outstanding tokens.
+- Removing a signing key from the key ring revokes every token it signed. A plain rotation keeps the old key for verification, so it revokes nothing ([ADR 0012](0012-tokens-and-key-ring.md)).
