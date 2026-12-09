@@ -43,7 +43,7 @@ Wire form (design call, replaces the plan's bare base64url JSON):
 `base64url(payload) "." base64url(mac)`
 
 - `payload` is JSON `{"v":1,"store":…,"prefix":…,"delim":…,"sort":…,"pt":…}`.
-- `mac` is HMAC-SHA256 over `"rumbu-cursor-v1\0" || payload bytes`, with the server's cursor key ring (`RUMBU_CURSOR_KEY`, ADR 0015). The ring has the same format as `RUMBU_SIGNING_KEYS` ([ADR 0012](0012-tokens-and-key-ring.md)): comma-separated `kid:base64(32 bytes)`. The first key signs; the MAC check tries each listed key, so any listed key verifies (design call, R30). All replicas must share the ring.
+- `mac` is HMAC-SHA256 over `"rumbu-cursor-v1\0" || payload bytes`, with the server's cursor key ring (`RUMBU_CURSOR_KEY`, ADR 0015). The ring has the same format as `RUMBU_SIGNING_KEYS` ([ADR 0012](0012-tokens-and-key-ring.md)): comma-separated `kid:base64(32 bytes)`. The first key signs; the MAC check tries each listed key, so any listed key verifies (design call, R30). The wire form carries no `kid`: the verifier tries each key, which fits checking the MAC before parsing the JSON. The `kid` namespace is separate from `RUMBU_SIGNING_KEYS`. A duplicate `kid` or a malformed entry refuses startup. All replicas must share the ring.
 - Maximum length 4 KiB (design call; S6 saw provider tokens of 29 to 134 characters); longer is rejected before decoding.
 - In default mode `pt` is the provider continuation token, never interpreted. In sorted mode `pt` is the keyset position `[sort value, key]` of the last entry returned (section 3).
 
@@ -73,7 +73,7 @@ If a validly signed `pt` is refused by the provider (for example an expired toke
 
 ### 4. Reserved and invalid keys in listings (R31)
 
-- **`.rumbu/` is never listed.** Neither keys nor CommonPrefixes under `.rumbu/` are returned, at the store root or anywhere else.
+- **The store-root `.rumbu/` is never listed.** Neither keys nor CommonPrefixes under it are returned. Only the root `.rumbu/` is reserved ([ADR 0008](0008-key-grammar.md)); a key such as `docs/.rumbu/x` is an ordinary key and is listed.
 - **A `prefix` under `.rumbu/` is `403 reserved_prefix`** ([ADR 0008](0008-key-grammar.md)).
 - **The `prefix` parameter must pass the 0008 grammar in prefix form** (a trailing `/` is allowed, and empty is allowed). Otherwise `400 invalid_key`.
 - **Keys that already break the grammar are omitted** and counted in a metric (design call; the name is a Phase 1 setting), because Rumbu cannot address them ([ADR 0008](0008-key-grammar.md), existing buckets).

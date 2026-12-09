@@ -45,7 +45,7 @@ Phase 1 carries a property test: for generated valid names the mapping round-tri
 
 The second exists because CI and local quickstarts use garage and seaweedfs, which were run over HTTP only (S5 Setup). Rumbu's upload path (own multipart, S5 M3) needs neither TLS nor a trailing checksum, so HTTP backends lose nothing and CI stays on HTTP (S5 "CI over HTTP"; M1b is unusable even over TLS: aws 411, r2 400, S5 real-provider findings). Dev mode logs a warning at startup.
 
-**The three secrets.** `RUMBU_LOG_HMAC_KEY` (ADR 0001), `RUMBU_SIGNING_KEYS` (ADR 0012) and `RUMBU_CURSOR_KEY` (ADR 0014) are required outside dev mode. `RUMBU_SIGNING_KEYS` and `RUMBU_CURSOR_KEY` both use the ring format `kid:base64(32 bytes)`, comma-separated: the first key signs, and any listed key verifies. **All replicas must share all three secrets.** With different keys a token or cursor made by one replica fails on another, and log hashes would not correlate.
+**The three secrets.** `RUMBU_LOG_HMAC_KEY` (ADR 0001), `RUMBU_SIGNING_KEYS` (ADR 0012) and `RUMBU_CURSOR_KEY` (ADR 0014) are required outside dev mode. `RUMBU_SIGNING_KEYS` and `RUMBU_CURSOR_KEY` both use the ring format `kid:base64(32 bytes)`, comma-separated: the first key signs, and any listed key verifies. The `kid` namespaces of the two rings are separate, the cursor wire form carries no `kid` (the verifier tries each key, [ADR 0014](0014-listing.md)), and a duplicate `kid` or malformed entry in either ring refuses startup. **All replicas must share all three secrets.** With different keys a token or cursor made by one replica fails on another, and log hashes would not correlate.
 
 ### 4. API key format
 
