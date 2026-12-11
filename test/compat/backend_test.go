@@ -1,0 +1,215 @@
+//go:build compat
+
+package compat
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+
+	"github.com/oluwatobiiloba/rumbu/internal/backend"
+	"github.com/oluwatobiiloba/rumbu/internal/backend/backendtest"
+	s3drv "github.com/oluwatobiiloba/rumbu/internal/backend/s3"
+	"github.com/oluwatobiiloba/rumbu/internal/key"
+)
+
+func newDriver(t *testing.T, target string) *s3drv.Driver {
+	t.Helper()
+	d, err := s3drv.New(s3drv.Config{
+		Endpoint:        env(t, target, "ENDPOINT"),
+		Region:          env(t, target, "REGION"),
+		Bucket:          env(t, target, "BUCKET"),
+		PathStyle:       true,
+		AccessKeyID:     env(t, target, "ACCESS_KEY"),
+		SecretAccessKey: env(t, target, "SECRET_KEY"),
+	})
+	if err != nil {
+		t.Fatalf("new driver: %v", err)
+	}
+	return d
+}
+
+func TestBackendConformance(t *testing.T) {
+	for _, target := range targetList(t) {
+		t.Run(target, func(t *testing.T) {
+			backendtest.Run(t, func(t *testing.T) backend.Backend { return newDriver(t, target) })
+		})
+	}
+}
+
+// TestBackendAbortMultipartLeavesNoUpload extends BE-AbortMultipart: after an
+// abort the backend lists no upload for the key.
+func TestBackendAbortMultipartLeavesNoUpload(t *testing.T) {
+	for _, target := range targetList(t) {
+		t.Run(target, func(t *testing.T) {
+			d := newDriver(t, target)
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			k, err := key.Parse("betest-abortlist/" + newUUID(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			id, err := d.CreateMultipart(ctx, k, backend.PutOptions{})
+			if err != nil {
+				t.Fatalf("CreateMultipart: %v", err)
+			}
+			part := bytes.Repeat([]byte{7}, 5<<20)
+			if _, err := d.UploadPart(ctx, k, id, 1, bytes.NewReader(part), int64(len(part))); err != nil {
+				t.Fatalf("UploadPart: %v", err)
+			}
+			if err := d.AbortMultipart(ctx, k, id); err != nil {
+				t.Fatalf("AbortMultipart: %v", err)
+			}
+			out, err := sdkClient(t, target).ListMultipartUploads(ctx, &s3.ListMultipartUploadsInput{
+				Bucket: aws.String(env(t, target, "BUCKET")),
+				Prefix: aws.String(k.Raw()),
+			})
+			if err != nil {
+				t.Fatalf("ListMultipartUploads: %v", err)
+			}
+			for _, u := range out.Uploads {
+				if aws.ToString(u.Key) == k.Raw() {
+					t.Errorf("upload %s still listed after abort", aws.ToString(u.UploadId))
+				}
+			}
+		})
+	}
+}
+
+// TestBackendEmptyMetadataValue records, without asserting, how each backend
+// treats the empty rumbu-id value that backend.Meta.Encode writes.
+func TestBackendEmptyMetadataValue(t *testing.T) {
+	for _, target := range targetList(t) {
+		t.Run(target, func(t *testing.T) {
+			d := newDriver(t, target)
+			ctx := context.Background()
+			k, err := key.Parse("betest-emptymeta/" + newUUID(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = d.Delete(context.Background(), k) })
+			info, err := d.Put(ctx, k, strings.NewReader("x"), 1, backend.PutOptions{
+				Metadata: backend.Meta{Visibility: backend.Private}.Encode(),
+			})
+			if err != nil {
+				t.Logf("OBSERVED %s: empty rumbu-id rejected: %v", target, err)
+				return
+			}
+			id, present := info.Metadata["rumbu-id"]
+			t.Logf("OBSERVED %s: empty rumbu-id accepted; read back present=%v value=%q", target, present, id)
+		})
+	}
+}
+
+// TestS4BKeyRoundTrip covers ADR 0008 Consequences (S4-B1 to B3).
+func TestS4BKeyRoundTrip(t *testing.T) {
+	keys := []string{"a//b", "/a", "a%2Fb", strings.Repeat("a", 1024), strings.Repeat("é", 512), "café",
+		".rumbu/x", "a/", "...", ".a", "a..b", ".rumbu", "%2E"}
+	// Garage (LMDB, 511-byte keys) and SeaweedFS (255-byte path segments)
+	// refuse the two 1,024-byte keys. Their outcome is recorded, not asserted;
+	// every other key must round-trip.
+	isLong := func(raw string) bool { return len(raw) > 500 }
+	for _, target := range targetList(t) {
+		t.Run(target, func(t *testing.T) {
+			d := newDriver(t, target)
+			sdk := sdkClient(t, target)
+			bucket := env(t, target, "BUCKET")
+			ctx := context.Background()
+			base := "s4b-" + newUUID(t) + "/"
+			for i, raw := range keys {
+				full := base + raw
+				if len(full) > 1024 {
+					// A 1024-byte key cannot carry a prefix; use it bare.
+					full = raw
+				}
+				name := raw
+				if len(name) > 20 {
+					name = name[:20] + "..."
+				}
+				t.Run(strings.ReplaceAll(name, "/", "_")+"#"+string(rune('a'+i)), func(t *testing.T) {
+					k, err := key.Parse(full)
+					if err != nil {
+						t.Fatal(err)
+					}
+					t.Cleanup(func() { _ = d.Delete(context.Background(), k) })
+					want := []byte("payload-" + newUUID(t))
+					if _, err := d.Put(ctx, k, bytes.NewReader(want), int64(len(want)), backend.PutOptions{}); err != nil {
+						if isLong(raw) {
+							t.Logf("OBSERVED %s: %d-byte key refused by the backend: %v", target, len(raw), err)
+							return
+						}
+						t.Fatalf("Put: %v", err)
+					}
+					// The stored name must be byte-identical to the key.
+					list, err := sdk.ListObjectsV2(ctx, &s3.ListObjectsV2Input{Bucket: aws.String(bucket), Prefix: aws.String(full)})
+					if err != nil {
+						t.Fatalf("list: %v", err)
+					}
+					found := false
+					for _, o := range list.Contents {
+						if aws.ToString(o.Key) == full {
+							found = true
+						}
+					}
+					if !found {
+						t.Errorf("key not listed under its exact name")
+					}
+					got, err := d.Get(ctx, k, backend.GetOptions{})
+					if err != nil {
+						t.Fatalf("Get: %v", err)
+					}
+					var buf bytes.Buffer
+					_, copyErr := io.Copy(&buf, got.Body)
+					_ = got.Body.Close()
+					if copyErr != nil {
+						t.Fatalf("read: %v", copyErr)
+					}
+					if !bytes.Equal(buf.Bytes(), want) {
+						t.Errorf("body differs")
+					}
+					if err := d.Delete(ctx, k); err != nil {
+						t.Fatalf("Delete: %v", err)
+					}
+					if _, err := d.Head(ctx, k, backend.Conditions{}); !errors.Is(err, backend.ErrNotFound) {
+						t.Errorf("Head after Delete: %v, want ErrNotFound", err)
+					}
+				})
+			}
+		})
+	}
+}
+
+// TestS4BNFCvsNFDObservation records, without asserting, whether a backend
+// keeps NFC and NFD "café" as two objects. Rumbu itself refuses NFD.
+func TestS4BNFCvsNFDObservation(t *testing.T) {
+	for _, target := range targetList(t) {
+		t.Run(target, func(t *testing.T) {
+			sdk := sdkClient(t, target)
+			bucket := aws.String(env(t, target, "BUCKET"))
+			ctx := context.Background()
+			base := "s4b-nf-" + newUUID(t) + "/"
+			nfc, nfd := base+"café", base+"café"
+			for _, k := range []string{nfc, nfd} {
+				t.Cleanup(func() {
+					_, _ = sdk.DeleteObject(context.Background(), &s3.DeleteObjectInput{Bucket: bucket, Key: aws.String(k)})
+				})
+				if _, err := sdk.PutObject(ctx, &s3.PutObjectInput{Bucket: bucket, Key: aws.String(k), Body: strings.NewReader(k)}); err != nil {
+					t.Logf("OBSERVED %s: put of %q failed: %v", target, k[len(base):], err)
+					return
+				}
+			}
+			list, err := sdk.ListObjectsV2(ctx, &s3.ListObjectsV2Input{Bucket: bucket, Prefix: aws.String(base)})
+			if err != nil {
+				t.Fatalf("list: %v", err)
+			}
+			t.Logf("OBSERVED %s: NFC and NFD café stored as %d object(s)", target, len(list.Contents))
+		})
+	}
+}

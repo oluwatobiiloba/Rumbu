@@ -47,8 +47,13 @@ func TestRedactConfiguredSecret(t *testing.T) {
 func TestRedactEscapedSecret(t *testing.T) {
 	const secret = "abc/def+ghi"
 	RegisterSecret(secret)
-	if got := Redact("x=abc%2Fdef%2Bghi"); strings.Contains(got, "abc%2F") {
-		t.Errorf("escaped secret leaked: %s", got)
+	const escaped = "abc%2Fdef%2Bghi"
+	got := Redact("x=" + escaped)
+	if strings.Contains(got, escaped) {
+		t.Errorf("full escaped secret leaked: %s", got)
+	}
+	if want := "x=[redacted]"; got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
 
