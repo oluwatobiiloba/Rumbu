@@ -1,0 +1,62 @@
+package obs
+
+import (
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/collectors"
+)
+
+// Metrics holds the service's Prometheus metrics on a private registry.
+type Metrics struct {
+	Registry *prometheus.Registry
+
+	HTTPRequests    *prometheus.CounterVec
+	HTTPDuration    *prometheus.HistogramVec
+	BackendRequests *prometheus.CounterVec
+	StoreDegraded   *prometheus.GaugeVec
+	BufferInUse     prometheus.Gauge
+	BudgetExhausted prometheus.Counter
+	UploadsInFlight prometheus.Gauge
+	UploadsAborted  *prometheus.CounterVec
+}
+
+// NewMetrics builds a fresh registry with every metric registered.
+func NewMetrics() *Metrics {
+	m := &Metrics{
+		Registry: prometheus.NewRegistry(),
+		HTTPRequests: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "rumbu_http_requests_total", Help: "HTTP requests by route, method and status.",
+		}, []string{"route", "method", "status"}),
+		HTTPDuration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
+			Name: "rumbu_http_request_duration_seconds", Help: "HTTP request duration by route and method.",
+			Buckets: prometheus.DefBuckets,
+		}, []string{"route", "method"}),
+		BackendRequests: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "rumbu_backend_requests_total", Help: "Backend requests by store, operation and result.",
+		}, []string{"store", "op", "result"}),
+		StoreDegraded: prometheus.NewGaugeVec(prometheus.GaugeOpts{
+			Name: "rumbu_store_degraded", Help: "1 when a store is degraded, else 0.",
+		}, []string{"store"}),
+		BufferInUse: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "rumbu_upload_buffer_bytes_in_use", Help: "Upload buffer bytes currently in use.",
+		}),
+		BudgetExhausted: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "rumbu_upload_budget_exhausted_total", Help: "Uploads refused because the buffer budget was exhausted.",
+		}),
+		UploadsInFlight: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "rumbu_uploads_in_flight", Help: "Uploads currently in flight.",
+		}),
+		UploadsAborted: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "rumbu_uploads_aborted_total", Help: "Uploads aborted, by reason.",
+		}, []string{"reason"}),
+	}
+	m.Registry.MustRegister(
+		collectors.NewGoCollector(),
+		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
+		m.HTTPRequests, m.HTTPDuration, m.BackendRequests, m.StoreDegraded,
+		m.BufferInUse, m.BudgetExhausted, m.UploadsInFlight, m.UploadsAborted,
+		prometheus.NewGaugeFunc(prometheus.GaugeOpts{
+			Name: "rumbu_process_max_rss_bytes", Help: "Peak resident set size of the process in bytes.",
+		}, func() float64 { return float64(MaxRSSBytes()) }),
+	)
+	return m
+}
