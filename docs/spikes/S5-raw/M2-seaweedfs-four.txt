@@ -1,0 +1,28 @@
+{
+  "Case": "M2",
+  "Target": "seaweedfs",
+  "Load": "four",
+  "OK": false,
+  "Outcome": "operation error S3: PutObject, failed to compute payload hash: failed to seek body to start, request stream is not seekable",
+  "WallSec": 0.619771437,
+  "CgroupPeakMiB": 7.58203125,
+  "ProxyMaxRSSMiB": 10.60546875,
+  "ClientMaxRSSMiB": 9.83984375,
+  "NumGC": 0,
+  "GCCPUFraction": 0,
+  "PartsPerUpload": null,
+  "Uploads": [
+    "q0: HTTP 502",
+    "q1: HTTP 502",
+    "q2: HTTP 502",
+    "q3: HTTP 502"
+  ],
+  "HandlerLog": [
+    "spike/s5/20261208T094156/M2-four/q0: 502 operation error S3: PutObject, failed to compute payload hash: failed to seek body to start, request stream is not seekable (parts started 1)",
+    "spike/s5/20261208T094156/M2-four/q1: 502 operation error S3: PutObject, failed to compute payload hash: failed to seek body to start, request stream is not seekable (parts started 1)",
+    "spike/s5/20261208T094156/M2-four/q3: 502 operation error S3: PutObject, failed to compute payload hash: failed to seek body to start, request stream is not seekable (parts started 1)",
+    "spike/s5/20261208T094156/M2-four/q2: 502 operation error S3: PutObject, failed to compute payload hash: failed to seek body to start, request stream is not seekable (parts started 1)"
+  ],
+  "AbortCheck": null
+}
+container-exit-code=0 oom-killed=false memory-limit=128m GOMEMLIMIT=100MiB

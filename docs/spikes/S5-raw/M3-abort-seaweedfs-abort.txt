@@ -1,0 +1,24 @@
+{
+  "Case": "M3-abort",
+  "Target": "seaweedfs",
+  "Load": "abort",
+  "OK": true,
+  "Outcome": "",
+  "WallSec": 0.082184811,
+  "CgroupPeakMiB": 22.59765625,
+  "ProxyMaxRSSMiB": 27.5703125,
+  "ClientMaxRSSMiB": 8.46875,
+  "NumGC": 2,
+  "GCCPUFraction": 0.003939759510094071,
+  "PartsPerUpload": null,
+  "Uploads": null,
+  "HandlerLog": [
+    "spike/s5/20261208T094216/M3-abort-abort/ab: 502 request body broke after 2 parts: unexpected EOF (parts started 2)"
+  ],
+  "AbortCheck": [
+    "client saw: status 0, body \"client error: Put \\\"http://127.0.0.1:37637/spike/s5/20261208T094216/M3-abort-abort/ab\\\": client dropped the connection\"",
+    "HeadObject: not found (expected)",
+    "ListMultipartUploads under prefix: 0 in progress"
+  ]
+}
+container-exit-code=0 oom-killed=false memory-limit=128m GOMEMLIMIT=100MiB

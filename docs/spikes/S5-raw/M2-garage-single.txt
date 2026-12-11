@@ -1,0 +1,22 @@
+{
+  "Case": "M2",
+  "Target": "garage",
+  "Load": "single",
+  "OK": false,
+  "Outcome": "operation error S3: PutObject, failed to compute payload hash: failed to seek body to start, request stream is not seekable",
+  "WallSec": 2.649234204,
+  "CgroupPeakMiB": 5.26171875,
+  "ProxyMaxRSSMiB": 10.12109375,
+  "ClientMaxRSSMiB": 8.7109375,
+  "NumGC": 0,
+  "GCCPUFraction": 0,
+  "PartsPerUpload": null,
+  "Uploads": [
+    "one: HTTP 502"
+  ],
+  "HandlerLog": [
+    "spike/s5/20261208T094118/M2-single/one: 502 operation error S3: PutObject, failed to compute payload hash: failed to seek body to start, request stream is not seekable (parts started 1)"
+  ],
+  "AbortCheck": null
+}
+container-exit-code=0 oom-killed=false memory-limit=128m GOMEMLIMIT=100MiB

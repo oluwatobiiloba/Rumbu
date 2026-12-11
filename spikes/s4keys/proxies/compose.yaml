@@ -1,0 +1,12 @@
+# S4 proxies. Bind to loopback only. Start: docker compose -f compose.yaml -p rumbu-s4 up -d
+services:
+  nginx:
+    image: nginx@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de # nginx:1.29-alpine index digest
+    volumes: ["./nginx.conf:/etc/nginx/nginx.conf:ro"]
+    ports: ["127.0.0.1:18081:8081", "127.0.0.1:18082:8082", "127.0.0.1:18083:8083"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+  caddy:
+    image: caddy@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d # caddy:2.10-alpine index digest
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro"]
+    ports: ["127.0.0.1:18084:8084"]
+    extra_hosts: ["host.docker.internal:host-gateway"]

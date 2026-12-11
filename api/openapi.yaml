@@ -1,0 +1,1823 @@
+openapi: 3.1.0
+info:
+  title: Rumbu API
+  version: 0.1.0
+  summary: Stateless REST file API in front of S3-compatible buckets.
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+  description: |
+    The v0.1 contract. Every handler and every integration test is validated against this file.
+    The ADRs in `docs/decisions` (0007 to 0015 and 0017) are the source of truth; this file describes
+    what they say and nothing they do not. Where an ADR is silent, `api/README.md` lists the choice as a design call.
+
+    ## Authentication and scopes
+
+    Server-to-server routes take an API key as a bearer token (`Authorization: Bearer rmb_<id>_<secret>`,
+    ADR 0015 section 4). A missing, unknown or invalid key is `401 unauthenticated`. Token routes
+    (`/v1/u/{token}`, `/v1/d/{token}`), the public route and the operator routes need no API key.
+
+    Scopes used in v0.1 (the controller's design call; ADRs 0010 and 0001 name only `objects:read`,
+    `objects:write` and `access:write`, and `objects:delete` is added here):
+
+    - `objects:read`: GET, HEAD, list, `include=access`, the object access GET (R36), presign GET, download-URL mint, copy and move source
+      (owner decision, 2026-12-09: a copy or move must never let a credential publish what it cannot read).
+    - `objects:write`: PUT, form or generated-key POST, copy and move destination, metadata PATCH, presign PUT,
+      multipart create, intake upload-token mint (R37).
+    - `objects:delete`: DELETE, batch delete, move source.
+    - `access:write`: the access PATCH. It is also needed in addition to `objects:write` when a write asks for a
+      visibility wider than the rule default (ADR 0010 section 6, R26).
+
+    The security requirement of each operation lists the scopes it needs. A requirement with several scopes
+    needs all of them. The conditional `access:write` need on writes is stated in the operation text, because a
+    security requirement cannot express a condition.
+
+    ## Keys in paths
+
+    A key contains `/`, which an OpenAPI path template cannot match. Every `{key}` path parameter in this file
+    carries `x-rumbu-greedy: true`: it matches the rest of the path, slashes included (ADR 0007). A client
+    percent-encodes the key as one value, so `a/b` is sent as `a%2Fb`; the server also accepts the literal-slash
+    form. `%2F` is the byte `/`, never a separator. See the `Key` parameter for the grammar (ADR 0008).
+
+    ## Errors
+
+    Every error from an authenticated or token route is `application/problem+json` (RFC 9457) with the members
+    of the `Problem` schema and `Cache-Control: no-store`. Clients branch on `code`, never on status. The
+    public route has its own three fixed answers (`PublicProblem`).
+  contact:
+    name: Rumbu
+    url: https://github.com/oluwatobiiloba/rumbu
+servers:
+  - url: http://127.0.0.1:8080
+    description: Local development (`RUMBU_DEV=true`).
+tags:
+  - name: objects
+    description: Read, write and delete objects through the proxy.
+  - name: listing
+    description: Folder-style listing.
+  - name: access
+    description: Visibility and classification.
+  - name: direct
+    description: Presigned transfers, upload tokens, intake and signed downloads.
+  - name: public
+    description: The unauthenticated public route.
+  - name: operations
+    description: Health, readiness, version and metrics.
+security:
+  - apiKey: []
+paths:
+  /v1/stores/{store}/objects/{key}:
+    parameters:
+      - $ref: '#/components/parameters/Store'
+      - $ref: '#/components/parameters/Key'
+    put:
+      operationId: putObject
+      tags: [objects]
+      summary: Store an object under a caller-chosen key
+      description: |
+        Streams the body to the bucket. An unknown length (`Transfer-Encoding: chunked`) is allowed and goes through
+        Rumbu's own multipart (ADR 0013): 8 MiB parts, at most 78 GiB when the length is unknown, up to about 156 GiB
+        when `Content-Length` is sent. Larger objects must use presigned multipart.
+
+        The visibility is the `Rumbu-Visibility` header if given, else the rule default, else `private`. It is never inherited from
+        an object being replaced (ADR 0011 section 1). Asking `public` where the rule default is not `public` also
+        needs `access:write` (R26). The class is inherited from an existing explicit class and can only be raised.
+        A `pii` object cannot be public under a caller-chosen key (`409 public_pii_needs_opaque_key`), a `sensitive`
+        object never can (`409 sensitive_cannot_be_public`), and a visibility above `max_visibility` is
+        `409 visibility_above_ceiling`.
+
+        A key ending in `/` is `400 invalid_key` here. Client-sent `x-amz-meta-*` headers are not forwarded.
+        A part that does not arrive within the per-part read deadline is `408 client_timeout`. A full upload buffer
+        budget is `503 budget_exhausted` with `Retry-After: 1`.
+      security:
+        - apiKey: [objects:write]
+      parameters:
+        - $ref: '#/components/parameters/VisibilityHeader'
+        - $ref: '#/components/parameters/ClassificationHeader'
+        - name: Content-Type
+          in: header
+          required: false
+          description: Stored as the object's Content-Type.
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          '*/*':
+            schema: {type: string, format: binary}
+      responses:
+        '201':
+          description: The object was stored.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ObjectInfo'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '408': {$ref: '#/components/responses/RequestTimeout'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '501': {$ref: '#/components/responses/NotImplemented'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    get:
+      operationId: getObject
+      tags: [objects]
+      summary: Download an object
+      description: |
+        Streams the object. Conditions and Range pass through on this route (ADR 0011 section 6 and ADR 0017):
+        a failed `If-Match` or `If-Unmodified-Since` is `412 precondition_failed`, an unsatisfiable Range is
+        `416 range_not_satisfiable`, and `If-None-Match` or `If-Modified-Since` can give an empty `304`.
+        Classified objects are served with `Content-Disposition: attachment` and `Cache-Control: private, no-store`
+        (ADR 0001 section 3). A key ending in `/` is `400 invalid_key`.
+      security:
+        - apiKey: [objects:read]
+      parameters:
+        - $ref: '#/components/parameters/Range'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IfNoneMatch'
+        - $ref: '#/components/parameters/IfModifiedSince'
+        - $ref: '#/components/parameters/IfUnmodifiedSince'
+        - $ref: '#/components/parameters/IfRange'
+      responses:
+        '200':
+          description: The whole object.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Last-Modified: {$ref: '#/components/headers/LastModified'}
+            Accept-Ranges: {$ref: '#/components/headers/AcceptRanges'}
+            Cache-Control: {$ref: '#/components/headers/ObjectCacheControl'}
+            Content-Disposition: {$ref: '#/components/headers/ContentDisposition'}
+            Content-Type: {$ref: '#/components/headers/ContentType'}
+            Content-Length: {$ref: '#/components/headers/ContentLength'}
+          content:
+            '*/*':
+              schema: {type: string, format: binary}
+        '206':
+          description: The requested byte range.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Last-Modified: {$ref: '#/components/headers/LastModified'}
+            Content-Range: {$ref: '#/components/headers/ContentRange'}
+            Cache-Control: {$ref: '#/components/headers/ObjectCacheControl'}
+            Content-Disposition: {$ref: '#/components/headers/ContentDisposition'}
+            Content-Type: {$ref: '#/components/headers/ContentType'}
+            Content-Length: {$ref: '#/components/headers/ContentLength'}
+          content:
+            '*/*':
+              schema: {type: string, format: binary}
+        '304':
+          description: Not modified. No body.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '412': {$ref: '#/components/responses/PreconditionFailed'}
+        '416': {$ref: '#/components/responses/RangeNotSatisfiable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    head:
+      operationId: headObject
+      tags: [objects]
+      summary: Read an object's headers
+      description: |
+        Same status codes and headers as `getObject`, with no body. A trailing `/` on the key is allowed for HEAD
+        (ADR 0008, folder markers). Problem bodies are declared for documentation; a HEAD response carries none.
+      security:
+        - apiKey: [objects:read]
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IfNoneMatch'
+        - $ref: '#/components/parameters/IfModifiedSince'
+        - $ref: '#/components/parameters/IfUnmodifiedSince'
+      responses:
+        '200':
+          description: The object exists.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Last-Modified: {$ref: '#/components/headers/LastModified'}
+            Accept-Ranges: {$ref: '#/components/headers/AcceptRanges'}
+            Content-Length:
+              description: Object size in bytes.
+              schema: {type: integer, format: int64}
+        '304':
+          description: Not modified.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '412': {$ref: '#/components/responses/PreconditionFailed'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    delete:
+      operationId: deleteObject
+      tags: [objects]
+      summary: Delete an object
+      description: |
+        Deletes the object. A trailing `/` on the key is allowed for DELETE (ADR 0008, folder markers).
+        Deleting a key that does not exist is `204`, as on S3 (design call). An unknown store is `404 not_found`.
+      security:
+        - apiKey: [objects:delete]
+      responses:
+        '204':
+          description: The object is gone.
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    patch:
+      operationId: patchObjectMetadata
+      tags: [objects]
+      summary: Change an object's content headers
+      description: |
+        Rewrites the six content headers (`Content-Type`, `Cache-Control`, `Content-Disposition`,
+        `Content-Encoding`, `Content-Language`, `Expires`) by copy-to-self with `REPLACE`, conditioned on the ETag
+        read just before (ADR 0011 section 2). A member that is absent is left as it is; `null` clears it.
+        Rumbu's own `rumbu-*` names, including `rumbu-id`, `rumbu-key` and `rumbu-v`, are preserved, and every other
+        metadata name already on the object is written back unchanged (ADR 0009 section 6). Rumbu does not accept
+        client-supplied user metadata in v0.1. A rewrite that would take the metadata over 2 KB fails and leaves the
+        object unchanged (`413 payload_too_large`). A changed object that the retry cannot resolve is
+        `409 copy_conflict`. Over 5 GB it is `501 requires_index`.
+      security:
+        - apiKey: [objects:write]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MetadataPatch'}
+      responses:
+        '200':
+          description: The updated object.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ObjectInfo'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '501': {$ref: '#/components/responses/NotImplemented'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /v1/stores/{store}/objects:
+    parameters:
+      - $ref: '#/components/parameters/Store'
+    get:
+      operationId: listObjects
+      tags: [listing]
+      summary: List a folder
+      description: |
+        Lists keys under `prefix`. With `delimiter=/` the result is a folder view: folders and files are one list,
+        counted together against `limit` (ADR 0014 section 3).
+
+        Order is the provider's, with files and folders merged and sorted by UTF-8 bytes within one page. Global byte
+        order is promised only by `sort=name`, which lists the whole folder and is capped at 10,000 entries per folder
+        level (`400 sort_requires_index` above it). Follow `next_cursor` until it is absent: a page can be shorter than
+        `limit` and still be truncated. Rumbu never returns an empty page that carries a cursor.
+
+        The store-root `.rumbu/` is never listed and a `prefix` under it is `403 reserved_prefix`. Keys that break the
+        key grammar are omitted. `q` and visibility filters need an index and are `400 requires_index` in v0.1.
+        `include=access` adds each file's `access` member (ADR 0001 section 2); it needs only `objects:read`.
+      security:
+        - apiKey: [objects:read]
+      parameters:
+        - name: prefix
+          in: query
+          required: false
+          description: 'Prefix-form key (ADR 0008): a trailing `/` and the empty prefix are allowed. Empty or absent means the store root.'
+          schema: {type: string, maxLength: 1024}
+        - name: delimiter
+          in: query
+          required: false
+          description: A single-character delimiter. Absent means a flat listing. `/` gives the folder view.
+          schema: {type: string, minLength: 1, maxLength: 1}
+        - name: cursor
+          in: query
+          required: false
+          description: |
+            The opaque `next_cursor` of the previous page: `base64url(payload) "." base64url(mac)`, at most 4 KiB.
+            A forged, tampered, stale or mismatched cursor is `400 cursor_invalid` with one body whatever the reason.
+          schema: {type: string, maxLength: 4096}
+        - name: limit
+          in: query
+          required: false
+          description: Entries per page, folders and files counted together. A value above 1,000 is capped at 1,000.
+          schema: {type: integer, minimum: 1, default: 1000}
+        - name: sort
+          in: query
+          required: false
+          description: Sort the whole folder. Absent means the provider's order. Folders sort first, by name, then files.
+          schema: {type: string, enum: [name, size, modified]}
+        - name: order
+          in: query
+          required: false
+          description: Direction for `sort`. Ignored without `sort`.
+          schema: {type: string, enum: [asc, desc], default: asc}
+        - name: q
+          in: query
+          required: false
+          description: Search. Needs an index, so any value is `400 requires_index` in v0.1.
+          schema: {type: string}
+        - name: visibility
+          in: query
+          required: false
+          description: Visibility filter. Needs an index, so any value is `400 requires_index` in v0.1 (ADR 0017 section 1).
+          schema: {$ref: '#/components/schemas/Visibility'}
+        - name: include
+          in: query
+          required: false
+          description: '`access` adds the `access` member to each file entry.'
+          schema: {type: string, enum: [access]}
+      responses:
+        '200':
+          description: One page.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ListPage'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    post:
+      operationId: createObject
+      tags: [objects]
+      summary: Store an object under a generated key, or upload a form
+      description: |
+        Stores the body under `<prefix><UUIDv7>` (lowercase 8-4-4-4-12) with `rumbu-key: generated`, and returns the
+        key (ADR 0007 section 1, ADR 0001 section 6). The route has no key portion, so there is no trailing-slash key.
+        `prefix` is a prefix-form value; a `prefix` under `.rumbu/` is `403 reserved_prefix`.
+
+        Two body forms:
+
+        - Any non-form media type: the raw body is the object.
+        - `multipart/form-data`: streamed, never buffered (ADR 0013 section 5). Form fields must come before the file
+          part (`400 form_field_after_file`), there is one file per request (`400 multiple_files`), and non-file fields
+          are capped at 64 KiB in total (`413 payload_too_large`). The file part's filename is stored only while the
+          effective class is `none` or `internal` (ADR 0009 section 4).
+
+        A generated key allows public `pii` (ADR 0001 section 4). Visibility rules are those of `putObject`, and the request values travel in the same `Rumbu-Visibility` and
+        `Rumbu-Classification` headers. A form upload instead sends the form fields `visibility` and `classification`.
+      security:
+        - apiKey: [objects:write]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - name: prefix
+          in: query
+          required: false
+          description: Prefix-form key (ADR 0008). Empty or absent means the store root.
+          schema: {type: string, maxLength: 1024}
+        - $ref: '#/components/parameters/VisibilityHeader'
+        - $ref: '#/components/parameters/ClassificationHeader'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: {$ref: '#/components/schemas/FormUpload'}
+          '*/*':
+            schema: {type: string, format: binary}
+      responses:
+        '201':
+          description: The object was stored under the returned key.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ObjectInfo'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '408': {$ref: '#/components/responses/RequestTimeout'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '501': {$ref: '#/components/responses/NotImplemented'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /v1/stores/{store}/copy:
+    parameters:
+      - $ref: '#/components/parameters/Store'
+    post:
+      operationId: copyObject
+      tags: [objects]
+      summary: Copy an object within a store
+      description: |
+        Same-store server-side copy. The destination gets a new `rumbu-id` and no `rumbu-key` (ADR 0009 section 5).
+        Its explicit class is the higher of the source's and the destination rule's, never lower (ADR 0001 section 2).
+        Its visibility is the destination key's rule default, or `private`, as for a `putObject` with no `visibility`
+        (design call). Both keys must pass the key grammar and the credential's prefix limits. Over 5 GB it is
+        `501 requires_index`. Needs `objects:read` for the source and `objects:write` for the destination (owner
+        decision, 2026-12-09), so a write-only credential cannot copy an object it cannot read into a public prefix.
+      security:
+        - apiKey: [objects:read, objects:write]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CopyRequest'}
+      responses:
+        '201':
+          description: The destination object.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ObjectInfo'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '501': {$ref: '#/components/responses/NotImplemented'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /v1/stores/{store}/move:
+    parameters:
+      - $ref: '#/components/parameters/Store'
+    post:
+      operationId: moveObject
+      tags: [objects]
+      summary: Move an object within a store
+      description: |
+        Copy, then delete the source. The destination keeps the source's `rumbu-id` and carries no `rumbu-key`
+        (ADR 0009 section 5). Needs `objects:read` and `objects:delete` for the source and `objects:write` for
+        the destination (owner decision, 2026-12-09). Other rules as `copyObject`.
+      security:
+        - apiKey: [objects:read, objects:write, objects:delete]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CopyRequest'}
+      responses:
+        '200':
+          description: The destination object.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ObjectInfo'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '501': {$ref: '#/components/responses/NotImplemented'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /v1/stores/{store}/batch-delete:
+    parameters:
+      - $ref: '#/components/parameters/Store'
+    post:
+      operationId: batchDeleteObjects
+      tags: [objects]
+      summary: Delete several objects by key
+      description: |
+        Deletes up to 1,000 keys. The request as a whole is rejected for a malformed body, a key outside the
+        credential's prefixes, or more than 1,000 keys (`413 payload_too_large`). A key that cannot be deleted is
+        reported in `errors` and does not fail the request. Prefix operations (delete by prefix) are
+        `501 requires_index`.
+      security:
+        - apiKey: [objects:delete]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/BatchDeleteRequest'}
+      responses:
+        '200':
+          description: Per-key outcome.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BatchDeleteResult'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /v1/stores/{store}/access/{key}:
+    parameters:
+      - $ref: '#/components/parameters/Store'
+      - $ref: '#/components/parameters/Key'
+    get:
+      operationId: getObjectAccess
+      tags: [access]
+      summary: Read one object's access state
+      description: |
+        Returns one object's access state (`visibility`, `classification`, `classification_source`) without listing
+        its folder (owner ruling R36, 2026-12-09). It is the same `access` object that `include=access` returns on
+        list. It needs only `objects:read` and obeys the same key grammar, prefix limits and reserved-prefix rules as
+        `getObject`.
+      security:
+        - apiKey: [objects:read]
+      responses:
+        '200':
+          description: The object's access state.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AccessInfo'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    patch:
+      operationId: patchObjectAccess
+      tags: [access]
+      summary: Change an object's visibility or class
+      description: |
+        The access-change API. It always needs `access:write`, in either direction (ADR 0010 section 6, R26).
+        A flip is copy-to-self with `REPLACE`, conditioned on the ETag just read, with one retry; a flip or class
+        change preserves `rumbu-id`, `rumbu-key` and `rumbu-v` (ADR 0011 section 2, ADR 0009 section 5). A class can
+        be raised but never lowered (`409 class_cannot_be_lowered`). Making a `pii` object public under a key Rumbu
+        did not generate is `409 public_pii_needs_opaque_key`; making a `sensitive` object public is
+        `409 sensitive_cannot_be_public`; a visibility above `max_visibility` is `409 visibility_above_ceiling`.
+        A stale ETag that the retry does not resolve is `409 copy_conflict`. Over 5 GB it is `501 requires_index`.
+      security:
+        - apiKey: [access:write]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AccessPatch'}
+      responses:
+        '200':
+          description: The object's access state after the change.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AccessInfo'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '501': {$ref: '#/components/responses/NotImplemented'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /v1/stores/{store}/presign/put:
+    parameters:
+      - $ref: '#/components/parameters/Store'
+    post:
+      operationId: presignPut
+      tags: [direct]
+      summary: Presign a direct upload to the bucket
+      description: |
+        Returns a provider-presigned PUT with the `rumbu-*` access names signed into the request (ADR 0001 section 1),
+        and an upload token for the `complete` step. A direct upload is always stamped `private`; the requested
+        `visibility` becomes the token's `vis` claim and is applied at `complete` (ADR 0011 section 5). The
+        `access:write` check for a visibility above the rule default is made here, at mint.
+
+        Refused with `409 presign_not_allowed` for a `sensitive` object and where a matching rule has
+        `presign_direct: false` (ADR 0001 section 3, R33). A provider preset that lacks presign is
+        `501 capability_not_supported`. A size over a rule's `max_bytes` is `413 payload_too_large`.
+      security:
+        - apiKey: [objects:write]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PresignPutRequest'}
+      responses:
+        '200':
+          description: The presigned URL and the upload token.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PresignPutResult'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '501': {$ref: '#/components/responses/NotImplemented'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /v1/stores/{store}/presign/get:
+    parameters:
+      - $ref: '#/components/parameters/Store'
+    post:
+      operationId: presignGet
+      tags: [direct]
+      summary: Presign a direct download from the bucket
+      description: |
+        Returns a provider-presigned GET. Never issued for `pii` or `sensitive` objects, and a private object with no
+        explicit class is derived `pii` (ADR 0001 sections 2 and 3). Use `mintDownloadUrl` for those. A refusal is
+        `409 presign_not_allowed` (R33); a provider preset that lacks presign is `501 capability_not_supported`.
+      security:
+        - apiKey: [objects:read]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PresignGetRequest'}
+      responses:
+        '200':
+          description: The presigned URL.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PresignGetResult'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '501': {$ref: '#/components/responses/NotImplemented'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /v1/stores/{store}/multipart:
+    parameters:
+      - $ref: '#/components/parameters/Store'
+    post:
+      operationId: createMultipart
+      tags: [direct]
+      summary: Start a presigned multipart upload
+      description: |
+        Starts a multipart upload on the bucket and returns an upload token that carries the `upload_id`. The token is
+        then used on `/v1/u/{token}/parts`, `/v1/u/{token}/complete` and `DELETE /v1/u/{token}`. The declared `size`
+        is what `complete` compares against the stored size. Access rules are those of `presignPut`.
+      security:
+        - apiKey: [objects:write]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateMultipartRequest'}
+      responses:
+        '201':
+          description: The upload was started.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CreateMultipartResult'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '501': {$ref: '#/components/responses/NotImplemented'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /v1/stores/{store}/upload-tokens:
+    parameters:
+      - $ref: '#/components/parameters/Store'
+    post:
+      operationId: mintUploadToken
+      tags: [direct]
+      summary: Mint a signed intake upload token
+      description: |
+        Mints a PASETO `v4.local` intake upload token (ADR 0012 section 4). Its claims are encrypted and never appear
+        in the URL. This mint issues intake tokens only (owner ruling R37, 2026-12-09): write-only (ADR 0003), it
+        carries a `prefix`, forces `private`, a generated opaque key and a receipt-only response, and is used on
+        `POST /v1/u/{token}`. The request takes no `key`, `visibility` or `mode`. Direct-upload tokens are issued only
+        by `presignPut` and `createMultipart`.
+
+        The lifetime is capped by class: 24 h for `none` and `internal`, 15 min for `pii`, 5 min for `sensitive`; an
+        intake token defaults to 15 min and never exceeds its class cap (ADR 0012 section 5).
+        `bound_meta` over 1 KB is `400 bound_meta_too_large`; `max_uses` is `400 requires_index`.
+      security:
+        - apiKey: [objects:write]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/UploadTokenRequest'}
+      responses:
+        '200':
+          description: The token.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TokenResult'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /v1/stores/{store}/download-urls:
+    parameters:
+      - $ref: '#/components/parameters/Store'
+    post:
+      operationId: mintDownloadUrl
+      tags: [direct]
+      summary: Mint a signed download URL
+      description: |
+        Mints a Rumbu-signed URL `/v1/d/{token}` (ADR 0012 section 3). It is never a provider URL. The lifetime is
+        capped by the object's class and the matching rules' `signed_url_max_ttl`: 24 h, 15 min or 5 min. The key is
+        encrypted into the token. Rumbu re-checks the object and its class at redemption.
+      security:
+        - apiKey: [objects:read]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DownloadUrlRequest'}
+      responses:
+        '200':
+          description: The signed URL.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DownloadUrlResult'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /v1/u/{token}:
+    parameters:
+      - $ref: '#/components/parameters/Token'
+    post:
+      operationId: intakeUpload
+      tags: [direct]
+      summary: Upload through an intake token
+      description: |
+        Write-only upload. Authenticated by the upload token alone (`mode: intake`), so it needs no API key. Visibility
+        is forced `private`, the client's filename and path are ignored, the key is generated
+        (`<prefix><UUIDv7>`, `rumbu-key: generated`), the type is sniffed from the first bytes and the size is enforced
+        while streaming (ADR 0003). The response is a receipt only: no key, bucket or download URL.
+
+        Body forms and limits are those of `createObject` (raw body, or `multipart/form-data` with one file).
+        Rate-limited per IP and per token. The token is verified before its expiry is read, so `token_expired` never
+        confirms a forged token. A leaked token can be replayed until it expires, within its limits (stateless mode).
+      security: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: {$ref: '#/components/schemas/IntakeForm'}
+          '*/*':
+            schema: {type: string, format: binary}
+      responses:
+        '201':
+          description: The receipt.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/IntakeReceipt'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/TokenError'}
+        '408': {$ref: '#/components/responses/RequestTimeout'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    delete:
+      operationId: abortMultipart
+      tags: [direct]
+      summary: Abort a presigned multipart upload
+      description: |
+        Aborts the multipart upload named by the token's `upload_id` and removes its parts. Token-authenticated like
+        the other steps that follow `createMultipart`. A failed abort is cleaned up by the orphan sweeper.
+      security: []
+      responses:
+        '204':
+          description: The upload was aborted.
+        '401': {$ref: '#/components/responses/TokenError'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /v1/u/{token}/parts:
+    parameters:
+      - $ref: '#/components/parameters/Token'
+    post:
+      operationId: getMultipartPartUrls
+      tags: [direct]
+      summary: Get presigned URLs for multipart parts
+      description: |
+        Returns a provider-presigned URL for each requested part number. Token-authenticated (a multipart upload
+        token carrying `upload_id`, ADR 0012 section 4). On each redemption Rumbu re-evaluates the current rules
+        against the token and rejects one that no longer fits with `401 token_invalid`; it never trims it.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PartUrlsRequest'}
+      responses:
+        '200':
+          description: The part URLs.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PartUrlsResult'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/TokenError'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /v1/u/{token}/complete:
+    parameters:
+      - $ref: '#/components/parameters/Token'
+    post:
+      operationId: completeUpload
+      tags: [direct]
+      summary: Finish a direct upload
+      description: |
+        Validates what landed, then applies the token's `vis` (ADR 0011 section 5). Token-authenticated. For a
+        multipart upload send `parts`; for a single presigned PUT send no body.
+
+        - A size over the token's `max_bytes` is `413 payload_too_large`, a size different from the declared size is
+          `422 upload_mismatch`, a disallowed type is `415 unsupported_media_type`. In all three the object is deleted
+          (or the multipart upload aborted) and no `object.created` is emitted.
+        - After those checks Rumbu re-evaluates the current rules. If the requested visibility is now illegal, the
+          object is kept `private` and the answer is `409 public_pii_needs_opaque_key`,
+          `409 sensitive_cannot_be_public` or `409 visibility_above_ceiling`, stating the object was kept private.
+          If the flip itself fails: `409 copy_conflict` or `503 backend_unavailable`.
+        - `complete` is idempotent and retryable: a repeat finds the object already complete and applies `vis` again.
+      security: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CompleteRequest'}
+      responses:
+        '200':
+          description: The upload is complete.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ObjectInfo'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/TokenError'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
+        '422': {$ref: '#/components/responses/UnprocessableEntity'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /v1/d/{token}:
+    parameters:
+      - $ref: '#/components/parameters/Token'
+    get:
+      operationId: getSignedDownload
+      tags: [direct]
+      summary: Download through a signed URL
+      description: |
+        Redeems a download token minted by `mintDownloadUrl`. The key never appears in the URL. Rumbu verifies the
+        signature before the expiry, HEADs the object, and rejects the token if the object's current class or the
+        matching rules' `signed_url_max_ttl` now caps its lifetime below `exp - iat` (`401 token_invalid`). An
+        unknown key ID is `401 token_revoked`. Served as an attachment with `Cache-Control: private, no-store`
+        (inline only for types Rumbu allows, never HTML or SVG). Range is supported.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Range'
+      responses:
+        '200':
+          description: The whole object.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Last-Modified: {$ref: '#/components/headers/LastModified'}
+            Accept-Ranges: {$ref: '#/components/headers/AcceptRanges'}
+            Cache-Control: {$ref: '#/components/headers/ObjectCacheControl'}
+            Content-Disposition: {$ref: '#/components/headers/ContentDisposition'}
+          content:
+            '*/*':
+              schema: {type: string, format: binary}
+        '206':
+          description: The requested byte range.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Content-Range: {$ref: '#/components/headers/ContentRange'}
+            Cache-Control: {$ref: '#/components/headers/ObjectCacheControl'}
+            Content-Disposition: {$ref: '#/components/headers/ContentDisposition'}
+          content:
+            '*/*':
+              schema: {type: string, format: binary}
+        '401': {$ref: '#/components/responses/TokenError'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '416': {$ref: '#/components/responses/RangeNotSatisfiable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /p/{store}/{key}:
+    parameters:
+      - name: store
+        in: path
+        required: true
+        description: Store name (ADR 0015 section 1).
+        schema: {$ref: '#/components/schemas/StoreName'}
+      - $ref: '#/components/parameters/Key'
+    get:
+      operationId: getPublicObject
+      tags: [public]
+      summary: Serve a public object
+      description: |
+        The public route (ADR 0007 section 3, ADR 0011 section 6, ADR 0017 section 4). No credential. It serves only
+        an object verified `public` by its stamped `rumbu-visibility`; a prefix never makes anything public.
+
+        - `200` or `206` for an object verified public. Backend 200 and 206 are the only backend statuses relayed.
+        - `304`, `412` and `416` are built locally for such an object. Rumbu evaluates `If-*` and Range itself and
+          never sends them to the backend. The `412` and `416` bodies are empty (design call; the ADRs give none).
+        - Exactly three problem answers, each with a fixed body and no `detail` or `request_id`: `404 not_found`
+          (private, unstamped, missing and invalid keys, byte-identical), `429 rate_limited` and
+          `503 backend_unavailable` (any backend failure or internal error before the response starts).
+
+        A condition or Range on a private or missing object is that same `404`. Public `pii` responses carry
+        `X-Robots-Tag: noindex, nofollow` and `Referrer-Policy: no-referrer`, and are `no-store` unless a rule sets
+        `public_cache_ttl` (at most 1 hour). Inline display is limited to PNG, JPEG, WebP and GIF.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Range'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IfNoneMatch'
+        - $ref: '#/components/parameters/IfModifiedSince'
+        - $ref: '#/components/parameters/IfUnmodifiedSince'
+        - $ref: '#/components/parameters/IfRange'
+      responses:
+        '200':
+          description: The whole object.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Last-Modified: {$ref: '#/components/headers/LastModified'}
+            Accept-Ranges: {$ref: '#/components/headers/AcceptRanges'}
+            Cache-Control: {$ref: '#/components/headers/ObjectCacheControl'}
+            Content-Disposition: {$ref: '#/components/headers/ContentDisposition'}
+          content:
+            '*/*':
+              schema: {type: string, format: binary}
+        '206':
+          description: The requested byte range.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Last-Modified: {$ref: '#/components/headers/LastModified'}
+            Content-Range: {$ref: '#/components/headers/ContentRange'}
+            Cache-Control: {$ref: '#/components/headers/ObjectCacheControl'}
+            Content-Disposition: {$ref: '#/components/headers/ContentDisposition'}
+          content:
+            '*/*':
+              schema: {type: string, format: binary}
+        '304':
+          description: Not modified, evaluated by Rumbu. No body.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+        '404':
+          description: Fixed answer for a missing, unstamped or private object, and for an invalid key.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/PublicProblem'}
+              example: {"type":"urn:rumbu:problem:not_found","title":"Not found","status":404,"code":"not_found"}
+        '412':
+          description: A condition failed for a public object. Empty body.
+        '416':
+          description: The Range is unsatisfiable for a public object. Empty body.
+        '429':
+          description: Fixed answer when a rate limiter refuses the request.
+          headers:
+            Retry-After: {$ref: '#/components/headers/RetryAfter'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/PublicProblem'}
+              example: {"type":"urn:rumbu:problem:rate_limited","title":"Too many requests","status":429,"code":"rate_limited"}
+        '503':
+          description: Fixed answer for any backend failure or internal error before the response starts.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/PublicProblem'}
+              example: {"type":"urn:rumbu:problem:backend_unavailable","title":"Backend unavailable","status":503,"code":"backend_unavailable"}
+  /health:
+    get:
+      operationId: getHealth
+      tags: [operations]
+      summary: Liveness
+      description: 200 whenever the process is serving. Never calls a backend (ADR 0015 section 5).
+      security: []
+      responses:
+        '200':
+          description: The process is serving.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HealthStatus'}
+  /ready:
+    get:
+      operationId: getReady
+      tags: [operations]
+      summary: Readiness
+      description: |
+        Reads the cached result of the background `HeadBucket` check per store; never calls a backend itself.
+        200 with a `degraded` list of failing stores. 503 only while starting or draining (ADR 0015 section 5).
+      security: []
+      responses:
+        '200':
+          description: Ready. `degraded` lists stores whose last check failed.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReadyStatus'}
+        '503':
+          description: Starting or draining.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReadyStatus'}
+  /version:
+    get:
+      operationId: getVersion
+      tags: [operations]
+      summary: Build version
+      description: The version string the binary was built with.
+      security: []
+      responses:
+        '200':
+          description: The version.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/VersionInfo'}
+  /metrics:
+    get:
+      operationId: getMetrics
+      tags: [operations]
+      summary: Prometheus metrics
+      description: |
+        Prometheus text exposition. There is no authentication (owner decision R38, 2026-12-09); restrict it at the
+        network. Metrics never carry raw keys (ADR 0001 section 5).
+      security: []
+      responses:
+        '200':
+          description: The metrics.
+          content:
+            text/plain:
+              schema: {type: string}
+components:
+  securitySchemes:
+    apiKey:
+      type: http
+      scheme: bearer
+      description: |
+        `rmb_<id>_<secret>` (ADR 0015 section 4). The scopes an operation needs are listed in its security
+        requirement.
+  parameters:
+    Store:
+      name: store
+      in: path
+      required: true
+      description: Store name (ADR 0015 section 1).
+      schema: {$ref: '#/components/schemas/StoreName'}
+    Key:
+      name: key
+      in: path
+      required: true
+      x-rumbu-greedy: true
+      description: |
+        The object key. Matches the rest of the path, slashes included (`x-rumbu-greedy`); a client sends it
+        percent-encoded as one value (`a/b` as `a%2Fb`), and the server also accepts the literal form. `%2F` is the
+        byte `/`, decoded exactly once; there is no path cleaning, slash merging or redirect (ADR 0007 sections 5 to 8).
+
+        A key is valid if it is UTF-8 of 1 to 1,024 bytes, has no C0 control character and no `0x7f`, has no segment
+        that is exactly `.` or `..` (including after the single decode of `%2E`), and is already in Unicode NFC. Rumbu
+        never normalises. Anything else is `400 invalid_key`. The empty key is `400`, never a listing. A trailing `/` is
+        allowed only for HEAD, DELETE and list. A key under `.rumbu/` is `403 reserved_prefix`. A JSON Schema pattern
+        cannot express these rules, so none is given (ADR 0008).
+      schema: {type: string, minLength: 1}
+    Token:
+      name: token
+      in: path
+      required: true
+      description: A Rumbu signed token (PASETO `v4.local`, ADR 0012). It reveals no key, store or limit.
+      schema: {type: string, minLength: 1}
+    VisibilityHeader:
+      name: Rumbu-Visibility
+      in: header
+      required: false
+      description: |
+        Requested visibility. Absent means the rule default, else `private`. A header, not a query parameter, so
+        the value stays out of URLs and access logs (owner ruling R34). See the operation text for the checks.
+      schema: {$ref: '#/components/schemas/Visibility'}
+    ClassificationHeader:
+      name: Rumbu-Classification
+      in: header
+      required: false
+      description: |
+        Requested class, stamped as explicit. It can be raised, never lowered below the existing explicit class or
+        the rules' class. A header for the same reason as `Rumbu-Visibility` (R34).
+      schema: {$ref: '#/components/schemas/Classification'}
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: |
+        Best effort, in memory, per replica in v0.1 (ADR 0017 section 1); durable with an index. A repeat of the same
+        key and request is answered from memory while the entry lives.
+      schema: {type: string, minLength: 1, maxLength: 255}
+    Range:
+      name: Range
+      in: header
+      required: false
+      description: A single byte range. Multi-range and malformed ranges are answered by Rumbu itself.
+      schema: {type: string}
+    IfMatch:
+      name: If-Match
+      in: header
+      required: false
+      schema: {type: string}
+    IfNoneMatch:
+      name: If-None-Match
+      in: header
+      required: false
+      schema: {type: string}
+    IfModifiedSince:
+      name: If-Modified-Since
+      in: header
+      required: false
+      schema: {type: string}
+    IfUnmodifiedSince:
+      name: If-Unmodified-Since
+      in: header
+      required: false
+      schema: {type: string}
+    IfRange:
+      name: If-Range
+      in: header
+      required: false
+      schema: {type: string}
+  headers:
+    ETag:
+      description: Entity tag of the object.
+      schema: {type: string}
+    LastModified:
+      description: Last modification time, HTTP-date.
+      schema: {type: string}
+    AcceptRanges:
+      description: Always `bytes`.
+      schema: {type: string}
+    ContentRange:
+      description: The range returned and the object size.
+      schema: {type: string}
+    ContentDisposition:
+      description: '`attachment` for classified objects and for anything but PNG, JPEG, WebP and GIF.'
+      schema: {type: string}
+    ObjectCacheControl:
+      description: '`private, no-store` for classified objects (ADR 0001 section 3).'
+      schema: {type: string}
+    ContentType:
+      description: The object's media type.
+      schema: {type: string}
+    ContentLength:
+      description: Bytes in this response body.
+      schema: {type: integer, format: int64}
+    NoStore:
+      description: Always `no-store` on a problem response (ADR 0017 section 2).
+      schema: {type: string}
+    RetryAfter:
+      description: Seconds to wait. Sent with `rate_limited` and with `budget_exhausted` (1 second), never with other codes.
+      schema: {type: integer}
+  schemas:
+    StoreName:
+      type: string
+      maxLength: 63
+      pattern: '^[a-z][a-z0-9]*(-[a-z0-9]+)*$'
+      description: Lowercase letters and digits, single hyphens between them, a letter first (ADR 0015 section 1).
+    Visibility:
+      type: string
+      enum: [private, public]
+    Classification:
+      type: string
+      enum: [none, internal, pii, sensitive]
+      description: Ordered `none` < `internal` < `pii` < `sensitive` (ADR 0010 section 5).
+    ClassificationSource:
+      type: string
+      enum: [default, rule, object]
+      description: Where the effective class came from (ADR 0001 section 2).
+    Problem:
+      type: object
+      description: |
+        An RFC 9457 problem (ADR 0017 section 2). Sent with `Content-Type: application/problem+json` and
+        `Cache-Control: no-store`. `instance` is never sent. `Retry-After` accompanies `rate_limited` and
+        `budget_exhausted`. The `x-rumbu-codes` extension carries each code's status and fixed title; a contract
+        test compares the enum and that map with the table in ADR 0017 section 3.
+      required: [type, title, status, code, request_id]
+      properties:
+        type:
+          type: string
+          pattern: '^urn:rumbu:problem:[a-z_]+$'
+          description: '`urn:rumbu:problem:<code>`. Fixed per code, never dereferenced.'
+        title:
+          type: string
+          description: Fixed per code. Never varies with the request.
+        status:
+          type: integer
+          description: The HTTP status.
+        code:
+          type: string
+          enum:
+            - invalid_key
+            - reserved_prefix
+            - not_found
+            - unauthenticated
+            - scope_missing
+            - prefix_not_allowed
+            - capability_not_supported
+            - requires_index
+            - sort_requires_index
+            - public_pii_needs_opaque_key
+            - sensitive_cannot_be_public
+            - class_cannot_be_lowered
+            - precondition_failed
+            - range_not_satisfiable
+            - payload_too_large
+            - unsupported_media_type
+            - rate_limited
+            - budget_exhausted
+            - backend_unavailable
+            - token_invalid
+            - token_expired
+            - token_revoked
+            - upload_mismatch
+            - cursor_invalid
+            - form_field_after_file
+            - internal
+            - copy_conflict
+            - client_timeout
+            - multiple_files
+            - bound_meta_too_large
+            - visibility_above_ceiling
+            - presign_not_allowed
+        detail:
+          type: string
+          description: |
+            Request-specific English text. Never contains raw keys, filenames, query strings, tokens or secrets;
+            a key appears only as its `hmac:` form.
+        request_id:
+          type: string
+          format: uuid
+          description: A UUIDv7 (version 7) that Rumbu generates per request, never taken from the client. The same value as in the audit record.
+      x-rumbu-codes:
+        invalid_key: {status: [400], title: Invalid key}
+        reserved_prefix: {status: [403], title: Reserved prefix}
+        not_found: {status: [404], title: Not found}
+        unauthenticated: {status: [401], title: Unauthenticated}
+        scope_missing: {status: [403], title: Scope missing}
+        prefix_not_allowed: {status: [403], title: Prefix not allowed}
+        capability_not_supported: {status: [501], title: Capability not supported}
+        requires_index: {status: [400, 501], title: Requires an index}
+        sort_requires_index: {status: [400], title: Sorting requires an index}
+        public_pii_needs_opaque_key: {status: [409], title: Public PII needs an opaque key}
+        sensitive_cannot_be_public: {status: [409], title: Sensitive objects cannot be public}
+        class_cannot_be_lowered: {status: [409], title: Class cannot be lowered}
+        precondition_failed: {status: [412], title: Precondition failed}
+        range_not_satisfiable: {status: [416], title: Range not satisfiable}
+        payload_too_large: {status: [413], title: Payload too large}
+        unsupported_media_type: {status: [415], title: Unsupported media type}
+        rate_limited: {status: [429], title: Too many requests}
+        budget_exhausted: {status: [503], title: Upload buffer budget exhausted}
+        backend_unavailable: {status: [503], title: Backend unavailable}
+        token_invalid: {status: [401], title: Invalid token}
+        token_expired: {status: [401], title: Token expired}
+        token_revoked: {status: [401], title: Token revoked}
+        upload_mismatch: {status: [422], title: Upload does not match its token}
+        cursor_invalid: {status: [400], title: Invalid cursor}
+        form_field_after_file: {status: [400], title: Form field after file}
+        internal: {status: [500], title: Internal error}
+        copy_conflict: {status: [409], title: Copy conflict}
+        client_timeout: {status: [408], title: Client too slow}
+        multiple_files: {status: [400], title: Multiple files}
+        bound_meta_too_large: {status: [400], title: Bound metadata too large}
+        visibility_above_ceiling: {status: [409], title: Visibility above ceiling}
+        presign_not_allowed: {status: [409], title: Presign not allowed}
+      example:
+        type: urn:rumbu:problem:scope_missing
+        title: Scope missing
+        status: 403
+        code: scope_missing
+        detail: The credential lacks the access:write scope.
+        request_id: 0193f5b2-7c1e-7a40-8f3d-2b6c9d1e4a55
+    PublicProblem:
+      type: object
+      description: |
+        The fixed body of the public route's three problem answers (ADR 0017 section 4). There is no `detail`,
+        no `request_id` and no `instance`. The bodies are byte-identical for every request that gets the same code.
+      required: [type, title, status, code]
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+          pattern: '^urn:rumbu:problem:(not_found|rate_limited|backend_unavailable)$'
+        title:
+          type: string
+          enum: [Not found, Too many requests, Backend unavailable]
+        status:
+          type: integer
+          enum: [404, 429, 503]
+        code:
+          type: string
+          enum: [not_found, rate_limited, backend_unavailable]
+    ObjectInfo:
+      type: object
+      required: [key, size, etag, last_modified, content_type]
+      properties:
+        key:
+          type: string
+          description: The object's key. For a generated-key create this is `<prefix><UUIDv7>`.
+        size:
+          type: integer
+          format: int64
+        etag:
+          type: string
+        last_modified:
+          type: string
+          format: date-time
+        content_type:
+          type: string
+        object_id:
+          type: string
+          format: uuid
+          description: The `rumbu-id` (a UUIDv7). Absent on a pre-existing object that has none.
+    AccessInfo:
+      type: object
+      description: Access state of an object (ADR 0001 section 2, ADR 0009).
+      required: [visibility, classification, classification_source]
+      properties:
+        visibility: {$ref: '#/components/schemas/Visibility'}
+        classification: {$ref: '#/components/schemas/Classification'}
+        classification_source: {$ref: '#/components/schemas/ClassificationSource'}
+    ListEntry:
+      type: object
+      required: [kind, key]
+      properties:
+        kind:
+          type: string
+          enum: [file, folder]
+        key:
+          type: string
+          description: The key for a file; the common prefix, ending in the delimiter, for a folder.
+        size:
+          type: integer
+          format: int64
+          description: Files only.
+        last_modified:
+          type: string
+          format: date-time
+          description: Files only.
+        etag:
+          type: string
+          description: Files only.
+        access:
+          $ref: '#/components/schemas/AccessInfo'
+    ListPage:
+      type: object
+      required: [entries]
+      properties:
+        entries:
+          type: array
+          items: {$ref: '#/components/schemas/ListEntry'}
+        next_cursor:
+          type: string
+          description: Absent on the last page. Follow it until it is absent; never present on an empty page.
+    FormUpload:
+      type: object
+      description: Fields must precede the file part. One file only.
+      required: [file]
+      properties:
+        visibility: {$ref: '#/components/schemas/Visibility'}
+        classification: {$ref: '#/components/schemas/Classification'}
+        file:
+          type: string
+          format: binary
+    IntakeForm:
+      type: object
+      description: One file only. Any other field is ignored. The file's name and path are ignored.
+      required: [file]
+      properties:
+        file:
+          type: string
+          format: binary
+    MetadataPatch:
+      type: object
+      description: A merge patch of the six content headers. An absent member is unchanged, `null` clears it.
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        content_type: {type: [string, 'null']}
+        cache_control: {type: [string, 'null']}
+        content_disposition: {type: [string, 'null']}
+        content_encoding: {type: [string, 'null']}
+        content_language: {type: [string, 'null']}
+        expires: {type: [string, 'null'], format: date-time}
+    CopyRequest:
+      type: object
+      required: [source_key, destination_key]
+      properties:
+        source_key:
+          type: string
+          description: A valid key (see the `Key` parameter). No trailing `/`.
+        destination_key:
+          type: string
+          description: A valid key (see the `Key` parameter). No trailing `/`.
+    BatchDeleteRequest:
+      type: object
+      required: [keys]
+      properties:
+        keys:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items: {type: string}
+    BatchDeleteResult:
+      type: object
+      required: [deleted, errors]
+      properties:
+        deleted:
+          type: array
+          items: {type: string}
+        errors:
+          type: array
+          items:
+            type: object
+            required: [key, code]
+            properties:
+              key: {type: string}
+              code:
+                $ref: '#/components/schemas/ProblemCode'
+    ProblemCode:
+      type: string
+      description: A code from the `Problem.code` catalogue.
+      enum:
+        - invalid_key
+        - reserved_prefix
+        - prefix_not_allowed
+        - backend_unavailable
+        - internal
+    AccessPatch:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        visibility: {$ref: '#/components/schemas/Visibility'}
+        classification: {$ref: '#/components/schemas/Classification'}
+    PresignPutRequest:
+      type: object
+      required: [key]
+      properties:
+        key:
+          type: string
+          description: A valid key (see the `Key` parameter). No trailing `/`.
+        content_type: {type: string}
+        size:
+          type: integer
+          format: int64
+          minimum: 0
+          description: The declared size. `complete` fails with `422 upload_mismatch` if the stored size differs.
+        visibility: {$ref: '#/components/schemas/Visibility'}
+        classification: {$ref: '#/components/schemas/Classification'}
+        ttl_seconds:
+          type: integer
+          minimum: 1
+          description: Requested lifetime, capped by the class and the rules.
+        bound_meta:
+          type: string
+          description: At most 1 KB. Echoed in the `object.created` event.
+    PresignPutResult:
+      type: object
+      required: [url, method, headers, upload_token, expires_at]
+      properties:
+        url: {type: string, format: uri}
+        method:
+          type: string
+          enum: [PUT]
+        headers:
+          type: object
+          description: Headers the client must send unchanged, including the signed `x-amz-meta-rumbu-*` names.
+          additionalProperties: {type: string}
+        upload_token:
+          type: string
+          description: For `POST /v1/u/{token}/complete`.
+        expires_at:
+          type: string
+          format: date-time
+    PresignGetRequest:
+      type: object
+      required: [key]
+      properties:
+        key: {type: string}
+        ttl_seconds: {type: integer, minimum: 1}
+    PresignGetResult:
+      type: object
+      required: [url, expires_at]
+      properties:
+        url: {type: string, format: uri}
+        expires_at: {type: string, format: date-time}
+    CreateMultipartRequest:
+      type: object
+      required: [key, size]
+      properties:
+        key:
+          type: string
+          description: A valid key (see the `Key` parameter). No trailing `/`.
+        size:
+          type: integer
+          format: int64
+          minimum: 1
+          description: The declared total size.
+        content_type: {type: string}
+        max_bytes: {type: integer, format: int64, minimum: 1}
+        types:
+          type: array
+          items: {type: string}
+          description: Allowed MIME types, checked at `complete`.
+        visibility: {$ref: '#/components/schemas/Visibility'}
+        classification: {$ref: '#/components/schemas/Classification'}
+        ttl_seconds: {type: integer, minimum: 1}
+        bound_meta:
+          type: string
+          description: At most 1 KB.
+    CreateMultipartResult:
+      type: object
+      required: [upload_token, part_size, expires_at]
+      properties:
+        upload_token: {type: string}
+        part_size:
+          type: integer
+          format: int64
+          description: Bytes per part, except the last.
+        expires_at: {type: string, format: date-time}
+    UploadTokenRequest:
+      type: object
+      description: An intake upload token request. Intake only (R37), so there is no `mode`, `key` or `visibility`.
+      required: [prefix]
+      properties:
+        prefix:
+          type: string
+          description: Prefix-form key (ADR 0008). The generated opaque key is placed under it.
+        classification: {$ref: '#/components/schemas/Classification'}
+        max_bytes: {type: integer, format: int64, minimum: 1}
+        types:
+          type: array
+          items: {type: string}
+        ttl_seconds:
+          type: integer
+          minimum: 1
+        bound_meta:
+          type: string
+          description: At most 1 KB, else `400 bound_meta_too_large`.
+        max_uses:
+          type: integer
+          minimum: 1
+          description: Needs an index. Any value is `400 requires_index` in v0.1.
+    TokenResult:
+      type: object
+      required: [token, expires_at]
+      properties:
+        token: {type: string}
+        expires_at: {type: string, format: date-time}
+    DownloadUrlRequest:
+      type: object
+      required: [key]
+      properties:
+        key: {type: string}
+        ttl_seconds:
+          type: integer
+          minimum: 1
+        max_downloads:
+          type: integer
+          minimum: 1
+          description: Needs an index. Any value is `400 requires_index` in v0.1 (ADR 0017 section 1).
+        disposition:
+          type: string
+          enum: [attachment, inline]
+          default: attachment
+          description: '`inline` only for types Rumbu allows inline; never HTML or SVG.'
+    DownloadUrlResult:
+      type: object
+      required: [url, expires_at]
+      properties:
+        url:
+          type: string
+          description: A Rumbu URL, `/v1/d/{token}` on this server. Never a provider URL.
+        expires_at: {type: string, format: date-time}
+    IntakeReceipt:
+      type: object
+      description: A receipt only. No key, bucket name or download URL (ADR 0003).
+      required: [object_id, sha256, size_bytes, classification]
+      properties:
+        object_id: {type: string, format: uuid}
+        sha256:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+        size_bytes: {type: integer, format: int64}
+        classification: {$ref: '#/components/schemas/Classification'}
+    PartUrlsRequest:
+      type: object
+      required: [part_numbers]
+      properties:
+        part_numbers:
+          type: array
+          minItems: 1
+          maxItems: 10000
+          items: {type: integer, minimum: 1, maximum: 10000}
+    PartUrlsResult:
+      type: object
+      required: [parts]
+      properties:
+        parts:
+          type: array
+          items:
+            type: object
+            required: [part_number, url]
+            properties:
+              part_number: {type: integer}
+              url: {type: string, format: uri}
+              headers:
+                type: object
+                additionalProperties: {type: string}
+    CompleteRequest:
+      type: object
+      properties:
+        parts:
+          type: array
+          description: Required for a multipart upload.
+          items:
+            type: object
+            required: [part_number, etag]
+            properties:
+              part_number: {type: integer, minimum: 1, maximum: 10000}
+              etag: {type: string}
+    HealthStatus:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ok]
+    ReadyStatus:
+      type: object
+      required: [status, degraded]
+      properties:
+        status:
+          type: string
+          enum: [ok, starting, draining]
+        degraded:
+          type: array
+          description: Store names whose last `HeadBucket` check failed.
+          items: {$ref: '#/components/schemas/StoreName'}
+    VersionInfo:
+      type: object
+      required: [version]
+      properties:
+        version: {type: string}
+  responses:
+    BadRequest:
+      description: |
+        A 400 problem: `invalid_key`, `cursor_invalid`, `form_field_after_file`, `multiple_files`,
+        `bound_meta_too_large`, `sort_requires_index`, or `requires_index` for a parameter that needs an index.
+        A malformed body is `400 invalid_key` only when the key is the fault; otherwise the code is the nearest of these.
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    Unauthenticated:
+      description: '`401 unauthenticated`. No credential, or an unknown or invalid API key. One body for every failure.'
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    TokenError:
+      description: '`401 token_invalid`, `token_expired` or `token_revoked`. A token''s signature is checked before its expiry.'
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    Forbidden:
+      description: '`403 scope_missing`, `prefix_not_allowed` or `reserved_prefix`. Authentication is checked before scope and prefix, and both before any backend call.'
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    NotFound:
+      description: '`404 not_found`. The store or object does not exist.'
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    RequestTimeout:
+      description: '`408 client_timeout`. A part did not arrive within the per-part read deadline; the multipart upload is aborted.'
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    Conflict:
+      description: |
+        A 409 problem: `public_pii_needs_opaque_key`, `sensitive_cannot_be_public`, `class_cannot_be_lowered`,
+        `visibility_above_ceiling`, `copy_conflict` or `presign_not_allowed`.
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    PreconditionFailed:
+      description: '`412 precondition_failed`. An `If-*` condition failed.'
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    PayloadTooLarge:
+      description: '`413 payload_too_large`. A body, part or batch exceeds its limit (rule, token `max_bytes` or a service limit).'
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    UnsupportedMediaType:
+      description: '`415 unsupported_media_type`. The sniffed or stored type is not allowed, or the request body type is wrong.'
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    RangeNotSatisfiable:
+      description: '`416 range_not_satisfiable`.'
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    UnprocessableEntity:
+      description: '`422 upload_mismatch`. The stored size or stamped metadata differs from the token; the object is deleted.'
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    RateLimited:
+      description: '`429 rate_limited`.'
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+        Retry-After: {$ref: '#/components/headers/RetryAfter'}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    InternalError:
+      description: '`500 internal`. `request_id` finds the log line.'
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    NotImplemented:
+      description: |
+        A 501 problem: `capability_not_supported` (the provider preset lacks a capability, such as presign) or `requires_index` (async or prefix operations, copy or flip over 5 GB). A refused presign is a 409, not this.
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    Unavailable:
+      description: |
+        A 503 problem: `backend_unavailable`, or `budget_exhausted` (the upload buffer budget is full; `Retry-After: 1`).
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+        Retry-After: {$ref: '#/components/headers/RetryAfter'}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}

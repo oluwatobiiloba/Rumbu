@@ -1,6 +1,6 @@
 # ADR 0016: Audit record
 
-- **Status:** Proposed, 2026-12-07 (owner accepts at the end of Phase 0).
+- **Status:** Accepted, 2026-12-09.
 - **Related:** [ADR 0004](0004-compliance-readiness-and-audit-integrity.md) (zero-PII audit, hash chain) · [ADR 0001](0001-classification-defaults-and-public-pii.md) (keyed HMAC, classes) · [ADR 0003](0003-write-only-intake-and-redacted-copies.md) (intake) · [ADR 0017](0017-state-rule-and-errors.md) (error codes used in `reason`) · [Delivery plan](../delivery-plan.md) · [Architecture overview](../architecture/overview.md) (section 3 flows)
 
 ## Context
@@ -97,7 +97,7 @@ Raw keys, filenames, query strings and tokens, in any field and in any class. Al
 ### 8. One example per actor type
 
 ```json
-{"v":1,"ts":"2026-12-07T14:03:22.123456789Z","event":"object.write","outcome":"allow","actor":{"type":"api_key","id":"k7q2m4x9p3va"},"store":"docs","object_id":"01a25291-14a7-779b-bf46-518475e2a1f2","key_hmac":"hmac:dcc8f0ab6ee79e4e5f9017ef890dde94","class":"pii","visibility":"private","request_id":"01a25291-1531-79d0-a9fd-0279f5addcc8","replica":"rumbu-0","client_ip":"hmac:acf7125e0036964bc2ad80c2a2c6433c"}
+{"v":1,"ts":"2026-12-07T14:03:22.123456789Z","event":"object.write","outcome":"allow","actor":{"type":"api_key","id":"k7q2m4x6p3va"},"store":"docs","object_id":"01a25291-14a7-779b-bf46-518475e2a1f2","key_hmac":"hmac:dcc8f0ab6ee79e4e5f9017ef890dde94","class":"pii","visibility":"private","request_id":"01a25291-1531-79d0-a9fd-0279f5addcc8","replica":"rumbu-0","client_ip":"hmac:acf7125e0036964bc2ad80c2a2c6433c"}
 {"v":1,"ts":"2026-12-07T14:05:10.000412300Z","event":"policy.deny","outcome":"deny","reason":"public_pii_needs_opaque_key","actor":{"type":"jwt","id":"hmac:7afce233899a8fba2d3ad08aad4f59b3"},"store":"docs","object_id":"01a25291-14a7-779b-bf46-518475e2a1f2","key_hmac":"hmac:dcc8f0ab6ee79e4e5f9017ef890dde94","class":"pii","visibility":"private","request_id":"01a25291-15ba-7a9e-870a-a88a57cae04f","replica":"rumbu-1","client_ip":"hmac:a0074c3f3b7f48a8912529e9f7cc701c"}
 {"v":1,"ts":"2026-12-07T14:06:41.731900004Z","event":"url.redeem","outcome":"allow","actor":{"type":"signed_url","id":"hmac:a74c8ebe7a51d2c02d22ef69c7b7911f"},"store":"docs","object_id":"01a25291-14a7-779b-bf46-518475e2a1f2","key_hmac":"hmac:dcc8f0ab6ee79e4e5f9017ef890dde94","class":"pii","visibility":"private","request_id":"01a25291-1643-703a-b987-90afa46b755a","replica":"rumbu-0","client_ip":"hmac:c2d6a0a362beee9b03870761e8b79c4b"}
 {"v":1,"ts":"2026-12-07T14:08:02.500000000Z","event":"object.write","outcome":"error","reason":"upload_mismatch","actor":{"type":"upload_token","id":"01a25291-16cc-7917-96c1-429c781551e0"},"store":"media","object_id":"01a25291-1a2b-7e04-a1c5-6d0e9f3b8a27","key_hmac":"hmac:3cef56534656bb452b69e442e9e69357","class":"none","visibility":"public","request_id":"01a25291-1755-7bcf-9c78-0c12b585ebd8","replica":"rumbu-1","client_ip":"hmac:b7a6ef9bb1653a5244ddf5524404f533"}
@@ -126,6 +126,8 @@ Raw keys, filenames, query strings and tokens, in any field and in any class. Al
 - **OCSF or CEF formats:** rejected for the core record. Operators can map the JSON in their pipeline.
 
 ## My calls (open to the owner's veto)
+
+Accepted by the owner on 2026-12-09 with no vetoes (R35).
 
 1. Client IP recorded as a keyed HMAC by default; `audit.raw_ip: true` keeps it raw.
 2. JWT `sub` recorded as a keyed HMAC by default; `audit.raw_subject: true` keeps it raw (a `sub` over 256 bytes is always hashed).

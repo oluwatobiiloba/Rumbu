@@ -1,6 +1,6 @@
 # ADR 0001: Classification defaults, public PII and log redaction
 
-- **Status:** Accepted for scoping, 2026-12-07. Locks in Phase 0.
+- **Status:** Accepted, 2026-12-09 (accepted for scoping 2026-12-07). Locks in Phase 0.
 - **Related:** [Delivery plan](../delivery-plan.md) · [PII and visibility](../architecture/pii-and-visibility.md)
 
 ## Context
@@ -32,10 +32,10 @@ The owner decided on 2026-12-07 that PII protection must work with no setup and 
   - `pii` while it is private;
   - `none` while it is public.
 - **The derived class is never stamped.** Only explicit classes, from a rule or from the caller, are written.
-- **Explicit classes are carried on copy and move and are never lowered.** Overwrite, `PATCH`, copy and move can raise a class but never lower it. The destination gets the higher of the source's explicit class and the destination rule's class.
+- **Explicit classes are carried on copy and move and are never lowered.** Overwrite, the access `PATCH`, copy and move can raise a class but never lower it. The destination gets the higher of the source's explicit class and the destination rule's class.
 - **Derived classes are recomputed at the destination.**
 - **Trade-off:** someone holding `access:write` can publish an unclassified private object, and it becomes class `none`. Explicitly classified data cannot be declassified that way. Stamping `pii` on every private upload would close that gap, but it would break "upload private, then publish", the most common flow.
-- `?include=access` returns `classification` and `classification_source` (`default`, `rule` or `object`).
+- `?include=access` returns `classification` and `classification_source` (`default`, `rule` or `object`). One object's access state is also readable through `GET /v1/stores/{store}/access/{key}` (R36).
 - `rumbu policy explain <store> <key>` prints the effective policy and the rule that produced it.
 
 ### 3. What PII-grade handling means
@@ -46,7 +46,7 @@ For `pii` objects, explicit or derived:
 - **Serving:** `Content-Disposition: attachment` and `Cache-Control: private, no-store`.
 - **Logs:** keys are hashed with a keyed HMAC (section 5).
 
-`sensitive` adds two restrictions: no direct presign in either direction, and a shorter maximum link lifetime.
+`sensitive` adds two restrictions: no direct presign in either direction, and a shorter maximum link lifetime. A refused presign (this rule, `presign_direct: false`, or a presign GET of `pii`) returns `409 presign_not_allowed` ([ADR 0017](0017-state-rule-and-errors.md), R33).
 
 ### 4. Public PII, hardened
 - **The public route serves an object only if it is stamped `rumbu-visibility: public`.** It never infers public access from a prefix. Missing, unstamped and private objects return byte-identical 404s.
@@ -65,7 +65,7 @@ For `pii` objects, explicit or derived:
 - Rotating the key breaks correlation across the rotation; the docs say so.
 
 ### 6. Generated keys
-- `POST` to a prefix without a key makes Rumbu generate `<prefix><UUIDv7>`: no extension and no caller text.
+- `POST /v1/stores/{store}/objects?prefix=...` ([ADR 0007](0007-url-shape.md)) without a key makes Rumbu generate `<prefix><UUIDv7>`: no extension and no caller text.
 - The original filename goes into metadata only for classes `none` and `internal`. For `pii` and `sensitive` the host application keeps the filename itself, keyed by the object ID.
 
 ## Consequences

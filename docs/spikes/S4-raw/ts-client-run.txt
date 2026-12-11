@@ -1,0 +1,269 @@
+### ts-client -> direct
+
+| Case | path (generated {key}) | query (?key=) |
+| --- | --- | --- |
+| a | ok | ok |
+| a/b | ok | ok |
+| a//b | ok | ok |
+| a/b/ | ok | ok |
+| /a | ok | ok |
+| a%2Fb (literal %) | ok | ok |
+| 100% | ok | ok |
+| a+b | ok | ok |
+| a b | ok | ok |
+| a?b | ok | ok |
+| a#b | ok | ok |
+| a;b | ok | ok |
+| a\b | ok | ok |
+| café NFC | ok | ok |
+| café NFD | ok | ok |
+| 日本/語 | ok | ok |
+| emoji | ok | ok |
+| a/./b | ok | ok |
+| a/../b | ok | ok |
+| . | REWRITE | ok |
+| .. | ERR404 | ok |
+| ./a | ok | ok |
+| ../a | ok | ok |
+| a/. | ok | ok |
+| a/.. | ok | ok |
+| a/../../b | ok | ok |
+| 1024 bytes | ok | ok |
+| 1025 bytes | 400 | 400 |
+| a\x7fb | 400 | 400 |
+| a\x00b (added) | 400 | 400 |
+| a\x1fb (added) | 400 | 400 |
+
+direct path a: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects/a" | server request_uri="/v1/stores/s/objects/a" | key_hex="61"
+direct query a: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects?key=a" | server request_uri="/v1/stores/s/objects?key=a" | key_hex="61"
+direct path a/b: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects/a%2Fb" | server request_uri="/v1/stores/s/objects/a%2Fb" | key_hex="612f62"
+direct query a/b: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects?key=a%2Fb" | server request_uri="/v1/stores/s/objects?key=a%2Fb" | key_hex="612f62"
+direct path a//b: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects/a%2F%2Fb" | server request_uri="/v1/stores/s/objects/a%2F%2Fb" | key_hex="612f2f62"
+direct query a//b: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects?key=a%2F%2Fb" | server request_uri="/v1/stores/s/objects?key=a%2F%2Fb" | key_hex="612f2f62"
+direct path a/b/: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects/a%2Fb%2F" | server request_uri="/v1/stores/s/objects/a%2Fb%2F" | key_hex="612f622f"
+direct query a/b/: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects?key=a%2Fb%2F" | server request_uri="/v1/stores/s/objects?key=a%2Fb%2F" | key_hex="612f622f"
+direct path /a: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects/%2Fa" | server request_uri="/v1/stores/s/objects/%2Fa" | key_hex="2f61"
+direct query /a: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects?key=%2Fa" | server request_uri="/v1/stores/s/objects?key=%2Fa" | key_hex="2f61"
+direct path a%2Fb (literal %): cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects/a%252Fb" | server request_uri="/v1/stores/s/objects/a%252Fb" | key_hex="6125324662"
+direct query a%2Fb (literal %): cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects?key=a%252Fb" | server request_uri="/v1/stores/s/objects?key=a%252Fb" | key_hex="6125324662"
+direct path 100%: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects/100%25" | server request_uri="/v1/stores/s/objects/100%25" | key_hex="31303025"
+direct query 100%: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects?key=100%25" | server request_uri="/v1/stores/s/objects?key=100%25" | key_hex="31303025"
+direct path a+b: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects/a%2Bb" | server request_uri="/v1/stores/s/objects/a%2Bb" | key_hex="612b62"
+direct query a+b: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects?key=a%2Bb" | server request_uri="/v1/stores/s/objects?key=a%2Bb" | key_hex="612b62"
+direct path a b: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects/a%20b" | server request_uri="/v1/stores/s/objects/a%20b" | key_hex="612062"
+direct query a b: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects?key=a%20b" | server request_uri="/v1/stores/s/objects?key=a%20b" | key_hex="612062"
+direct path a?b: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects/a%3Fb" | server request_uri="/v1/stores/s/objects/a%3Fb" | key_hex="613f62"
+direct query a?b: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects?key=a%3Fb" | server request_uri="/v1/stores/s/objects?key=a%3Fb" | key_hex="613f62"
+direct path a#b: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects/a%23b" | server request_uri="/v1/stores/s/objects/a%23b" | key_hex="612362"
+direct query a#b: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects?key=a%23b" | server request_uri="/v1/stores/s/objects?key=a%23b" | key_hex="612362"
+direct path a;b: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects/a%3Bb" | server request_uri="/v1/stores/s/objects/a%3Bb" | key_hex="613b62"
+direct query a;b: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects?key=a%3Bb" | server request_uri="/v1/stores/s/objects?key=a%3Bb" | key_hex="613b62"
+direct path a\b: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects/a%5Cb" | server request_uri="/v1/stores/s/objects/a%5Cb" | key_hex="615c62"
+direct query a\b: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects?key=a%5Cb" | server request_uri="/v1/stores/s/objects?key=a%5Cb" | key_hex="615c62"
+direct path café NFC: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects/caf%C3%A9" | server request_uri="/v1/stores/s/objects/caf%C3%A9" | key_hex="636166c3a9"
+direct query café NFC: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects?key=caf%C3%A9" | server request_uri="/v1/stores/s/objects?key=caf%C3%A9" | key_hex="636166c3a9"
+direct path café NFD: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects/cafe%CC%81" | server request_uri="/v1/stores/s/objects/cafe%CC%81" | key_hex="63616665cc81"
+direct query café NFD: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects?key=cafe%CC%81" | server request_uri="/v1/stores/s/objects?key=cafe%CC%81" | key_hex="63616665cc81"
+direct path 日本/語: cell=ok spike=true status=200 | fetch url="/v1/stores/s"...(len 51) | server request_uri="/v1/stores/s"...(len 51) | key_hex="e697a5e69cac2fe8aa9e"
+direct query 日本/語: cell=ok spike=true status=200 | fetch url="/v1/stores/s"...(len 55) | server request_uri="/v1/stores/s"...(len 55) | key_hex="e697a5e69cac2fe8aa9e"
+direct path emoji: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects/%F0%9F%98%80" | server request_uri="/v1/stores/s/objects/%F0%9F%98%80" | key_hex="f09f9880"
+direct query emoji: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects?key=%F0%9F%98%80" | server request_uri="/v1/stores/s/objects?key=%F0%9F%98%80" | key_hex="f09f9880"
+direct path a/./b: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects/a%2F.%2Fb" | server request_uri="/v1/stores/s/objects/a%2F.%2Fb" | key_hex="612f2e2f62"
+direct query a/./b: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects?key=a%2F.%2Fb" | server request_uri="/v1/stores/s/objects?key=a%2F.%2Fb" | key_hex="612f2e2f62"
+direct path a/../b: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects/a%2F..%2Fb" | server request_uri="/v1/stores/s/objects/a%2F..%2Fb" | key_hex="612f2e2e2f62"
+direct query a/../b: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects?key=a%2F..%2Fb" | server request_uri="/v1/stores/s/objects?key=a%2F..%2Fb" | key_hex="612f2e2e2f62"
+direct path .: WIRE DIFFERS from encodeURIComponent form
+direct path .: cell=REWRITE spike=true status=200 | fetch url="/v1/stores/s/objects/" | server request_uri="/v1/stores/s/objects/" | key_hex=""
+direct query .: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects?key=." | server request_uri="/v1/stores/s/objects?key=." | key_hex="2e"
+direct path ..: WIRE DIFFERS from encodeURIComponent form
+direct path ..: cell=ERR404 spike=false status=404 | fetch url="/v1/stores/s/" | server request_uri="" | key_hex=""
+direct query ..: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects?key=.." | server request_uri="/v1/stores/s/objects?key=.." | key_hex="2e2e"
+direct path ./a: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects/.%2Fa" | server request_uri="/v1/stores/s/objects/.%2Fa" | key_hex="2e2f61"
+direct query ./a: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects?key=.%2Fa" | server request_uri="/v1/stores/s/objects?key=.%2Fa" | key_hex="2e2f61"
+direct path ../a: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects/..%2Fa" | server request_uri="/v1/stores/s/objects/..%2Fa" | key_hex="2e2e2f61"
+direct query ../a: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects?key=..%2Fa" | server request_uri="/v1/stores/s/objects?key=..%2Fa" | key_hex="2e2e2f61"
+direct path a/.: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects/a%2F." | server request_uri="/v1/stores/s/objects/a%2F." | key_hex="612f2e"
+direct query a/.: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects?key=a%2F." | server request_uri="/v1/stores/s/objects?key=a%2F." | key_hex="612f2e"
+direct path a/..: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects/a%2F.." | server request_uri="/v1/stores/s/objects/a%2F.." | key_hex="612f2e2e"
+direct query a/..: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects?key=a%2F.." | server request_uri="/v1/stores/s/objects?key=a%2F.." | key_hex="612f2e2e"
+direct path a/../../b: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects/a%2F..%2F..%2Fb" | server request_uri="/v1/stores/s/objects/a%2F..%2F..%2Fb" | key_hex="612f2e2e2f2e2e2f62"
+direct query a/../../b: cell=ok spike=true status=200 | fetch url="/v1/stores/s/objects?key=a%2F..%2F..%2Fb" | server request_uri="/v1/stores/s/objects?key=a%2F..%2F..%2Fb" | key_hex="612f2e2e2f2e2e2f62"
+direct path 1024 bytes: cell=ok spike=true status=200 | fetch url="/v1/stores/s"...(len 1045) | server request_uri="/v1/stores/s"...(len 1045) | key_hex="6b6b6b6b6b6b"...(len 2048)
+direct query 1024 bytes: cell=ok spike=true status=200 | fetch url="/v1/stores/s"...(len 1049) | server request_uri="/v1/stores/s"...(len 1049) | key_hex="6b6b6b6b6b6b"...(len 2048)
+direct path 1025 bytes: cell=400 spike=true status=400 | fetch url="/v1/stores/s"...(len 1046) | server request_uri="/v1/stores/s"...(len 1046) | key_hex="6b6b6b6b6b6b"...(len 2050)
+direct query 1025 bytes: cell=400 spike=true status=400 | fetch url="/v1/stores/s"...(len 1050) | server request_uri="/v1/stores/s"...(len 1050) | key_hex="6b6b6b6b6b6b"...(len 2050)
+direct path a\x7fb: cell=400 spike=true status=400 | fetch url="/v1/stores/s/objects/a%7Fb" | server request_uri="/v1/stores/s/objects/a%7Fb" | key_hex="617f62"
+direct query a\x7fb: cell=400 spike=true status=400 | fetch url="/v1/stores/s/objects?key=a%7Fb" | server request_uri="/v1/stores/s/objects?key=a%7Fb" | key_hex="617f62"
+direct path a\x00b (added): cell=400 spike=true status=400 | fetch url="/v1/stores/s/objects/a%00b" | server request_uri="/v1/stores/s/objects/a%00b" | key_hex="610062"
+direct query a\x00b (added): cell=400 spike=true status=400 | fetch url="/v1/stores/s/objects?key=a%00b" | server request_uri="/v1/stores/s/objects?key=a%00b" | key_hex="610062"
+direct path a\x1fb (added): cell=400 spike=true status=400 | fetch url="/v1/stores/s/objects/a%1Fb" | server request_uri="/v1/stores/s/objects/a%1Fb" | key_hex="611f62"
+direct query a\x1fb (added): cell=400 spike=true status=400 | fetch url="/v1/stores/s/objects?key=a%1Fb" | server request_uri="/v1/stores/s/objects?key=a%1Fb" | key_hex="611f62"
+
+### ts-client -> nginx-A
+
+| Case | path (generated {key}) | query (?key=) |
+| --- | --- | --- |
+| a | ok | ok |
+| a/b | ok | ok |
+| a//b | ok | ok |
+| a/b/ | ok | ok |
+| /a | ok | ok |
+| a%2Fb (literal %) | ok | ok |
+| 100% | ok | ok |
+| a+b | ok | ok |
+| a b | ok | ok |
+| a?b | ok | ok |
+| a#b | ok | ok |
+| a;b | ok | ok |
+| a\b | ok | ok |
+| café NFC | ok | ok |
+| café NFD | ok | ok |
+| 日本/語 | ok | ok |
+| emoji | ok | ok |
+| a/./b | ok | ok |
+| a/../b | ok | ok |
+| . | REWRITE | ok |
+| .. | ERR404 | ok |
+| ./a | ok | ok |
+| ../a | ok | ok |
+| a/. | ok | ok |
+| a/.. | ok | ok |
+| a/../../b | ok | ok |
+| 1024 bytes | ok | ok |
+| 1025 bytes | 400 | 400 |
+| a\x7fb | 400 | 400 |
+| a\x00b (added) | 400 | 400 |
+| a\x1fb (added) | 400 | 400 |
+
+nginx-A path .: cell=REWRITE spike=true status=200 | fetch url="/v1/stores/s/objects/" | server request_uri="/v1/stores/s/objects/" | key_hex=""
+nginx-A path ..: cell=ERR404 spike=false status=404 | fetch url="/v1/stores/s/" | server request_uri="" | key_hex=""
+nginx-A path a\x00b (added): cell=400 spike=false status=400 | fetch url="/v1/stores/s/objects/a%00b" | server request_uri="" | key_hex=""
+
+### ts-client -> nginx-B
+
+| Case | path (generated {key}) | query (?key=) |
+| --- | --- | --- |
+| a | ok | ok |
+| a/b | ok | ok |
+| a//b | REWRITE | ok |
+| a/b/ | ok | ok |
+| /a | REWRITE | ok |
+| a%2Fb (literal %) | ok | ok |
+| 100% | ok | ok |
+| a+b | ok | ok |
+| a b | ok | ok |
+| a?b | ok | ok |
+| a#b | ok | ok |
+| a;b | ok | ok |
+| a\b | ok | ok |
+| café NFC | ok | ok |
+| café NFD | ok | ok |
+| 日本/語 | ok | ok |
+| emoji | ok | ok |
+| a/./b | REWRITE | ok |
+| a/../b | REWRITE | ok |
+| . | REWRITE | ok |
+| .. | ERR404 | ok |
+| ./a | REWRITE | ok |
+| ../a | ERR404 | ok |
+| a/. | REWRITE | ok |
+| a/.. | REWRITE | ok |
+| a/../../b | ERR404 | ok |
+| 1024 bytes | ok | ok |
+| 1025 bytes | 400 | 400 |
+| a\x7fb | 400 | 400 |
+| a\x00b (added) | 400 | 400 |
+| a\x1fb (added) | 400 | 400 |
+
+nginx-B path a//b: cell=REWRITE spike=true status=200 | fetch url="/v1/stores/s/objects/a%2F%2Fb" | server request_uri="/v1/stores/s/objects/a/b" | key_hex="612f62"
+nginx-B path /a: cell=REWRITE spike=true status=200 | fetch url="/v1/stores/s/objects/%2Fa" | server request_uri="/v1/stores/s/objects/a" | key_hex="61"
+nginx-B path a/./b: cell=REWRITE spike=true status=200 | fetch url="/v1/stores/s/objects/a%2F.%2Fb" | server request_uri="/v1/stores/s/objects/a/b" | key_hex="612f62"
+nginx-B path a/../b: cell=REWRITE spike=true status=200 | fetch url="/v1/stores/s/objects/a%2F..%2Fb" | server request_uri="/v1/stores/s/objects/b" | key_hex="62"
+nginx-B path .: cell=REWRITE spike=true status=200 | fetch url="/v1/stores/s/objects/" | server request_uri="/v1/stores/s/objects/" | key_hex=""
+nginx-B path ..: cell=ERR404 spike=false status=404 | fetch url="/v1/stores/s/" | server request_uri="" | key_hex=""
+nginx-B path ./a: cell=REWRITE spike=true status=200 | fetch url="/v1/stores/s/objects/.%2Fa" | server request_uri="/v1/stores/s/objects/a" | key_hex="61"
+nginx-B path ../a: cell=ERR404 spike=false status=404 | fetch url="/v1/stores/s/objects/..%2Fa" | server request_uri="" | key_hex=""
+nginx-B path a/.: cell=REWRITE spike=true status=200 | fetch url="/v1/stores/s/objects/a%2F." | server request_uri="/v1/stores/s/objects/a/" | key_hex="612f"
+nginx-B path a/..: cell=REWRITE spike=true status=200 | fetch url="/v1/stores/s/objects/a%2F.." | server request_uri="/v1/stores/s/objects/" | key_hex=""
+nginx-B path a/../../b: cell=ERR404 spike=false status=404 | fetch url="/v1/stores/s/objects/a%2F..%2F..%2Fb" | server request_uri="" | key_hex=""
+nginx-B path a\x00b (added): cell=400 spike=false status=400 | fetch url="/v1/stores/s/objects/a%00b" | server request_uri="" | key_hex=""
+
+### ts-client -> nginx-C
+
+| Case | path (generated {key}) | query (?key=) |
+| --- | --- | --- |
+| a | ok | ok |
+| a/b | ok | ok |
+| a//b | ok | ok |
+| a/b/ | ok | ok |
+| /a | ok | ok |
+| a%2Fb (literal %) | ok | ok |
+| 100% | ok | ok |
+| a+b | ok | ok |
+| a b | ok | ok |
+| a?b | ok | ok |
+| a#b | ok | ok |
+| a;b | ok | ok |
+| a\b | ok | ok |
+| café NFC | ok | ok |
+| café NFD | ok | ok |
+| 日本/語 | ok | ok |
+| emoji | ok | ok |
+| a/./b | ok | ok |
+| a/../b | ok | ok |
+| . | REWRITE | ok |
+| .. | ERR404 | ok |
+| ./a | ok | ok |
+| ../a | ok | ok |
+| a/. | ok | ok |
+| a/.. | ok | ok |
+| a/../../b | ok | ok |
+| 1024 bytes | ok | ok |
+| 1025 bytes | 400 | 400 |
+| a\x7fb | 400 | 400 |
+| a\x00b (added) | 400 | 400 |
+| a\x1fb (added) | 400 | 400 |
+
+nginx-C path .: cell=REWRITE spike=true status=200 | fetch url="/v1/stores/s/objects/" | server request_uri="/v1/stores/s/objects/" | key_hex=""
+nginx-C path ..: cell=ERR404 spike=false status=404 | fetch url="/v1/stores/s/" | server request_uri="" | key_hex=""
+nginx-C path a\x00b (added): cell=400 spike=false status=400 | fetch url="/v1/stores/s/objects/a%00b" | server request_uri="" | key_hex=""
+
+### ts-client -> caddy
+
+| Case | path (generated {key}) | query (?key=) |
+| --- | --- | --- |
+| a | ok | ok |
+| a/b | ok | ok |
+| a//b | ok | ok |
+| a/b/ | ok | ok |
+| /a | ok | ok |
+| a%2Fb (literal %) | ok | ok |
+| 100% | ok | ok |
+| a+b | ok | ok |
+| a b | ok | ok |
+| a?b | ok | ok |
+| a#b | ok | ok |
+| a;b | ok | ok |
+| a\b | ok | ok |
+| café NFC | ok | ok |
+| café NFD | ok | ok |
+| 日本/語 | ok | ok |
+| emoji | ok | ok |
+| a/./b | ok | ok |
+| a/../b | ok | ok |
+| . | REWRITE | ok |
+| .. | ERR404 | ok |
+| ./a | ok | ok |
+| ../a | ok | ok |
+| a/. | ok | ok |
+| a/.. | ok | ok |
+| a/../../b | ok | ok |
+| 1024 bytes | ok | ok |
+| 1025 bytes | 400 | 400 |
+| a\x7fb | 400 | 400 |
+| a\x00b (added) | 400 | 400 |
+| a\x1fb (added) | 400 | 400 |
+
+caddy path .: cell=REWRITE spike=true status=200 | fetch url="/v1/stores/s/objects/" | server request_uri="/v1/stores/s/objects/" | key_hex=""
+caddy path ..: cell=ERR404 spike=false status=404 | fetch url="/v1/stores/s/" | server request_uri="" | key_hex=""
+

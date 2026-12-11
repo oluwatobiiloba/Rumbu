@@ -1,0 +1,33 @@
+{
+  "Case": "M3",
+  "Target": "garage",
+  "Load": "four",
+  "OK": true,
+  "Outcome": "",
+  "WallSec": 1.3845236220000001,
+  "CgroupPeakMiB": 91.859375,
+  "ProxyMaxRSSMiB": 94.49609375,
+  "ClientMaxRSSMiB": 10.09375,
+  "NumGC": 4,
+  "GCCPUFraction": 0.003987795377542498,
+  "PartsPerUpload": [
+    32,
+    32,
+    32,
+    32
+  ],
+  "Uploads": [
+    "q0: size 268435456 ok, sha256 ok, etag 175de16ad49377b24642d86d09856f34-32 (server parts 32)",
+    "q1: size 268435456 ok, sha256 ok, etag 412362bcec8ba7d4522f12b8353994d5-32 (server parts 32)",
+    "q2: size 268435456 ok, sha256 ok, etag 5430fe7c26e8e854fede7e7d6d3b8271-32 (server parts 32)",
+    "q3: size 268435456 ok, sha256 ok, etag 47bc257b6aa9069fb5b534568666c604-32 (server parts 32)"
+  ],
+  "HandlerLog": [
+    "spike/s5/20261208T094128/M3-four/q2: 200 parts 32",
+    "spike/s5/20261208T094128/M3-four/q1: 200 parts 32",
+    "spike/s5/20261208T094128/M3-four/q3: 200 parts 32",
+    "spike/s5/20261208T094128/M3-four/q0: 200 parts 32"
+  ],
+  "AbortCheck": null
+}
+container-exit-code=0 oom-killed=false memory-limit=128m GOMEMLIMIT=100MiB

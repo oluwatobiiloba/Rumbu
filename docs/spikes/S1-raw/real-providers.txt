@@ -1,0 +1,56 @@
+# S1 real providers (aws, r2) run 2026-12-08T21:18:52Z
+| Case | aws | r2 |
+| --- | --- | --- |
+| setup | info | info |
+| T0 | PASS (200) | PASS (200) |
+| T1 | PASS (403) | PASS (403) |
+| T2 | PASS (403) | PASS (403) |
+| T3 | PASS (403) | PASS (403) |
+| T4 | PASS (403) | PASS (403) |
+| T5 | PASS (403) | PASS (403) |
+| T6 | PASS (403) | PASS (403) |
+| T7 | PASS (403) | PASS (403) |
+| T8 | PASS (403) | PASS (403) |
+| T9 | PASS (403) | PASS (403) |
+| T11 | PASS (403) | PASS (403) |
+| T12 | PASS (403) | PASS (403) |
+| T10 | FAIL (200) | FAIL (200) |
+| cleanup | ok | ok |
+
+Details:
+- setup / aws: query param names: X-Amz-Algorithm,X-Amz-Credential,X-Amz-Date,X-Amz-Expires,X-Amz-Signature,X-Amz-SignedHeaders,x-id
+- setup / aws: signed headers (X-Amz-SignedHeaders from URL): content-type,host,x-amz-meta-rumbu-classification,x-amz-meta-rumbu-key,x-amz-meta-rumbu-visibility
+- T0 / aws: HTTP 200; HEAD meta=map[rumbu-classification:pii rumbu-key:generated rumbu-visibility:private] ct=image/png size=14
+- T1 / aws: HTTP 403 <?xml version="1.0" encoding="UTF-8"?> <Error><Code>SignatureDoesNotMatch</Code><Message>The request signature we calcul...; HEAD: operation error S3: HeadObject, https response error StatusCode: 404, RequestID: X7XQFYJRQPV5JMN1, HostID: KBrMXUt/qbWg2fyAdpyRrcu0XB1rW1IDTnyrvAIAPFf5qV2/THGPRiVecEtyOoMQ+hloRkQC0whW45wviPFBuekXPT6O5FnP, NotFound: 
+- T2 / aws: HTTP 403 <?xml version="1.0" encoding="UTF-8"?> <Error><Code>SignatureDoesNotMatch</Code><Message>The request signature we calcul...; HEAD: operation error S3: HeadObject, https response error StatusCode: 404, RequestID: 2SHYFD5NA6976GJ9, HostID: 8kt6Va6fhGLShNA3C6HKIlD7HUPUswUdtN4ourtysS8VGkq9bdboYR2FEC473GMsvTbqs1Ejlh2aXXfGQZanY10bif51UIWa, NotFound: 
+- T3 / aws: HTTP 403 <?xml version="1.0" encoding="UTF-8"?> <Error><Code>SignatureDoesNotMatch</Code><Message>The request signature we calcul...; HEAD: operation error S3: HeadObject, https response error StatusCode: 404, RequestID: 0PBMM81XNHY7JATD, HostID: EhM0SIXcAcHi0jHkHMtR6daQsY5LRJfdlaicQSiF4RUGq8MfJVS0VZs3iY2kz2JvIHhvWG6w8h0VtHNvqd9Eqapo/cHiRh/+, NotFound: 
+- T4 / aws: HTTP 403 <?xml version="1.0" encoding="UTF-8"?> <Error><Code>SignatureDoesNotMatch</Code><Message>The request signature we calcul...; HEAD: operation error S3: HeadObject, https response error StatusCode: 404, RequestID: 5T4XTP698R7HH3XE, HostID: mjM2o0YscJoGao8zhs8BPBQhNbVO7epXbbY2ojEY4+Q0Q3V6r/RtZOCQc2zbeX1FGn7sl1W90r8=, NotFound: 
+- T5 / aws: HTTP 403 <?xml version="1.0" encoding="UTF-8"?> <Error><Code>AccessDenied</Code><Message>There were headers present in the reques...; HEAD: operation error S3: HeadObject, https response error StatusCode: 404, RequestID: YRGJZBF1PD2V7ZQF, HostID: IsizuLKnxn0rjEZaGMffxH3DQlp2VSevGSG8sFgDp3v08XJNKry3TPLZXmgM3P4rTKjHE2MFQHFjEhktsvs+aD9j71SpX3Fx, NotFound: 
+- T6 / aws: HTTP 403 <?xml version="1.0" encoding="UTF-8"?> <Error><Code>AccessDenied</Code><Message>There were headers present in the reques...; HEAD: operation error S3: HeadObject, https response error StatusCode: 404, RequestID: 1D6QN786CWGPB6G9, HostID: B+bxEzC+9eJ0KCpQhsxIW7oKxe0QrlOYyDaVDnb0pFguSruDFYEmwfDrxFQJYObri09g8OgQRwU=, NotFound: 
+- T7 / aws: HTTP 403 <?xml version="1.0" encoding="UTF-8"?> <Error><Code>AccessDenied</Code><Message>There were headers present in the reques...; HEAD: operation error S3: HeadObject, https response error StatusCode: 404, RequestID: ZV4T9YQRWG74BN4J, HostID: B9SyzL4SCBSckFvM66vibZTf9zBAMBhsx5IGwxm3Ad+Yb1gNKEuf0B3KxCggcsqPgKqSzK/8VPez08l5jji4nMG34YU0H7ZC, NotFound: 
+- T8 / aws: HTTP 403 <?xml version="1.0" encoding="UTF-8"?> <Error><Code>SignatureDoesNotMatch</Code><Message>The request signature we calcul...; HEAD: operation error S3: HeadObject, https response error StatusCode: 404, RequestID: BTXK71CVFPB7QF0A, HostID: 5rwmrabmP0rLe8ibOFmN7dmJAQJMSdO4xCWVPfLKWRH34Vtq/f3yhKxxcCvF9Eq4mcurE+XVzJ9A47lHMCuxgpsqeGFR/lAw, NotFound: 
+- T9 / aws: HTTP 403 <?xml version="1.0" encoding="UTF-8"?> <Error><Code>SignatureDoesNotMatch</Code><Message>The request signature we calcul...; HEAD: operation error S3: HeadObject, https response error StatusCode: 404, RequestID: 272GAQTW0E5EJZ23, HostID: a40tf5E/d7kM2ZR4mEg6ARU2PTq1l8ZkoOiJN8ZOcbQ5Ocnyo0Q4kcE/+gMm2BhVDCjUU77VnjM=, NotFound: 
+- T11 / aws: HTTP 403 <?xml version="1.0" encoding="UTF-8"?> <Error><Code>SignatureDoesNotMatch</Code><Message>The request signature we calcul...; HEAD: operation error S3: HeadObject, https response error StatusCode: 404, RequestID: QYRTK4037Q43GGKG, HostID: 68vs7cRh14zTQ3HzeMX1bQAp4oh7z64kUVqf84/vvInoSOcslhoVnc1SrtvalNx/nwqL9UkTAx4=, NotFound: 
+- T12 / aws: HTTP 403 <?xml version="1.0" encoding="UTF-8"?> <Error><Code>SignatureDoesNotMatch</Code><Message>The request signature we calcul...; HEAD: operation error S3: HeadObject, https response error StatusCode: 404, RequestID: AK5MNSR8B92J58F0, HostID: yji3Y3Ssk06XIH7Jq0q6mGeps0JsMplVTiWxwo3rq2TR3aWFBQ6lzIFU1nG74Vnjj/zs+ScC80o=, NotFound: 
+- T10 / aws: HTTP 200; HEAD meta=map[rumbu-classification:pii rumbu-key:generated rumbu-visibility:private] ct=image/png size=14
+- setup / r2: query param names: X-Amz-Algorithm,X-Amz-Credential,X-Amz-Date,X-Amz-Expires,X-Amz-Signature,X-Amz-SignedHeaders,x-id
+- setup / r2: signed headers (X-Amz-SignedHeaders from URL): content-type,host,x-amz-meta-rumbu-classification,x-amz-meta-rumbu-key,x-amz-meta-rumbu-visibility
+- T0 / r2: HTTP 200; HEAD meta=map[rumbu-classification:pii rumbu-key:generated rumbu-visibility:private] ct=image/png size=14
+- T1 / r2: HTTP 403 <?xml version="1.0" encoding="UTF-8"?><Error><Code>SignatureDoesNotMatch</Code><Message>The request signature we calcula...; HEAD: operation error S3: HeadObject, https response error StatusCode: 404, RequestID: , HostID: , NotFound: 
+- T2 / r2: HTTP 403 <?xml version="1.0" encoding="UTF-8"?><Error><Code>SignatureDoesNotMatch</Code><Message>The request signature we calcula...; HEAD: operation error S3: HeadObject, https response error StatusCode: 404, RequestID: , HostID: , NotFound: 
+- T3 / r2: HTTP 403 <?xml version="1.0" encoding="UTF-8"?><Error><Code>SignatureDoesNotMatch</Code><Message>The request signature we calcula...; HEAD: operation error S3: HeadObject, https response error StatusCode: 404, RequestID: , HostID: , NotFound: 
+- T4 / r2: HTTP 403 <?xml version="1.0" encoding="UTF-8"?><Error><Code>SignatureDoesNotMatch</Code><Message>The request signature we calcula...; HEAD: operation error S3: HeadObject, https response error StatusCode: 404, RequestID: , HostID: , NotFound: 
+- T5 / r2: HTTP 403 <?xml version="1.0" encoding="UTF-8"?><Error><Code>SignatureDoesNotMatch</Code><Message>The request signature we calcula...; HEAD: operation error S3: HeadObject, https response error StatusCode: 404, RequestID: , HostID: , NotFound: 
+- T6 / r2: HTTP 403 <?xml version="1.0" encoding="UTF-8"?><Error><Code>SignatureDoesNotMatch</Code><Message>The request signature we calcula...; HEAD: operation error S3: HeadObject, https response error StatusCode: 404, RequestID: , HostID: , NotFound: 
+- T7 / r2: HTTP 403 <?xml version="1.0" encoding="UTF-8"?><Error><Code>SignatureDoesNotMatch</Code><Message>The request signature we calcula...; HEAD: operation error S3: HeadObject, https response error StatusCode: 404, RequestID: , HostID: , NotFound: 
+- T8 / r2: HTTP 403 <?xml version="1.0" encoding="UTF-8"?><Error><Code>SignatureDoesNotMatch</Code><Message>The request signature we calcula...; HEAD: operation error S3: HeadObject, https response error StatusCode: 404, RequestID: , HostID: , NotFound: 
+- T9 / r2: HTTP 403 <?xml version="1.0" encoding="UTF-8"?><Error><Code>SignatureDoesNotMatch</Code><Message>The request signature we calcula...; HEAD: operation error S3: HeadObject, https response error StatusCode: 404, RequestID: , HostID: , NotFound: 
+- T11 / r2: HTTP 403 <?xml version="1.0" encoding="UTF-8"?><Error><Code>SignatureDoesNotMatch</Code><Message>The request signature we calcula...; HEAD: operation error S3: HeadObject, https response error StatusCode: 404, RequestID: , HostID: , NotFound: 
+- T12 / r2: HTTP 403 <?xml version="1.0" encoding="UTF-8"?><Error><Code>SignatureDoesNotMatch</Code><Message>The request signature we calcula...; HEAD: operation error S3: HeadObject, https response error StatusCode: 404, RequestID: , HostID: , NotFound: 
+- T10 / r2: HTTP 200; HEAD meta=map[rumbu-classification:pii rumbu-key:generated rumbu-visibility:private] ct=image/png size=14
+
+wire check (local listener), visibility header lines as sent: X-Amz-Meta-Rumbu-Visibility: public | x-amz-meta-rumbu-visibility: private | x-amz-meta-rumbu-visibility: public
+
+# cleanup check
+prefix spike/s1/ on aws: objects=0 versions=0 in-progress-multipart=0
+prefix spike/s1/ on r2: objects=0 versions=0 in-progress-multipart=0

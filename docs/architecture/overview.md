@@ -191,7 +191,7 @@ sequenceDiagram
   participant W as Browser
   participant R as Rumbu
   participant B as Bucket
-  A->>R: POST presign PUT (API key, scope presign)
+  A->>R: POST presign PUT (API key, scope objects:write)
   R->>R: access: refuse for sensitive or presign_direct false
   R->>B: presign PutObject with rumbu-* headers signed in
   R-->>A: URL, required headers, signed upload token for complete
@@ -202,8 +202,8 @@ sequenceDiagram
   R->>B: HeadObject, then a ranged GET of the first bytes
   R->>R: check size, sniffed MIME type and stamped metadata
   alt mismatch
-    R->>B: delete or move to quarantine prefix
-    R-->>W: 422
+    R->>B: delete the object
+    R-->>W: 413 over max_bytes, 415 disallowed type, 422 size or metadata mismatch
   else valid
     R->>R: audit, emit object.created
     R-->>W: 200
@@ -263,17 +263,19 @@ sequenceDiagram
   participant B as Bucket
   P->>R: GET public object
   R->>R: rate limit per IP, negative cache hit gives 404
-  R->>B: one GetObject (Range and condition handling decided by spike S2)
-  alt stamped public, not sensitive, pii only with generated key
-    R->>R: evaluate conditions, hardened headers, audit if pii
-    R-->>P: 200, 206 or 304 with safe-serving headers
+  R->>B: GetObject, or HEAD first for Range and If-Range (no If-* sent; ADR 0011)
+  alt backend failure
+    R-->>P: identical 503 (before visibility is known)
+  else stamped public, not sensitive, pii only with generated key
+    R->>R: evaluate conditions and Range locally, hardened headers, audit if pii
+    R-->>P: 200, 206, or local 304, 412 or 416, with safe-serving headers
   else missing, unstamped or private
     R->>R: close body, add to negative cache
     R-->>P: byte-identical 404
   end
 ```
 
-**Conditions are open until spike S2.**
+**Conditions are settled by spike S2 ([ADR 0011](../decisions/0011-overwrite-and-copy.md) section 6, [ADR 0017](../decisions/0017-state-rule-and-errors.md) section 4).**
 - The AWS SDK for Go v2 returns 304, 412 and 416 as errors with no `x-amz-meta-*`, so visibility cannot be checked on those responses.
 - A 412 or 416 on a private object would also reveal that it exists.
 - The design direction is to send no `If-*` headers to the backend, and to evaluate them in Rumbu against the returned ETag and Last-Modified once visibility is known.
@@ -309,7 +311,7 @@ Each seam is an interface in `internal/`. A second implementation proves it befo
 
 - **Sources, in order of precedence:** flags, then `RUMBU_*` env, then YAML (YAML from alpha.2). `*_FILE` reads secrets from mounted files.
 - **Validation is strict.** An unknown key, a bad value or a missing required secret refuses startup.
-- **One exception, in development mode only:** a missing `RUMBU_LOG_HMAC_KEY` is generated at startup with a warning ([ADR 0001](../decisions/0001-classification-defaults-and-public-pii.md), section 5). How development mode is switched on is part of the Phase 0 config record. It must never be on by default in the published image.
+- **One exception, in development mode only:** `RUMBU_DEV=true` lets Rumbu generate a missing `RUMBU_LOG_HMAC_KEY`, `RUMBU_SIGNING_KEYS` or `RUMBU_CURSOR_KEY` at startup, for the life of the process, with a loud warning, and accept a plain-HTTP backend endpoint ([ADR 0015](../decisions/0015-config-health-capabilities.md) section 3; [ADR 0001](../decisions/0001-classification-defaults-and-public-pii.md), section 5). Outside dev mode a missing secret refuses startup, and every replica must share all three. It is never set in the published image.
 - **Per store:** provider preset, bucket, `default_classification` (`auto` by default), rules (defaults and ceilings), limits.
 - **Checking the result:** `rumbu policy explain <store> <key>` prints the effective policy and the rule behind it.
 
@@ -324,9 +326,9 @@ Rumbu is network-bound ([ADR 0005](../decisions/0005-implementation-language.md)
 3. **Part size.**
    - With a known length, the part size is computed from the object size and the provider's limit (10,000 parts on S3).
    - With an unknown length, it starts at 8 MiB (my call), which allows objects up to about 78 GiB on S3. Callers who need more send `Content-Length` or use presigned multipart.
-   - With the SDK's default concurrency of 5, one upload holds 40 MiB, so the default budget is sized for the uploads expected at once. My proposal is 128 MiB, set per deployment.
-   - Rumbu uses either its own multipart code or the SDK's transfer manager (`feature/s3/transfermanager`, which replaces the older `manager` package); the Phase 1 plan picks one. Either way it counts against the budget.
-4. **Plain HTTP backends in CI.** On a non-TLS endpoint, the AWS SDK for Go v2 refuses an unseekable `PutObject` body unless the payload is unsigned with a trailing checksum. CI's Garage and SeaweedFS normally run over plain HTTP. Spike S5 covers this: either TLS in CI, or the SDK's unsigned-payload option with a fallback to multipart.
+   - Rumbu's own multipart code holds at most 2 parts in flight per upload. The default budget is **64 MiB**, set per deployment, inside a container of at least budget + 64 MiB; at most 16 concurrent part-uploading requests ([ADR 0013](../decisions/0013-streaming.md) section 3; the earlier 128 MiB proposal, sized on the SDK's concurrency of 5, did not fit a 128 MiB container).
+   - Rumbu uses its own multipart code, not the SDK's transfer manager, which failed the four-upload gate and has no shared budget (ADR 0013 section 1). It counts against the budget.
+4. **Plain HTTP backends in CI.** On a non-TLS endpoint, the AWS SDK for Go v2 refuses an unseekable `PutObject` body unless the payload is unsigned with a trailing checksum. CI's Garage and SeaweedFS run over plain HTTP. Decided in [ADR 0013](../decisions/0013-streaming.md) section 6 from spike S5: Rumbu's own multipart path needs neither TLS nor a trailing checksum, so CI stays on HTTP, and the unsigned-payload option is unusable even over TLS (aws and r2 refuse it).
 5. **`GOMEMLIMIT`.** The image docs set it to about 80% of the container limit, so the garbage collector works harder before the container is killed.
 6. **Backend connections.** One shared HTTP client per store, with tuned idle connections per host, dial, TLS and response-header timeouts, and per-route deadlines.
 7. **Bounded caches.** The negative cache, rate-limit buckets and in-memory idempotency are size-bounded LRUs.

@@ -1,0 +1,157 @@
+[
+ {
+  "name": "a",
+  "key": "a",
+  "want": "ok"
+ },
+ {
+  "name": "a/b",
+  "key": "a/b",
+  "want": "ok"
+ },
+ {
+  "name": "a//b",
+  "key": "a//b",
+  "want": "ok"
+ },
+ {
+  "name": "a/b/",
+  "key": "a/b/",
+  "want": "ok"
+ },
+ {
+  "name": "/a",
+  "key": "/a",
+  "want": "ok"
+ },
+ {
+  "name": "a%2Fb (literal %)",
+  "key": "a%2Fb",
+  "want": "ok"
+ },
+ {
+  "name": "100%",
+  "key": "100%",
+  "want": "ok"
+ },
+ {
+  "name": "a+b",
+  "key": "a+b",
+  "want": "ok"
+ },
+ {
+  "name": "a b",
+  "key": "a b",
+  "want": "ok"
+ },
+ {
+  "name": "a?b",
+  "key": "a?b",
+  "want": "ok"
+ },
+ {
+  "name": "a#b",
+  "key": "a#b",
+  "want": "ok"
+ },
+ {
+  "name": "a;b",
+  "key": "a;b",
+  "want": "ok"
+ },
+ {
+  "name": "a\\b",
+  "key": "a\\b",
+  "want": "ok"
+ },
+ {
+  "name": "café NFC",
+  "key": "café",
+  "want": "ok"
+ },
+ {
+  "name": "café NFD",
+  "key": "café",
+  "want": "ok"
+ },
+ {
+  "name": "日本/語",
+  "key": "日本/語",
+  "want": "ok"
+ },
+ {
+  "name": "emoji",
+  "key": "😀",
+  "want": "ok"
+ },
+ {
+  "name": "a/./b",
+  "key": "a/./b",
+  "want": "ok"
+ },
+ {
+  "name": "a/../b",
+  "key": "a/../b",
+  "want": "ok"
+ },
+ {
+  "name": ".",
+  "key": ".",
+  "want": "ok"
+ },
+ {
+  "name": "..",
+  "key": "..",
+  "want": "ok"
+ },
+ {
+  "name": "./a",
+  "key": "./a",
+  "want": "ok"
+ },
+ {
+  "name": "../a",
+  "key": "../a",
+  "want": "ok"
+ },
+ {
+  "name": "a/.",
+  "key": "a/.",
+  "want": "ok"
+ },
+ {
+  "name": "a/..",
+  "key": "a/..",
+  "want": "ok"
+ },
+ {
+  "name": "a/../../b",
+  "key": "a/../../b",
+  "want": "ok"
+ },
+ {
+  "name": "1024 bytes",
+  "key": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+  "want": "ok"
+ },
+ {
+  "name": "1025 bytes",
+  "key": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+  "want": "400"
+ },
+ {
+  "name": "a\\x7fb",
+  "key": "ab",
+  "want": "400"
+ },
+ {
+  "name": "a\\x00b (added)",
+  "key": "a\u0000b",
+  "want": "400"
+ },
+ {
+  "name": "a\\x1fb (added)",
+  "key": "a\u001fb",
+  "want": "400"
+ }
+]

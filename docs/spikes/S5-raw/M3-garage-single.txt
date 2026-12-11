@@ -1,0 +1,24 @@
+{
+  "Case": "M3",
+  "Target": "garage",
+  "Load": "single",
+  "OK": true,
+  "Outcome": "",
+  "WallSec": 2.764489114,
+  "CgroupPeakMiB": 40,
+  "ProxyMaxRSSMiB": 43.28515625,
+  "ClientMaxRSSMiB": 8.71484375,
+  "NumGC": 3,
+  "GCCPUFraction": 0.0007410848937740254,
+  "PartsPerUpload": [
+    128
+  ],
+  "Uploads": [
+    "one: size 1073741824 ok, sha256 ok, etag c8981a5aa2e0532c0584a9c2dc4e07f2-128 (server parts 128)"
+  ],
+  "HandlerLog": [
+    "spike/s5/20261208T094122/M3-single/one: 200 parts 128"
+  ],
+  "AbortCheck": null
+}
+container-exit-code=0 oom-killed=false memory-limit=128m GOMEMLIMIT=100MiB

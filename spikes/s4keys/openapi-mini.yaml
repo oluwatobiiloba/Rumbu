@@ -1,0 +1,17 @@
+openapi: 3.0.3
+info: { title: S4 mini, version: "0" }
+paths:
+  /v1/stores/{store}/objects/{key}:
+    get:
+      operationId: getObjectByPath
+      parameters:
+        - { name: store, in: path, required: true, schema: { type: string } }
+        - { name: key, in: path, required: true, schema: { type: string } }
+      responses: { "200": { description: ok, content: { application/json: { schema: { type: object } } } }, "400": { description: bad key } }
+  /v1/stores/{store}/objects:
+    get:
+      operationId: getObjectByQuery
+      parameters:
+        - { name: store, in: path, required: true, schema: { type: string } }
+        - { name: key, in: query, required: true, schema: { type: string } }
+      responses: { "200": { description: ok, content: { application/json: { schema: { type: object } } } }, "400": { description: bad key } }

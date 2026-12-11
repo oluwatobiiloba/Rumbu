@@ -1,0 +1,96 @@
+# ADR 0015: Configuration, health and capabilities
+
+- **Status:** Accepted, 2026-12-09.
+- **Amended 2026-12-09 (fix round 1):** dev mode generates all three secrets (R30); the three secrets are shared by every replica; `.rumbu/` listing question closed by ADR 0014 (R31); stale 0016 example-id text removed.
+- **Related:** [Delivery plan](../delivery-plan.md) (Phase 0 decisions: config, health, capabilities) · [Architecture overview](../architecture/overview.md) (section 6, configuration) · [ADR 0001](0001-classification-defaults-and-public-pii.md) (`RUMBU_LOG_HMAC_KEY`) · [ADR 0014](0014-listing.md) (`RUMBU_CURSOR_KEY`, hidden `.rumbu/`) · [ADR 0012](0012-tokens-and-key-ring.md) (`RUMBU_SIGNING_KEYS`) · [ADR 0016](0016-audit-record.md) (store names and API key IDs in the audit record) · [ADR 0017](0017-state-rule-and-errors.md) (`unauthenticated`) · [S5 streaming memory](../spikes/S5-streaming-memory.md) · [S3 copy to self](../spikes/S3-copy-to-self.md)
+
+## Context
+
+The plan lists five things to fix before code: how store names with underscores map to env names, `${VAR}` expansion, unknown keys, the hashed API key format, and how health, readiness and capabilities behave. It also left open how development mode is switched on (overview, section 6).
+
+## Decision
+
+### 1. Store names and env layout
+
+**Grammar (departure from the plan):** `^[a-z][a-z0-9]*(-[a-z0-9]+)*$`, at most 63 characters. Lowercase letters and digits, single hyphens between them, a letter first, no underscore, no leading, trailing or doubled hyphen.
+
+The plan's `[a-z][a-z0-9-]{0,62}` allowed `a--b` and `a-`. With `-` becoming `_`, those give `A__B` and `A_`, and `__` is the level separator, so `RUMBU_STORES__A__B__BUCKET` could not be parsed. The new grammar is a strict subset of the plan's, so nothing the plan allowed that still works is lost.
+
+**Env layout:** `RUMBU_STORES__<NAME>__<FIELD>`, for example `RUMBU_STORES__MY_DOCS__BUCKET` for store `my-docs`.
+- `<NAME>` is the store name uppercased with `-` replaced by `_`.
+- `<FIELD>` is the YAML field path uppercased, with nested levels joined by `__` (`LIMITS__MAX_SIZE`). Field names use single underscores only, never start or end with one, and never contain `__` (rule for the config schema, checked by a test).
+
+**Why the mapping is unambiguous:**
+1. Name to env is injective: each allowed character maps to a distinct env character (`a-z` to `A-Z`, digits to themselves, `-` to `_`), and `_` is not an allowed name character, so no two names give the same env name.
+2. Parsing: strip `RUMBU_STORES__`; the first `__` ends `<NAME>`. A valid `<NAME>` in env form contains no `__` (no doubled hyphen) and does not end with `_` (no trailing hyphen) and does not start with `_` or a digit, so that first `__` is the real separator.
+3. Env to name: lowercase, `_` to `-`. The result must match the grammar or startup is refused (for example `RUMBU_STORES__A___B__BUCKET`, or a name starting with a digit).
+
+Phase 1 carries a property test: for generated valid names the mapping round-trips and no two names collide. An env store with no YAML entry creates that store; a field set in both YAML and env follows the precedence in the overview (flags, then env, then YAML).
+
+**ADR 0016 cross-check:** it relies on store names not containing `|` or `:`. This grammar excludes both.
+
+### 2. Expansion and unknown keys
+
+- `${VAR}` is expanded in YAML **values** only, after the YAML is parsed (so a value cannot inject structure). Not in env, flags or keys.
+- `$${` is the escape and gives a literal `${`.
+- A `${VAR}` naming an unset variable refuses startup (design call). There is no `${VAR:-default}` form (design call).
+- `*_FILE` reads a secret from a file (overview). Setting both a value and its `_FILE` refuses startup (design call).
+- An unknown key, in YAML or env, refuses startup, with the key named in the error.
+
+### 3. Development mode
+
+`RUMBU_DEV=true` (exactly that string). It is never set in the published image; a Phase 1 release check greps the Dockerfile and the image's env for it. It does two things only:
+1. A missing `RUMBU_LOG_HMAC_KEY`, `RUMBU_SIGNING_KEYS` or `RUMBU_CURSOR_KEY` is generated at startup, for the life of the process, with a loud warning (ADR 0001 section 5; R30, design call). Outside dev mode any one of the three missing refuses startup. That is a startup error, not an HTTP code. Generated keys do not survive a restart, so signed tokens and cursors stop working then, which is fine in dev, and dev mode is single-replica.
+2. A backend `endpoint` of `http://` is accepted. Outside dev mode a plain-HTTP endpoint refuses startup.
+
+The second exists because CI and local quickstarts use garage and seaweedfs, which were run over HTTP only (S5 Setup). Rumbu's upload path (own multipart, S5 M3) needs neither TLS nor a trailing checksum, so HTTP backends lose nothing and CI stays on HTTP (S5 "CI over HTTP"; M1b is unusable even over TLS: aws 411, r2 400, S5 real-provider findings). Dev mode logs a warning at startup.
+
+**The three secrets.** `RUMBU_LOG_HMAC_KEY` (ADR 0001), `RUMBU_SIGNING_KEYS` (ADR 0012) and `RUMBU_CURSOR_KEY` (ADR 0014) are required outside dev mode. `RUMBU_SIGNING_KEYS` and `RUMBU_CURSOR_KEY` both use the ring format `kid:base64(32 bytes)`, comma-separated: the first key signs, and any listed key verifies. The `kid` namespaces of the two rings are separate, the cursor wire form carries no `kid` (the verifier tries each key, [ADR 0014](0014-listing.md)), and a duplicate `kid` or malformed entry in either ring refuses startup. **All replicas must share all three secrets.** With different keys a token or cursor made by one replica fails on another, and log hashes would not correlate.
+
+### 4. API key format
+
+- **Shown once:** `rmb_<id>_<secret>`. `<id>` is 12 characters and `<secret>` is 52 characters, both RFC 4648 base32, lowercase, no padding (alphabet `a-z2-7`). The id is 60 random bits. The secret is 32 random bytes (256 bits) from the OS CSPRNG, which is 52 characters. Total length 69.
+- **Stored:** `<id>:sha256:<hex>`, where `<hex>` is the lowercase SHA-256 of the 52-character secret string as presented (design call: hashing the text avoids a decode step). A 256-bit random secret needs no slow hash; a bcrypt-style cost would only slow every request.
+- **The `rmb_` prefix** lets secret scanners match leaked keys. The underscores are unambiguous because base32 has none.
+- **Verification (design call):** check shape (`rmb_`, lengths, alphabet), look up the id, hash the presented secret, compare with `subtle.ConstantTimeCompare`. An unknown id hashes against a dummy value so the work is the same. Every failure is `401 unauthenticated` with one body (ADR 0017). The audit record gets the id only, never the secret (ADR 0016).
+- The id is the public identifier used in audit and logs. A loaded config with two entries of the same id refuses startup.
+
+### 5. Health and readiness
+
+- **`/health`:** 200 whenever the process is serving. It never calls a backend. The `healthcheck` subcommand (container HEALTHCHECK) uses it, so a backend outage never restarts the container (design call).
+- **`/ready`:** a background `HeadBucket` check per store every 15 s (timeout and jitter are Phase 1 settings). `/ready` reads the cached result and never calls a backend itself. It returns **200 with a `degraded: [store, …]` list**, and **503 only while starting or draining** (design call). Starting ends when the first check round has finished or timed out; a store that fails it counts as degraded, not as a reason to wait. Draining begins at SIGTERM.
+- **Why not 503 on a bad store (design call):** with several stores, one failing bucket would drain every replica and break the healthy stores too. Requests to a degraded store fail with the standard backend-failure response; operators alert on the `degraded` list (and a metric, named in Phase 1).
+- Not verified: that `HeadBucket` works with the minimal permissions of every provider's scoped keys. It was not part of any spike.
+
+### 6. Capabilities
+
+- **Presets are the declared truth, and config overrides them.** A preset (garage, seaweedfs, aws, r2; b2 and gcs unset until run) sets the capability flags. Evidence-backed values so far: `conditional_copy=true` on all four (S3 C3 and C4b, CP4); unset for b2 and gcs.
+- **`rumbu probe <store>`** is an explicit command. It writes only under `.rumbu/probe/` in the store, removes what it wrote (including any multipart it started), and prints the differences between the probed result and the preset. It does not edit config. Exit status is non-zero when a difference exists (design call).
+- **No write probes at startup.** Startup reads config only. A wrong preset is found by `rumbu probe`, or by `501 capability_not_supported` at use.
+- `.rumbu/probe/` is a reserved prefix: ADR 0008 defines it and refuses client keys under `.rumbu/`, and listings never return `.rumbu/` entries ([ADR 0014](0014-listing.md) section 4).
+
+### 7. Metrics, client IP and transport (R38, R39)
+
+- **`/metrics` has no authentication and is restricted at the network** (owner decision R38).
+- **Client IP (U1, R39; release alpha.3).** By default Rumbu uses the socket address. An opt-in `trusted_proxies` list of CIDRs lets Rumbu read one forwarding header from those addresses, taking the rightmost untrusted entry.
+- **Transport security (U10, R39; release alpha.1).** The v0.1 guide says to terminate TLS in front of Rumbu. Rumbu logs a startup warning when it listens in plain HTTP on a non-loopback address without an explicit setting, named `server.allow_plain_http` (design call).
+
+## Consequences
+
+- Store names are slightly stricter than the plan; a name like `a--b` is refused with a message naming the rule.
+- Anyone running a backend over private-network HTTP outside dev mode is refused. This is deliberate friction.
+- Every deployment needs three secrets (`RUMBU_LOG_HMAC_KEY`, `RUMBU_SIGNING_KEYS`, `RUMBU_CURSOR_KEY`) outside dev mode, and every replica must share them.
+- One degraded store does not remove replicas from rotation; an all-stores outage keeps them in rotation too.
+
+## Alternatives
+
+- **Keep the plan's grammar and escape `__` in names:** rejected; the stricter grammar needs no escape.
+- **Allow `_` in names and use a different separator:** rejected; env names with `_` in them are what the plan wanted to avoid.
+- **A slow hash for API keys:** rejected; the secret has 256 bits of entropy.
+- **Probe at startup:** rejected; a write at every start touches customer buckets and fails on read-only credentials.
+- **`/ready` returns 503 when any store is down:** rejected, see section 5.
+
+## Open questions
+
+1. Should a per-store `allow_insecure_endpoint` exist for private-network HTTP backends, instead of forcing dev mode?
+2. `HeadBucket` under minimal provider permissions (not spiked).

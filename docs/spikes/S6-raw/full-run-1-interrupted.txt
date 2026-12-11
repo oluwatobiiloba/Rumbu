@@ -1,0 +1,331 @@
+[garage] PUT: 25008 keys (25000 core + 8 mixed), failures=0
+[garage] LV1-1000: ok jobs=1 pages=1
+[garage] LV2-1000: ok jobs=50 pages=50
+[garage] LV3-1000: ok jobs=2500 pages=2500
+[garage] LV1-7: ok jobs=1 pages=8
+[garage] LV2-7: ok jobs=50 pages=401
+[garage] LV3-7: ok jobs=2500 pages=5000
+[garage] LV1-1: ok jobs=1 pages=50
+[garage] LV2-1: ok jobs=50 pages=2508
+[garage] LV3-1: ok jobs=400 pages=4000
+[garage] LV3-10: ok jobs=2500 pages=2500
+[garage] FLAT-1000: ok jobs=1 pages=26
+[garage] FLAT-7: ok jobs=1 pages=3573
+[garage] MIX-7: ok jobs=1 pages=9
+[garage] MIX-7 detail: MaxKeys=7 counts CommonPrefixes+Contents joint: pages=9, max items/page=7, pages over 7=0, non-final pages under 7=0, pages holding both kinds=4, max KeyCount=7
+[garage] SA-CP: ok jobs=50 pages=50 | 50 StartAfter values; first returned entry equals the StartAfter CommonPrefix itself in 50, differs in 0
+[garage] SA-CPMAX: ok jobs=50 pages=50 | 50 StartAfter values; first returned entry equals the StartAfter CommonPrefix itself in 0, differs in 50
+[garage] SA-KEY: ok jobs=2500 pages=2500
+[garage] CUR-L1-7: ok jobs=1 pages=8
+[garage] CUR-L2-7: ok jobs=50 pages=401
+[garage] CUR-L3-7: ok jobs=2500 pages=5000
+[garage] CUR-L3-1: ok jobs=64 pages=640
+[garage] TOK-REPLAY: 382 of 382 replays identical (page 0 re-request, and each token re-issued twice); level-1 page-1 token len=41 sha256[:8]=4667eb51; tokens repeated within one listing=0; tokens embedding the last key in plain, base64 or hex=151
+[garage] TOK-MAXKEYS: accepted, continues at the same position
+[garage] TOK-PREFIX: accepted items=0 first-is-start-of-new-prefix=false
+[garage] SA+TOK: early=token wins late=token wins
+[garage] MUT-TOK: accepted; added-after seen 3/3, added-before seen 0/3, original-after missing 0, repeats 0
+[garage] MUT-SA: accepted; added-after seen 3/3, added-before seen 0/3, original-after missing 0, repeats 0
+[garage] EMPTY: never; trunc-with-empty-page=0 trunc-then-empty-next=0 of 29899 pages | StartAfter past end: items=0 trunc=false
+[garage] DEL: ok 25022 keys in 26 batches, per-key errors=0, left after batches=0, prefix empty=true
+[garage] requests=29901
+[seaweedfs] PUT: 25008 keys (25000 core + 8 mixed), failures=0
+[seaweedfs] LV1-1000: ANOMALY dup=0 gap=0 unexpected=0 order=1 err=0 jobs=1 pages=1
+[seaweedfs]   ANOM LV1-1000 : page 0 unsorted within CommonPrefixes or Contents
+[seaweedfs] LV2-1000: ANOMALY dup=0 gap=0 unexpected=0 order=50 err=0 jobs=50 pages=50
+[seaweedfs]   ANOM LV2-1000 é/: page 0 unsorted within CommonPrefixes or Contents
+[seaweedfs]   ANOM LV2-1000 f03/: page 0 unsorted within CommonPrefixes or Contents
+[seaweedfs]   ANOM LV2-1000 f07/: page 0 unsorted within CommonPrefixes or Contents
+[seaweedfs]   ANOM LV2-1000 f06/: page 0 unsorted within CommonPrefixes or Contents
+[seaweedfs]   ANOM LV2-1000 f04/: page 0 unsorted within CommonPrefixes or Contents
+[seaweedfs]   ANOM LV2-1000 A/: page 0 unsorted within CommonPrefixes or Contents
+[seaweedfs]   ANOM LV2-1000 a0/: page 0 unsorted within CommonPrefixes or Contents
+[seaweedfs]   ANOM LV2-1000 é/: page 0 unsorted within CommonPrefixes or Contents
+[seaweedfs]   ANOM LV2-1000 t~/: page 0 unsorted within CommonPrefixes or Contents
+[seaweedfs]   ANOM LV2-1000 s p/: page 0 unsorted within CommonPrefixes or Contents
+[seaweedfs] LV3-1000: ok jobs=2500 pages=2500
+[seaweedfs] LV1-7: ANOMALY dup=0 gap=0 unexpected=0 order=1 err=0 jobs=1 pages=8
+[seaweedfs]   ANOM LV1-7 : page 0 unsorted within CommonPrefixes or Contents
+[seaweedfs] LV2-7: ANOMALY dup=0 gap=0 unexpected=0 order=50 err=0 jobs=50 pages=401
+[seaweedfs]   ANOM LV2-7 s p/: page 0 unsorted within CommonPrefixes or Contents
+[seaweedfs]   ANOM LV2-7 f05/: page 0 unsorted within CommonPrefixes or Contents
+[seaweedfs]   ANOM LV2-7 f03/: page 0 unsorted within CommonPrefixes or Contents
+[seaweedfs]   ANOM LV2-7 f06/: page 0 unsorted within CommonPrefixes or Contents
+[seaweedfs]   ANOM LV2-7 f02/: page 0 unsorted within CommonPrefixes or Contents
+[seaweedfs]   ANOM LV2-7 é/: page 0 unsorted within CommonPrefixes or Contents
+[seaweedfs]   ANOM LV2-7 a-/: page 0 unsorted within CommonPrefixes or Contents
+[seaweedfs]   ANOM LV2-7 A/: page 0 unsorted within CommonPrefixes or Contents
+[seaweedfs]   ANOM LV2-7 t~/: page 0 unsorted within CommonPrefixes or Contents
+[seaweedfs]   ANOM LV2-7 é/: page 0 unsorted within CommonPrefixes or Contents
+[seaweedfs] LV3-7: ok jobs=2500 pages=5000
+[seaweedfs] LV1-1: ok jobs=1 pages=50
+[seaweedfs] LV2-1: ok jobs=50 pages=2508
+[seaweedfs] LV3-1: ok jobs=400 pages=4000
+[seaweedfs] LV3-10: ok jobs=2500 pages=2500
+[seaweedfs] FLAT-1000: ok jobs=1 pages=26
+[seaweedfs] FLAT-7: ok jobs=1 pages=3573
+[seaweedfs] MIX-7: ANOMALY dup=0 gap=0 unexpected=0 order=1 err=0 jobs=1 pages=9
+[seaweedfs]   ANOM MIX-7 a/: page 0 unsorted within CommonPrefixes or Contents
+[seaweedfs] MIX-7 detail: MaxKeys=7 counts CommonPrefixes+Contents joint: pages=9, max items/page=7, pages over 7=0, non-final pages under 7=0, pages holding both kinds=4, max KeyCount=7
+[seaweedfs] SA-CP: ANOMALY dup=0 gap=50 unexpected=0 order=1 err=0 jobs=50 pages=50 | 50 StartAfter values; first returned entry equals the StartAfter CommonPrefix itself in 0, differs in 50
+[seaweedfs]   ANOM SA-CP sa=a/: missing "\"a/\""
+[seaweedfs]   ANOM SA-CP sa=a-/: missing "\"a-/\""
+[seaweedfs]   ANOM SA-CP sa=a0/: missing "\"a0/\""
+[seaweedfs]   ANOM SA-CP sa=A/: page 0 unsorted within CommonPrefixes or Contents
+[seaweedfs]   ANOM SA-CP sa=A/: missing "\"A/\""
+[seaweedfs]   ANOM SA-CP sa=é/: missing "\"é/\""
+[seaweedfs]   ANOM SA-CP sa=é/: missing "\"é/\""
+[seaweedfs]   ANOM SA-CP sa=s p/: missing "\"s p/\""
+[seaweedfs]   ANOM SA-CP sa=t~/: missing "\"t~/\""
+[seaweedfs]   ANOM SA-CP sa=f00/: missing "\"f00/\""
+[seaweedfs] SA-CPMAX: ANOMALY dup=0 gap=0 unexpected=0 order=1 err=0 jobs=50 pages=50 | 50 StartAfter values; first returned entry equals the StartAfter CommonPrefix itself in 0, differs in 50
+[seaweedfs]   ANOM SA-CPMAX sa=A/􏿿: page 0 unsorted within CommonPrefixes or Contents
+[seaweedfs] SA-KEY: ok jobs=2500 pages=2500
+[seaweedfs] CUR-L1-7: ANOMALY dup=0 gap=0 unexpected=0 order=1 err=0 jobs=1 pages=8
+[seaweedfs]   ANOM CUR-L1-7 : page 0 unsorted within CommonPrefixes or Contents
+[seaweedfs] CUR-L2-7: ANOMALY dup=0 gap=0 unexpected=0 order=50 err=0 jobs=50 pages=401
+[seaweedfs]   ANOM CUR-L2-7 f00/: page 0 unsorted within CommonPrefixes or Contents
+[seaweedfs]   ANOM CUR-L2-7 f03/: page 0 unsorted within CommonPrefixes or Contents
+[seaweedfs]   ANOM CUR-L2-7 s p/: page 0 unsorted within CommonPrefixes or Contents
+[seaweedfs]   ANOM CUR-L2-7 f07/: page 0 unsorted within CommonPrefixes or Contents
+[seaweedfs]   ANOM CUR-L2-7 é/: page 0 unsorted within CommonPrefixes or Contents
+[seaweedfs]   ANOM CUR-L2-7 f06/: page 0 unsorted within CommonPrefixes or Contents
+[seaweedfs]   ANOM CUR-L2-7 A/: page 0 unsorted within CommonPrefixes or Contents
+[seaweedfs]   ANOM CUR-L2-7 f01/: page 0 unsorted within CommonPrefixes or Contents
+[seaweedfs]   ANOM CUR-L2-7 f04/: page 0 unsorted within CommonPrefixes or Contents
+[seaweedfs]   ANOM CUR-L2-7 f05/: page 0 unsorted within CommonPrefixes or Contents
+[seaweedfs] CUR-L3-7: ok jobs=2500 pages=5000
+[seaweedfs] CUR-L3-1: ok jobs=64 pages=640
+[seaweedfs] TOK-REPLAY: 382 of 382 replays identical (page 0 re-request, and each token re-issued twice); level-1 page-1 token len=29 sha256[:8]=fbe91eb5; tokens repeated within one listing=0; tokens embedding the last key in plain, base64 or hex=165
+[seaweedfs] TOK-MAXKEYS: accepted, continues at the same position
+[seaweedfs] TOK-PREFIX: accepted items=0 first-is-start-of-new-prefix=false
+[seaweedfs] SA+TOK: early=token wins late=token wins
+[seaweedfs] MUT-TOK: accepted; added-after seen 3/3, added-before seen 0/3, original-after missing 0, repeats 0
+[seaweedfs] MUT-SA: accepted; added-after seen 3/3, added-before seen 0/3, original-after missing 0, repeats 0
+[seaweedfs] EMPTY: never; trunc-with-empty-page=0 trunc-then-empty-next=0 of 29899 pages | StartAfter past end: items=0 trunc=false
+[seaweedfs] DEL: ok 25022 keys in 26 batches, per-key errors=0, left after batches=0, prefix empty=true
+[seaweedfs] requests=29901
+[aws] PUT: 25008 keys (25000 core + 8 mixed), failures=0
+[aws] LV1-1000: ok jobs=1 pages=1
+[aws] LV2-1000: ok jobs=50 pages=50
+[aws] LV3-1000: ok jobs=2500 pages=2500
+[aws] LV1-7: ok jobs=1 pages=8
+[aws] LV2-7: ok jobs=50 pages=401
+[aws] LV3-7: ok jobs=2500 pages=5000
+[aws] LV1-1: ok jobs=1 pages=50
+[aws] LV2-1: ok jobs=50 pages=2508
+[aws] LV3-1: ok jobs=400 pages=4000
+[aws] LV3-10: ok jobs=2500 pages=2500
+[aws] FLAT-1000: ok jobs=1 pages=26
+[aws] FLAT-7: ok jobs=1 pages=3573
+[aws] MIX-7: ok jobs=1 pages=9
+[aws] MIX-7 detail: MaxKeys=7 counts CommonPrefixes+Contents joint: pages=9, max items/page=7, pages over 7=0, non-final pages under 7=0, pages holding both kinds=4, max KeyCount=7
+[aws] SA-CP: ANOMALY dup=0 gap=50 unexpected=0 order=0 err=0 jobs=50 pages=50 | 50 StartAfter values; first returned entry equals the StartAfter CommonPrefix itself in 0, differs in 50
+[aws]   ANOM SA-CP sa=a/: missing "\"a/\""
+[aws]   ANOM SA-CP sa=a-/: missing "\"a-/\""
+[aws]   ANOM SA-CP sa=a0/: missing "\"a0/\""
+[aws]   ANOM SA-CP sa=A/: missing "\"A/\""
+[aws]   ANOM SA-CP sa=é/: missing "\"é/\""
+[aws]   ANOM SA-CP sa=é/: missing "\"é/\""
+[aws]   ANOM SA-CP sa=s p/: missing "\"s p/\""
+[aws]   ANOM SA-CP sa=t~/: missing "\"t~/\""
+[aws]   ANOM SA-CP sa=f00/: missing "\"f00/\""
+[aws]   ANOM SA-CP sa=f01/: missing "\"f01/\""
+[aws] SA-CPMAX: ok jobs=50 pages=50 | 50 StartAfter values; first returned entry equals the StartAfter CommonPrefix itself in 0, differs in 50
+[aws] SA-KEY: ok jobs=2500 pages=2500
+[aws] CUR-L1-7: ok jobs=1 pages=8
+[aws] CUR-L2-7: ok jobs=50 pages=401
+[aws] CUR-L3-7: ok jobs=2500 pages=5000
+[aws] CUR-L3-1: ok jobs=64 pages=640
+[aws] TOK-REPLAY: 104 of 382 replays identical (page 0 re-request, and each token re-issued twice); level-1 page-1 token len=77 sha256[:8]=29384b79; tokens repeated within one listing=0; tokens embedding the last key in plain, base64 or hex=0
+[aws]   ANOM TOK-REPLAY page 0 re-request differs from first request
+[aws]   ANOM TOK-REPLAY page 0 re-request differs from first request
+[aws]   ANOM TOK-REPLAY page 0 re-request differs from first request
+[aws]   ANOM TOK-REPLAY page 0 re-request differs from first request
+[aws]   ANOM TOK-REPLAY page 0 re-request differs from first request
+[aws]   ANOM TOK-REPLAY page 0 re-request differs from first request
+[aws]   ANOM TOK-REPLAY page 0 re-request differs from first request
+[aws]   ANOM TOK-REPLAY page 0 re-request differs from first request
+[aws]   ANOM TOK-REPLAY page 0 re-request differs from first request
+[aws]   ANOM TOK-REPLAY page 0 re-request differs from first request
+[aws] TOK-MAXKEYS: accepted, continues at the same position
+[aws] TOK-PREFIX: accepted items=0 first-is-start-of-new-prefix=false
+[aws] SA+TOK: early=other late=other
+[aws] MUT-TOK: accepted; added-after seen 3/3, added-before seen 0/3, original-after missing 0, repeats 0
+[aws] MUT-SA: accepted; added-after seen 3/3, added-before seen 0/3, original-after missing 0, repeats 0
+[aws] EMPTY: never; trunc-with-empty-page=0 trunc-then-empty-next=0 of 29899 pages | StartAfter past end: items=0 trunc=false
+[aws] DEL: ok 25022 keys in 26 batches, per-key errors=0, left after batches=0, prefix empty=true
+[aws] requests=29901
+[r2] PUT: 25008 keys (25000 core + 8 mixed), failures=0
+[r2] LV1-1000: ANOMALY dup=0 gap=1 unexpected=0 order=1 err=0 jobs=1 pages=1
+[r2]   ANOM LV1-1000 : page 0 unsorted within CommonPrefixes or Contents
+[r2]   ANOM LV1-1000 : missing "\"é/\""
+[r2] LV2-1000: ANOMALY dup=0 gap=84 unexpected=0 order=49 err=1 jobs=50 pages=49
+[r2]   ANOM LV2-1000 f07/: page 0 unsorted within CommonPrefixes or Contents
+[r2]   ANOM LV2-1000 f07/: missing "\"f07/é/\""
+[r2]   ANOM LV2-1000 a-/: page 0 unsorted within CommonPrefixes or Contents
+[r2]   ANOM LV2-1000 a-/: missing "\"a-/é/\""
+[r2]   ANOM LV2-1000 f01/: page 0 unsorted within CommonPrefixes or Contents
+[r2]   ANOM LV2-1000 f01/: missing "\"f01/é/\""
+[r2]   ANOM LV2-1000 é/: page 0 unsorted within CommonPrefixes or Contents
+[r2]   ANOM LV2-1000 t~/: page 0 unsorted within CommonPrefixes or Contents
+[r2]   ANOM LV2-1000 f03/: page 0 unsorted within CommonPrefixes or Contents
+[r2]   ANOM LV2-1000 f06/: page 0 unsorted within CommonPrefixes or Contents
+[r2] LV3-1000: ANOMALY dup=0 gap=3394 unexpected=35 order=2402 err=85 jobs=2500 pages=2415
+[r2]   ANOM LV3-1000 a/f03/: page 0 unsorted within CommonPrefixes or Contents
+[r2]   ANOM LV3-1000 a/f03/: missing "\"a/f03/é\""
+[r2]   ANOM LV3-1000 a/A/: page 0 unsorted within CommonPrefixes or Contents
+[r2]   ANOM LV3-1000 a/A/: missing "\"a/A/é\""
+[r2]   ANOM LV3-1000 a/f07/: page 0 unsorted within CommonPrefixes or Contents
+[r2]   ANOM LV3-1000 a/f07/: missing "\"a/f07/é\""
+[r2]   ANOM LV3-1000 a/a/: page 0 unsorted within CommonPrefixes or Contents
+[r2]   ANOM LV3-1000 a/a/: missing "\"a/a/é\""
+[r2]   ANOM LV3-1000 a/a-/: page 0 unsorted within CommonPrefixes or Contents
+[r2]   ANOM LV3-1000 a/a-/: missing "\"a/a-/é\""
+[r2] LV1-7: ANOMALY dup=0 gap=1 unexpected=0 order=1 err=0 jobs=1 pages=8
+[r2]   ANOM LV1-7 : page 6 unsorted within CommonPrefixes or Contents
+[r2]   ANOM LV1-7 : missing "\"é/\""
+[r2] LV2-7: ANOMALY dup=0 gap=100 unexpected=0 order=47 err=1 jobs=50 pages=392
+[r2]   ANOM LV2-7 f01/: page 6 unsorted within CommonPrefixes or Contents
+[r2]   ANOM LV2-7 f01/: missing "\"f01/é/\""
+[r2]   ANOM LV2-7 a/: page 7 unsorted within CommonPrefixes or Contents
+[r2]   ANOM LV2-7 a/: missing "\"a/é\""
+[r2]   ANOM LV2-7 a/: missing "\"a/é/\""
+[r2]   ANOM LV2-7 f03/: page 6 unsorted within CommonPrefixes or Contents
+[r2]   ANOM LV2-7 f03/: missing "\"f03/é/\""
+[r2]   ANOM LV2-7 A/: missing "\"A/é/\""
+[r2]   ANOM LV2-7 s p/: page 6 unsorted within CommonPrefixes or Contents
+[r2]   ANOM LV2-7 s p/: missing "\"s p/é/\""
+[r2] LV3-7: ANOMALY dup=0 gap=3409 unexpected=22 order=3694 err=97 jobs=2500 pages=4804
+[r2]   ANOM LV3-7 a/é/: page 0 unsorted within CommonPrefixes or Contents
+[r2]   ANOM LV3-7 a/é/: unexpected "\"a/é//\""
+[r2]   ANOM LV3-7 a/é/: missing "\"a/é/A\""
+[r2]   ANOM LV3-7 a/é/: missing "\"a/é/Z\""
+[r2]   ANOM LV3-7 a/é/: missing "\"a/é/a\""
+[r2]   ANOM LV3-7 a/é/: missing "\"a/é/a-\""
+[r2]   ANOM LV3-7 a/é/: missing "\"a/é/a0\""
+[r2]   ANOM LV3-7 a/é/: missing "\"a/é/b\""
+[r2]   ANOM LV3-7 a/é/: missing "\"a/é/s p\""
+[r2]   ANOM LV3-7 a/é/: missing "\"a/é/é\""
+[r2] LV1-1: ANOMALY dup=0 gap=1 unexpected=0 order=0 err=0 jobs=1 pages=50
+[r2]   ANOM LV1-1 : missing "\"é/\""
+[r2] LV2-1: ANOMALY dup=73001 gap=100 unexpected=1 order=0 err=1 jobs=50 pages=75458
+[r2]   ANOM LV2-1 é/: missing "\"é/é/\""
+[r2]   ANOM LV2-1 a-/: missing "\"a-/é/\""
+[r2]   ANOM LV2-1 f04/: missing "\"f04/é/\""
+[r2]   ANOM LV2-1 A/: missing "\"A/é/\""
+[r2]   ANOM LV2-1 f00/: missing "\"f00/é/\""
+[r2]   ANOM LV2-1 t~/: missing "\"t~/é/\""
+[r2]   ANOM LV2-1 f05/: missing "\"f05/é/\""
+[r2]   ANOM LV2-1 f01/: missing "\"f01/é/\""
+[r2]   ANOM LV2-1 s p/: missing "\"s p/é/\""
+[r2]   ANOM LV2-1 f07/: missing "\"f07/é/\""
+[r2] LV3-1: ANOMALY dup=0 gap=4000 unexpected=0 order=0 err=400 jobs=400 pages=0
+[r2]   ANOM LV3-1 a/t~/: error "status=0 code="
+[r2]   ANOM LV3-1 a/t~/: missing "\"a/t~/A\""
+[r2]   ANOM LV3-1 a/t~/: missing "\"a/t~/Z\""
+[r2]   ANOM LV3-1 a/t~/: missing "\"a/t~/a\""
+[r2]   ANOM LV3-1 a/t~/: missing "\"a/t~/a-\""
+[r2]   ANOM LV3-1 a/t~/: missing "\"a/t~/a0\""
+[r2]   ANOM LV3-1 a/t~/: missing "\"a/t~/b\""
+[r2]   ANOM LV3-1 a/t~/: missing "\"a/t~/é\""
+[r2]   ANOM LV3-1 a/t~/: missing "\"a/t~/s p\""
+[r2]   ANOM LV3-1 a/t~/: missing "\"a/t~/t~\""
+[r2] LV3-10: ANOMALY dup=0 gap=7460 unexpected=24 order=1949 err=541 jobs=2500 pages=1959
+[r2]   ANOM LV3-10 a/f03/: error "status=0 code="
+[r2]   ANOM LV3-10 a/f03/: missing "\"a/f03/A\""
+[r2]   ANOM LV3-10 a/f03/: missing "\"a/f03/Z\""
+[r2]   ANOM LV3-10 a/f03/: missing "\"a/f03/a\""
+[r2]   ANOM LV3-10 a/f03/: missing "\"a/f03/a-\""
+[r2]   ANOM LV3-10 a/f03/: missing "\"a/f03/a0\""
+[r2]   ANOM LV3-10 a/f03/: missing "\"a/f03/b\""
+[r2]   ANOM LV3-10 a/f03/: missing "\"a/f03/é\""
+[r2]   ANOM LV3-10 a/f03/: missing "\"a/f03/s p\""
+[r2]   ANOM LV3-10 a/f03/: missing "\"a/f03/t~\""
+[r2] FLAT-1000: ANOMALY dup=0 gap=3392 unexpected=0 order=22 err=0 jobs=1 pages=22
+[r2]   ANOM FLAT-1000 : page 0 unsorted within CommonPrefixes or Contents
+[r2]   ANOM FLAT-1000 : page 1 unsorted within CommonPrefixes or Contents
+[r2]   ANOM FLAT-1000 : page 2 unsorted within CommonPrefixes or Contents
+[r2]   ANOM FLAT-1000 : page 3 unsorted within CommonPrefixes or Contents
+[r2]   ANOM FLAT-1000 : page 4 unsorted within CommonPrefixes or Contents
+[r2]   ANOM FLAT-1000 : page 5 unsorted within CommonPrefixes or Contents
+[r2]   ANOM FLAT-1000 : page 6 unsorted within CommonPrefixes or Contents
+[r2]   ANOM FLAT-1000 : page 7 unsorted within CommonPrefixes or Contents
+[r2]   ANOM FLAT-1000 : page 8 unsorted within CommonPrefixes or Contents
+[r2]   ANOM FLAT-1000 : page 9 unsorted within CommonPrefixes or Contents
+[r2] FLAT-7: ANOMALY dup=0 gap=3392 unexpected=0 order=2642 err=0 jobs=1 pages=3088
+[r2]   ANOM FLAT-7 : page 0 unsorted within CommonPrefixes or Contents
+[r2]   ANOM FLAT-7 : page 1 unsorted within CommonPrefixes or Contents
+[r2]   ANOM FLAT-7 : page 2 unsorted within CommonPrefixes or Contents
+[r2]   ANOM FLAT-7 : page 3 unsorted within CommonPrefixes or Contents
+[r2]   ANOM FLAT-7 : page 4 unsorted within CommonPrefixes or Contents
+[r2]   ANOM FLAT-7 : page 5 unsorted within CommonPrefixes or Contents
+[r2]   ANOM FLAT-7 : page 6 unsorted within CommonPrefixes or Contents
+[r2]   ANOM FLAT-7 : page 8 unsorted within CommonPrefixes or Contents
+[r2]   ANOM FLAT-7 : page 9 unsorted within CommonPrefixes or Contents
+[r2]   ANOM FLAT-7 : page 10 unsorted within CommonPrefixes or Contents
+[r2] MIX-7: ANOMALY dup=0 gap=2 unexpected=0 order=1 err=0 jobs=1 pages=8
+[r2]   ANOM MIX-7 a/: page 7 unsorted within CommonPrefixes or Contents
+[r2]   ANOM MIX-7 a/: missing "\"a/é\""
+[r2]   ANOM MIX-7 a/: missing "\"a/é/\""
+[r2] MIX-7 detail: MaxKeys=7 counts CommonPrefixes+Contents joint: pages=8, max items/page=7, pages over 7=0, non-final pages under 7=0, pages holding both kinds=3, max KeyCount=7
+[r2] SA-CP: ANOMALY dup=0 gap=144 unexpected=44 order=47 err=0 jobs=50 pages=50 | 50 StartAfter values; first returned entry equals the StartAfter CommonPrefix itself in 0, differs in 50
+[r2]   ANOM SA-CP sa=a/: page 0 unsorted within CommonPrefixes or Contents
+[r2]   ANOM SA-CP sa=a/: missing "\"a/\""
+[r2]   ANOM SA-CP sa=a/: missing "\"a0/\""
+[r2]   ANOM SA-CP sa=a/: missing "\"é/\""
+[r2]   ANOM SA-CP sa=a-/: page 0 unsorted within CommonPrefixes or Contents
+[r2]   ANOM SA-CP sa=a-/: missing "\"a-/\""
+[r2]   ANOM SA-CP sa=a-/: missing "\"é/\""
+[r2]   ANOM SA-CP sa=a0/: page 0 unsorted within CommonPrefixes or Contents
+[r2]   ANOM SA-CP sa=a0/: missing "\"a0/\""
+[r2]   ANOM SA-CP sa=a0/: missing "\"é/\""
+[r2] SA-CPMAX: ANOMALY dup=0 gap=94 unexpected=44 order=47 err=0 jobs=50 pages=50 | 50 StartAfter values; first returned entry equals the StartAfter CommonPrefix itself in 0, differs in 50
+[r2]   ANOM SA-CPMAX sa=a/􏿿: page 0 unsorted within CommonPrefixes or Contents
+[r2]   ANOM SA-CPMAX sa=a/􏿿: missing "\"a0/\""
+[r2]   ANOM SA-CPMAX sa=a/􏿿: missing "\"é/\""
+[r2]   ANOM SA-CPMAX sa=a-/􏿿: page 0 unsorted within CommonPrefixes or Contents
+[r2]   ANOM SA-CPMAX sa=a-/􏿿: missing "\"é/\""
+[r2]   ANOM SA-CPMAX sa=a0/􏿿: page 0 unsorted within CommonPrefixes or Contents
+[r2]   ANOM SA-CPMAX sa=a0/􏿿: missing "\"é/\""
+[r2]   ANOM SA-CPMAX sa=A/􏿿: page 0 unsorted within CommonPrefixes or Contents
+[r2]   ANOM SA-CPMAX sa=A/􏿿: missing "\"é/\""
+[r2]   ANOM SA-CPMAX sa=é/􏿿: missing "\"f00/\""
+[r2] SA-KEY: ANOMALY dup=0 gap=2896 unexpected=2433 order=1297 err=85 jobs=2500 pages=2500
+[r2]   ANOM SA-KEY sa-key a/f04/: unexpected "\"a/f04/a\""
+[r2]   ANOM SA-KEY sa-key a/f04/: missing "\"a/f04/é\""
+[r2]   ANOM SA-KEY sa-key a/a/: unexpected "\"a/a/a\""
+[r2]   ANOM SA-KEY sa-key a/a/: missing "\"a/a/é\""
+[r2]   ANOM SA-KEY sa-key a/a-/: unexpected "\"a/a-/a\""
+[r2]   ANOM SA-KEY sa-key a/a-/: missing "\"a/a-/é\""
+[r2]   ANOM SA-KEY sa-key a/a0/: page 0 unsorted within CommonPrefixes or Contents
+[r2]   ANOM SA-KEY sa-key a/a0/: unexpected "\"a/a0/a\""
+[r2]   ANOM SA-KEY sa-key a/a0/: missing "\"a/a0/é\""
+[r2]   ANOM SA-KEY sa-key a/f01/: unexpected "\"a/f01/a\""
+[r2] CUR-L1-7: ANOMALY dup=1 gap=1 unexpected=0 order=1 err=0 jobs=1 pages=8
+[r2]   ANOM CUR-L1-7 : page 6 unsorted within CommonPrefixes or Contents
+[r2]   ANOM CUR-L1-7 : duplicate "\"é/\"" x2
+[r2]   ANOM CUR-L1-7 : missing "\"é/\""
+[r2] CUR-L2-7: ANOMALY dup=49 gap=86 unexpected=0 order=49 err=1 jobs=50 pages=393
+[r2]   ANOM CUR-L2-7 A/: missing "\"A/é/\""
+[r2]   ANOM CUR-L2-7 a-/: page 6 unsorted within CommonPrefixes or Contents
+[r2]   ANOM CUR-L2-7 a-/: duplicate "\"a-/é/\"" x2
+[r2]   ANOM CUR-L2-7 a-/: missing "\"a-/é/\""
+[r2]   ANOM CUR-L2-7 a0/: page 6 unsorted within CommonPrefixes or Contents
+[r2]   ANOM CUR-L2-7 a0/: duplicate "\"a0/é/\"" x2
+[r2]   ANOM CUR-L2-7 a0/: missing "\"a0/é/\""
+[r2]   ANOM CUR-L2-7 é/: page 6 unsorted within CommonPrefixes or Contents
+[r2]   ANOM CUR-L2-7 é/: duplicate "\"é/é/\"" x2
+[r2]   ANOM CUR-L2-7 a/: page 1 unsorted within CommonPrefixes or Contents
+[r2] CUR-L3-7: ANOMALY dup=17 gap=3409 unexpected=22 order=3694 err=97 jobs=2500 pages=4805
+[r2]   ANOM CUR-L3-7 a/é/: page 0 unsorted within CommonPrefixes or Contents
+[r2]   ANOM CUR-L3-7 a/é/: unexpected "\"a/é//\""
+[r2]   ANOM CUR-L3-7 a/é/: missing "\"a/é/A\""
+[r2]   ANOM CUR-L3-7 a/é/: missing "\"a/é/Z\""
+[r2]   ANOM CUR-L3-7 a/é/: missing "\"a/é/a\""
+[r2]   ANOM CUR-L3-7 a/é/: missing "\"a/é/a-\""
+[r2]   ANOM CUR-L3-7 a/é/: missing "\"a/é/a0\""
+[r2]   ANOM CUR-L3-7 a/é/: missing "\"a/é/b\""
+[r2]   ANOM CUR-L3-7 a/é/: missing "\"a/é/s p\""
+[r2]   ANOM CUR-L3-7 a/é/: missing "\"a/é/é\""
+signal: interrupt

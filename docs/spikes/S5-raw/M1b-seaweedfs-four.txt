@@ -1,0 +1,28 @@
+{
+  "Case": "M1b",
+  "Target": "seaweedfs",
+  "Load": "four",
+  "OK": false,
+  "Outcome": "operation error S3: PutObject, compute input header checksum failed, unseekable stream is not supported without TLS and trailing checksum",
+  "WallSec": 0.00499841,
+  "CgroupPeakMiB": 5.96484375,
+  "ProxyMaxRSSMiB": 10.25390625,
+  "ClientMaxRSSMiB": 9.72265625,
+  "NumGC": 0,
+  "GCCPUFraction": 0,
+  "PartsPerUpload": null,
+  "Uploads": [
+    "q0: HTTP 502",
+    "q1: HTTP 502",
+    "q2: HTTP 502",
+    "q3: HTTP 502"
+  ],
+  "HandlerLog": [
+    "spike/s5/20261208T094153/M1b-four/q2: 502 operation error S3: PutObject, compute input header checksum failed, unseekable stream is not supported without TLS and trailing checksum (parts started 1)",
+    "spike/s5/20261208T094153/M1b-four/q0: 502 operation error S3: PutObject, compute input header checksum failed, unseekable stream is not supported without TLS and trailing checksum (parts started 1)",
+    "spike/s5/20261208T094153/M1b-four/q1: 502 operation error S3: PutObject, compute input header checksum failed, unseekable stream is not supported without TLS and trailing checksum (parts started 1)",
+    "spike/s5/20261208T094153/M1b-four/q3: 502 operation error S3: PutObject, compute input header checksum failed, unseekable stream is not supported without TLS and trailing checksum (parts started 1)"
+  ],
+  "AbortCheck": null
+}
+container-exit-code=0 oom-killed=false memory-limit=128m GOMEMLIMIT=100MiB

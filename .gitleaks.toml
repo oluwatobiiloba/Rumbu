@@ -1,0 +1,3 @@
+# Extend gitleaks' built-in rules; add project allowlists below only with a reason.
+[extend]
+useDefault = true
