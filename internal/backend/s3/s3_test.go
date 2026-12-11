@@ -171,25 +171,38 @@ func TestNotModifiedCarriesETag(t *testing.T) {
 }
 
 func TestErrorStringRedactsURL(t *testing.T) {
-	d, err := newDriver(Config{
-		Endpoint: "http://127.0.0.1:1", Region: "us-east-1", Bucket: "bucket-canary-name", PathStyle: true,
-		AccessKeyID: testKeyID, SecretAccessKey: "fakefakefakefakefakefakefakefakefakefake",
-	}, noRetry)
-	if err != nil {
-		t.Fatal(err)
+	cases := []struct {
+		name      string
+		endpoint  string
+		pathStyle bool
+	}{
+		{"path style refused port", "http://127.0.0.1:1", true},
+		{"virtual-hosted unresolvable host", "http://rumbu-test.invalid", false},
+		{"path style unresolvable host", "http://rumbu-test.invalid", true},
 	}
-	start := time.Now()
-	_, err = d.Get(context.Background(), mustKey(t, "kyc/canary-7f3a9c2e.pdf"), backend.GetOptions{})
-	if !errors.Is(err, backend.ErrUnavailable) {
-		t.Fatalf("err = %v, want ErrUnavailable", err)
-	}
-	if time.Since(start) > 3*time.Second {
-		t.Errorf("took %v, want a fast refusal", time.Since(start))
-	}
-	for _, leak := range []string{"canary-7f3a9c2e", "kyc%2F", "kyc/", "bucket-canary-name"} {
-		if strings.Contains(err.Error(), leak) {
-			t.Errorf("error string %q contains %q", err.Error(), leak)
-		}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			d, err := newDriver(Config{
+				Endpoint: c.endpoint, Region: "us-east-1", Bucket: "bucket-canary-name", PathStyle: c.pathStyle,
+				AccessKeyID: testKeyID, SecretAccessKey: "fakefakefakefakefakefakefakefakefakefake",
+			}, noRetry)
+			if err != nil {
+				t.Fatal(err)
+			}
+			start := time.Now()
+			_, err = d.Get(context.Background(), mustKey(t, "kyc/canary-7f3a9c2e.pdf"), backend.GetOptions{})
+			if !errors.Is(err, backend.ErrUnavailable) {
+				t.Fatalf("err = %v, want ErrUnavailable", err)
+			}
+			if time.Since(start) > 3*time.Second {
+				t.Errorf("took %v, want a fast failure", time.Since(start))
+			}
+			for _, leak := range []string{"canary-7f3a9c2e", "kyc%2F", "kyc/", "bucket-canary-name", "rumbu-test", "127.0.0.1"} {
+				if strings.Contains(err.Error(), leak) {
+					t.Errorf("error string %q contains %q", err.Error(), leak)
+				}
+			}
+		})
 	}
 }
 

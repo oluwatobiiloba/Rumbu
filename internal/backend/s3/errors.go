@@ -7,7 +7,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"strings"
 
 	"github.com/aws/smithy-go"
 	smithyhttp "github.com/aws/smithy-go/transport/http"
@@ -62,7 +61,7 @@ func mapError(op string, err error) *backend.Error {
 	var ue *url.Error
 	if errors.As(err, &ue) {
 		e.Kind = backend.ErrUnavailable
-		e.Cause = ue.Op + ": " + strings.ReplaceAll(ue.Err.Error(), ue.URL, "[url]")
+		e.Cause = ue.Op + ": " + netClass(ue)
 		return e
 	}
 	var ne net.Error
@@ -74,6 +73,23 @@ func mapError(op string, err error) *backend.Error {
 	e.Kind = backend.ErrBackend
 	e.Cause = fmt.Sprintf("%T", err)
 	return e
+}
+
+// netClass reduces a transport error to a fixed word. The inner text can
+// carry the request host, which in virtual-hosted style includes the bucket,
+// so it is never copied.
+func netClass(ue *url.Error) string {
+	var dns *net.DNSError
+	var op *net.OpError
+	switch {
+	case errors.As(ue, &dns):
+		return "dns lookup failed"
+	case ue.Timeout():
+		return "timeout"
+	case errors.As(ue, &op):
+		return op.Op + " failed"
+	}
+	return "network error"
 }
 
 // apiCode returns the provider's error code when it looks like one.

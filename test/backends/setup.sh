@@ -38,10 +38,10 @@ for _ in $(seq 1 60); do
 done
 # "already exists" counts as success; any other failure stops the script.
 if ! OUT=$($S sh -c 'echo "s3.bucket.create -name rumbu-ci" | weed shell -master=localhost:9333' 2>&1); then
-  printf '%s\n' "$OUT" | grep -qi 'already exist' || { echo "seaweedfs bucket create failed" >&2; exit 1; }
+  grep -qi 'already exist' <<<"$OUT" || { echo "seaweedfs bucket create failed" >&2; exit 1; }
 fi
 LIST=$($S sh -c 'echo "s3.bucket.list" | weed shell -master=localhost:9333' 2>&1)
-printf '%s\n' "$LIST" | grep -q 'rumbu-ci' || { echo "seaweedfs bucket rumbu-ci is missing" >&2; exit 1; }
+grep -q 'rumbu-ci' <<<"$LIST" || { echo "seaweedfs bucket rumbu-ci is missing" >&2; exit 1; }
 
 INFO=$($G key info rumbu-ci --show-secret)
 AK=$(printf '%s\n' "$INFO" | awk -F: '/Key ID/ {gsub(/ /,"",$2); print $2}')

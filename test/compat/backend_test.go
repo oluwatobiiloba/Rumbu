@@ -60,6 +60,11 @@ func TestBackendAbortMultipartLeavesNoUpload(t *testing.T) {
 			if err != nil {
 				t.Fatalf("CreateMultipart: %v", err)
 			}
+			t.Cleanup(func() {
+				c, cancel := context.WithTimeout(context.Background(), time.Minute)
+				defer cancel()
+				_ = d.AbortMultipart(c, k, id) // already aborted on success
+			})
 			part := bytes.Repeat([]byte{7}, 5<<20)
 			if _, err := d.UploadPart(ctx, k, id, 1, bytes.NewReader(part), int64(len(part))); err != nil {
 				t.Fatalf("UploadPart: %v", err)
@@ -116,6 +121,15 @@ func TestS4BKeyRoundTrip(t *testing.T) {
 	// refuse the two 1,024-byte keys. Their outcome is recorded, not asserted;
 	// every other key must round-trip.
 	isLong := func(raw string) bool { return len(raw) > 500 }
+	// refusal is the exact error observed for each target; anything else on a
+	// long key fails the test.
+	refusal := map[string]struct {
+		kind  error
+		cause string
+	}{
+		"garage":    {backend.ErrUnavailable, "ServiceUnavailable"},
+		"seaweedfs": {backend.ErrBackend, "KeyTooLongError"},
+	}
 	for _, target := range targetList(t) {
 		t.Run(target, func(t *testing.T) {
 			d := newDriver(t, target)
@@ -141,7 +155,9 @@ func TestS4BKeyRoundTrip(t *testing.T) {
 					t.Cleanup(func() { _ = d.Delete(context.Background(), k) })
 					want := []byte("payload-" + newUUID(t))
 					if _, err := d.Put(ctx, k, bytes.NewReader(want), int64(len(want)), backend.PutOptions{}); err != nil {
-						if isLong(raw) {
+						var be *backend.Error
+						want, known := refusal[target]
+						if isLong(raw) && known && errors.As(err, &be) && errors.Is(be.Kind, want.kind) && be.Cause == want.cause {
 							t.Logf("OBSERVED %s: %d-byte key refused by the backend: %v", target, len(raw), err)
 							return
 						}
