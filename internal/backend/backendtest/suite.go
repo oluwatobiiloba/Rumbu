@@ -189,6 +189,9 @@ func testRange206(t *testing.T, e *env) {
 	if got.Range == nil || *got.Range != (backend.ContentRange{Start: 10, End: 19, Total: 100}) {
 		t.Fatalf("Range = %+v", got.Range)
 	}
+	if got.Info.Size != 100 {
+		t.Fatalf("Info.Size = %d on a ranged Get, want the whole object size 100", got.Info.Size)
+	}
 	if !bytes.Equal(drain(t, got), data[10:20]) {
 		t.Fatal("range body differs")
 	}
@@ -233,6 +236,12 @@ func testMultipart(t *testing.T, e *env) {
 	if err != nil {
 		t.Fatalf("CreateMultipart: %v", err)
 	}
+	t.Cleanup(func() {
+		c, cancel := context.WithTimeout(context.Background(), opTimeout)
+		defer cancel()
+		// Ignored: after a successful complete or abort the upload is gone.
+		_ = e.b.AbortMultipart(c, k, id)
+	})
 	p1, p2 := pattern(minPart), []byte{0x42}
 	e1, err := e.b.UploadPart(ctx(t), k, id, 1, bytes.NewReader(p1), int64(len(p1)))
 	if err != nil || !looksLikeETag(e1) {
@@ -264,6 +273,12 @@ func testAbortMultipart(t *testing.T, e *env) {
 	if err != nil {
 		t.Fatalf("CreateMultipart: %v", err)
 	}
+	t.Cleanup(func() {
+		c, cancel := context.WithTimeout(context.Background(), opTimeout)
+		defer cancel()
+		// Ignored: after a successful complete or abort the upload is gone.
+		_ = e.b.AbortMultipart(c, k, id)
+	})
 	part := pattern(minPart)
 	if _, err := e.b.UploadPart(ctx(t), k, id, 1, bytes.NewReader(part), int64(len(part))); err != nil {
 		t.Fatalf("UploadPart: %v", err)

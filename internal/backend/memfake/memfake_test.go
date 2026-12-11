@@ -161,6 +161,9 @@ func TestRanges(t *testing.T) {
 		if _, err := buf.ReadFrom(o.Body); err != nil {
 			t.Fatal(err)
 		}
+		if o.Info.Size != 10 {
+			t.Fatalf("%q: Info.Size = %d, want 10", tt.rng, o.Info.Size)
+		}
 		if buf.String() != tt.want || (tt.cr == nil) != (o.Range == nil) || (tt.cr != nil && *o.Range != *tt.cr) {
 			t.Fatalf("%q: body %q range %+v", tt.rng, buf.String(), o.Range)
 		}
