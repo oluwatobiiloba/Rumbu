@@ -133,7 +133,7 @@ func Load(environ []string, readFile func(string) ([]byte, error), hostname stri
 		if !ok {
 			return nil, nil, fmt.Errorf("%s: unknown variable", env)
 		}
-		if name != "" {
+		if strings.Contains(f.tmpl, "<NAME>") {
 			if _, err := NameFromEnv(name); err != nil {
 				return nil, nil, envErr(env, err)
 			}
@@ -159,7 +159,7 @@ func Load(environ []string, readFile func(string) ([]byte, error), hostname stri
 			v = strings.TrimSuffix(string(b), "\n")
 		}
 		name := ""
-		if it.name != "" {
+		if strings.Contains(it.field.tmpl, "<NAME>") {
 			name, _ = NameFromEnv(it.name)
 		}
 		if err := it.field.set(l, name, v); err != nil {

@@ -127,7 +127,7 @@ var fieldList = []*field{
 				return fmt.Errorf("element %d is empty", i+1)
 			case p == "*":
 				return errors.New("* must be the only value")
-			case strings.HasPrefix(p, ".rumbu/"):
+			case strings.HasPrefix(p, ".rumbu/") || strings.HasPrefix(".rumbu/", p):
 				return fmt.Errorf("element %d is under the reserved .rumbu/ prefix", i+1)
 			}
 			if _, err := key.ParsePrefix(p); err != nil {
@@ -217,7 +217,7 @@ func checkEndpoint(v string) error {
 		return bad
 	}
 	u, err := url.Parse(v)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" ||
+	if err != nil || !strings.HasPrefix(v, u.Scheme+"://") || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" ||
 		u.User != nil || u.Path != "" || u.RawPath != "" || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" {
 		return bad
 	}

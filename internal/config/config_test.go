@@ -286,7 +286,7 @@ func TestStoreNameEnvRoundTrip(t *testing.T) {
 			t.Fatalf("%q gives ambiguous env %q", n, env)
 		}
 		back, err := NameFromEnv(env)
-		if err != nil || back != n {
+		if err != nil || back != n || EnvName(back) != env {
 			t.Fatalf("round trip %q -> %q -> %q, %v", n, env, back, err)
 		}
 		if prev, ok := seen[env]; ok && prev != n {
@@ -508,4 +508,39 @@ func TestScalars(t *testing.T) {
 
 func TestNonRumbuEnvIgnored(t *testing.T) {
 	mustLoad(t, with(devEnv(), "AWS_ACCESS_KEY_ID=x", "HOME=/root", "RUMBUX=1", "rumbu_foo=1")...)
+}
+
+func TestEmptyAndNonCanonicalNamesRefused(t *testing.T) {
+	_, hash := newKey(t)
+	for _, name := range []string{
+		"RUMBU_STORES____BUCKET", "RUMBU_API_KEYS____HASH",
+		"RUMBU_STORES__files__BUCKET", "RUMBU_STORES__Files__BUCKET", "RUMBU_STORES__A-B__BUCKET",
+		"RUMBU_API_KEYS__ci__HASH", "RUMBU_API_KEYS__C-I__SCOPES",
+	} {
+		_, _, err := load(t, with(devEnv(), name+"="+hash)...)
+		if err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("%s: want error naming the variable, got %v", name, err)
+		}
+	}
+	// FILES and files must not merge into one store.
+	wantErr(t, "RUMBU_STORES__files__REGION", with(devEnv(), "RUMBU_STORES__files__REGION=x")...)
+}
+
+func TestEndpointSchemeCase(t *testing.T) {
+	for _, ep := range []string{"HTTP://x", "Http://x", "HTTPS://x"} {
+		wantErr(t, "RUMBU_STORES__FILES__ENDPOINT", with(prodEnv(), "RUMBU_STORES__FILES__ENDPOINT="+ep)...)
+	}
+}
+
+func TestReservedPrefixes(t *testing.T) {
+	_, hash := newKey(t)
+	env := func(p string) []string {
+		return with(devEnv(), "RUMBU_API_KEYS__CI__HASH="+hash, "RUMBU_API_KEYS__CI__SCOPES=objects:read", "RUMBU_API_KEYS__CI__PREFIXES="+p)
+	}
+	for _, bad := range []string{".", ".r", ".rumbu", ".rumbu/", ".rumbu/x/"} {
+		wantErr(t, "RUMBU_API_KEYS__CI__PREFIXES", env(bad)...)
+	}
+	for _, ok := range []string{".rumbux/", ".config/", "a/.rumbu/"} {
+		mustLoad(t, env(ok)...)
+	}
 }

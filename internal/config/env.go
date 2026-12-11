@@ -21,8 +21,8 @@ func EnvName(store string) string {
 // the result is not a valid name.
 func NameFromEnv(env string) (string, error) {
 	n := strings.ReplaceAll(strings.ToLower(env), "_", "-")
-	if !validName(n) {
-		return "", fmt.Errorf("name %q does not match ^[a-z][a-z0-9]*(-[a-z0-9]+)*$ (at most 63 characters)", env)
+	if !validName(n) || EnvName(n) != env {
+		return "", fmt.Errorf("name %q is not a valid store name in env form (uppercase letters, digits and _, mapping to ^[a-z][a-z0-9]*(-[a-z0-9]+)*$, at most 63 characters)", env)
 	}
 	return n, nil
 }
