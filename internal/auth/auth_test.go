@@ -111,20 +111,33 @@ func TestVerifyAlwaysHashesOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	other, _ := mustGen(t)
-	calls := 0
-	orig := sum256
-	sum256 = func(b []byte) [32]byte { calls++; return orig(b) }
-	t.Cleanup(func() { sum256 = orig })
+	hashes, compares := 0, 0
+	var lastWant []byte
+	origSum, origCmp := sum256, ctCompare
+	sum256 = func(b []byte) [32]byte { hashes++; return origSum(b) }
+	ctCompare = func(x, y []byte) int {
+		compares++
+		lastWant = append([]byte(nil), y...)
+		return origCmp(x, y)
+	}
+	t.Cleanup(func() { sum256, ctCompare = origSum, origCmp })
 
-	for name, header := range map[string]string{
-		"unknown id":   "Bearer " + other,
-		"wrong secret": "Bearer " + k[:17] + other[17:],
-		"valid":        "Bearer " + k,
-	} {
-		calls = 0
-		v.Verify(header)
-		if calls != 1 {
-			t.Errorf("%s: %d hashes, want 1", name, calls)
+	cases := []struct {
+		name, header string
+		wantDummy    bool
+	}{
+		{"unknown id", "Bearer " + other, true},
+		{"wrong secret", "Bearer " + k[:17] + other[17:], false},
+		{"valid", "Bearer " + k, false},
+	}
+	for _, tc := range cases {
+		hashes, compares, lastWant = 0, 0, nil
+		v.Verify(tc.header)
+		if hashes != 1 || compares != 1 {
+			t.Errorf("%s: %d hashes, %d compares, want 1 and 1", tc.name, hashes, compares)
+		}
+		if got := bytes.Equal(lastWant, v.dummy[:]); got != tc.wantDummy {
+			t.Errorf("%s: compared against dummy = %v, want %v", tc.name, got, tc.wantDummy)
 		}
 	}
 }

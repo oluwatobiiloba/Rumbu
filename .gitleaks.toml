@@ -7,3 +7,9 @@ id = "rumbu-api-key"
 description = "Rumbu API key"
 regex = '''rmb_[a-z2-7]{12}_[a-z2-7]{52}'''
 keywords = ["rmb_"]
+
+# Fake credentials in this fixture are asserted to be redacted; scoped to one rule and one file.
+[[allowlists]]
+description = "Redaction test fixtures: fake credentials asserted to be redacted (spikes/harness/redact_test.go)"
+targetRules = ["generic-api-key"]
+paths = ['''^spikes/harness/redact_test\.go$''']

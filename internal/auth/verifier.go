@@ -8,6 +8,9 @@ import (
 	"github.com/oluwatobiiloba/rumbu/internal/key"
 )
 
+// ctCompare is the constant-time comparison; tests swap it to count calls.
+var ctCompare = subtle.ConstantTimeCompare
+
 // Entry is one configured API key.
 type Entry struct {
 	ID       string
@@ -84,7 +87,7 @@ func (v *Verifier) Verify(authorization string) (p Principal, keyID string, ok b
 	if found {
 		want = e.Hash
 	}
-	match := subtle.ConstantTimeCompare(got[:], want[:]) == 1
+	match := ctCompare(got[:], want[:]) == 1
 	if !found || !match {
 		return Principal{}, id, false
 	}
