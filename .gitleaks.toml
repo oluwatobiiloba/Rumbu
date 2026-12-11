@@ -1,3 +1,9 @@
 # Extend gitleaks' built-in rules; add project allowlists below only with a reason.
 [extend]
 useDefault = true
+
+[[rules]]
+id = "rumbu-api-key"
+description = "Rumbu API key"
+regex = '''rmb_[a-z2-7]{12}_[a-z2-7]{52}'''
+keywords = ["rmb_"]
