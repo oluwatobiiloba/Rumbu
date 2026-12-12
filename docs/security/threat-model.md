@@ -283,3 +283,26 @@ Accepted by the owner on 2026-12-09 with no vetoes (R35).
 10. **I-7** (UUIDv7 collisions) is my reading, not a stated guarantee.
 11. **Suggested decisions** in section 9 were proposals for the owner; the owner adopted all ten (R39).
 12. **Revisit points** are the overview's (before `0.5.0-beta.1` and v0.8). I add: before v0.7 (audit chain and erasure rely on listing completeness, SP14), and when b2 or gcs are first run (R40).
+
+## 11. alpha.1 evidence
+
+Section 10 is the earlier "My calls" list, so this section follows it. Each alpha.1 mitigation maps to the tests that prove it. Test names are `package.TestName`; scripts are named by path. Mitigations that ship later are marked.
+
+| ID | Test(s) |
+| --- | --- |
+| B1-1 | `auth.TestVerify`, `auth.TestVerifyAlwaysHashesOnce`; `httpapi.TestUnauthenticatedIdentical` |
+| B1-2 | `httpapi.TestCheckOrder` |
+| B1-12 | `transfer.TestBudgetExhausted`, `transfer.TestConcurrencyCap`, `transfer.TestTrickleClientTimesOut`, `transfer.TestBrokenBodyAborts`, `transfer.TestCancelWhileWaitingReleasesNothing`; `httpapi.TestSlowClient408`; gate `TestS5MP1GiB`, `TestS5MP4x256MiB`, `TestS5MP16x64MiB`, `TestS5Abort` (`test/gate`) |
+| B1-17 | `key.TestIsReserved`; `httpapi.TestCheckOrder` (reserved row) |
+| B1-18 | `httpapi.TestPrefixOnDecodedKey`, `httpapi.TestRawWire` (the list-cursor part is alpha.2) |
+| B3-1 | `config.TestPlainHTTPEndpointRefusedOutsideDev`; `scripts/image-check.sh` |
+| B3-5 | `httpapi.TestBackendErrorsNotRelayed`; `s3.TestErrorMapping` |
+| B3-6 | `config.TestSecretsNeverPrinted`, `config.TestValueAndFileRefused`; `s3.TestErrorStringRedactsURL` |
+| B3-7 | `httpapi.TestBackendErrorsNotRelayed` (503, never 404); `s3.TestErrorMappingTimeoutAndNetwork` (timeout and network errors map to unavailable); per-route timeouts are alpha.2 |
+| B3-8 | `httpapi.TestReady` |
+| B4-1 | `config.TestUnknownKeyRefused`, `config.TestEnvValuesNotExpanded` |
+| B4-3 | `config.TestDevValue`; `scripts/image-check.sh` |
+| B4-4 | `cmd.TestServeEndToEnd` (`config.load` line); `audit.TestConfigLoadLineExact` |
+| B4-6 | `config.TestAPIKeyEntries` (a raw `rmb_` key is refused), `config.TestFileSecretRead`; the gitleaks `rumbu-api-key` rule |
+| B4-7 | `config.TestMissingSecretRefusedOutsideDev` |
+| U10 | `config.TestPlainHTTPListenerWarning`; `cmd.TestServeEndToEnd` (warning line) |
