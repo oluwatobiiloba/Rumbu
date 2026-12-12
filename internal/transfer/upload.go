@@ -101,10 +101,6 @@ func (s *Service) Put(ctx context.Context, be backend.Backend, k key.Key, body i
 	}
 	meta.ID = s.newID()
 
-	if err := s.b.acquireSlot(ctx); err != nil {
-		return PutResult{}, err
-	}
-	defer s.b.releaseSlot()
 	if rd != nil {
 		defer func() { _ = rd.SetReadDeadline(time.Time{}) }()
 	}
@@ -140,6 +136,7 @@ type upload struct {
 	opts     backend.PutOptions
 
 	consumed int64
+	slotHeld bool
 	inflight chan struct{}
 	uploadID string
 
@@ -167,10 +164,15 @@ func (u *upload) failed() bool {
 
 func (u *upload) known() bool { return u.size >= 0 }
 
-func (u *upload) run(ctx context.Context) (backend.ObjectInfo, error) {
+func (u *upload) run(ctx context.Context) (out backend.ObjectInfo, err error) {
 	uctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	u.cancel = cancel
+	defer func() {
+		if u.slotHeld {
+			u.s.b.releaseSlot()
+		}
+	}()
 
 	p, ended, err := u.readPart(uctx, 1)
 	if err != nil {
@@ -186,6 +188,12 @@ func (u *upload) run(ctx context.Context) (backend.ObjectInfo, error) {
 		p.free()
 		return backend.ObjectInfo{}, err
 	}
+	completed := false
+	defer func() {
+		if !completed {
+			u.abort(ctx, err) // also runs on a panic, with err nil
+		}
+	}()
 	n := int32(1)
 	u.start(uctx, n, p)
 loop:
@@ -218,15 +226,14 @@ loop:
 	u.wg.Wait()
 
 	if u.err != nil {
-		u.abort(ctx, u.err)
 		return backend.ObjectInfo{}, u.err
 	}
 	slices.SortFunc(u.parts, func(a, b backend.CompletedPart) int { return int(a.Number) - int(b.Number) })
-	out, err := u.be.CompleteMultipart(uctx, u.k, u.uploadID, u.parts)
+	out, err = u.be.CompleteMultipart(uctx, u.k, u.uploadID, u.parts)
 	if err != nil {
-		u.abort(ctx, err)
 		return backend.ObjectInfo{}, err
 	}
+	completed = true
 	return out, nil
 }
 
@@ -259,7 +266,9 @@ func (u *upload) startHeld(ctx context.Context, n int32, p part) {
 func (u *upload) abort(reqCtx context.Context, cause error) {
 	actx, cancel := context.WithTimeout(context.Background(), u.s.l.AbortTimeout)
 	defer cancel()
-	_ = u.be.AbortMultipart(actx, u.k, u.uploadID)
+	if aerr := u.be.AbortMultipart(actx, u.k, u.uploadID); aerr != nil && u.s.b.h.AbortFailed != nil {
+		u.s.b.h.AbortFailed(aerr)
+	}
 	if h := u.s.b.h.Aborted; h != nil {
 		h(abortReason(reqCtx, cause))
 	}
@@ -291,20 +300,32 @@ func (u *upload) readPart(ctx context.Context, number int) (part, bool, error) {
 	}
 	if u.rd != nil {
 		_ = u.rd.SetReadDeadline(time.Now().Add(u.s.l.PartReadTimeout))
+		// Disarm as soon as the reads are done: a stale deadline would fire
+		// during the backend call and cancel the request.
+		defer func() { _ = u.rd.SetReadDeadline(time.Time{}) }()
 	}
 
 	pk := getBuf(&u.s.peeks, peekSize)
 	want := min(int64(peekSize), limit)
 	n, err := readFill(u.body, pk[:want])
-	if err = u.readErr(err, int64(n) < want); err != nil && !errors.Is(err, io.EOF) {
+	if err = u.readErr(err, int64(n) < limit); err != nil && !errors.Is(err, io.EOF) {
 		putBuf(&u.s.peeks, pk)
 		return part{}, false, err
 	}
 	u.consumed += int64(n)
-	eof := errors.Is(err, io.EOF) // unknown length only
+	eof := errors.Is(err, io.EOF)
 	if n > 0 && number > u.s.l.MaxParts {
 		putBuf(&u.s.peeks, pk)
 		return part{}, false, ErrTooLarge
+	}
+	// The slot is taken late (an idle connection holds nothing): once the
+	// first bytes have arrived and a backend write is certain.
+	if number == 1 {
+		if err := u.s.b.acquireSlot(ctx); err != nil {
+			putBuf(&u.s.peeks, pk)
+			return part{}, false, err
+		}
+		u.slotHeld = true
 	}
 	if eof || int64(n) == limit {
 		ended := eof || (u.known() && u.consumed == u.size)
@@ -317,16 +338,22 @@ func (u *upload) readPart(ctx context.Context, number int) (part, bool, error) {
 	}
 	buf := getBuf(&u.s.parts, u.partSize)
 	free := func() { putBuf(&u.s.parts, buf); u.s.b.release(u.partSize) }
+	handed := false
+	defer func() {
+		if !handed {
+			free() // error return or panic
+		}
+	}()
 	copy(buf, pk[:n])
 	putBuf(&u.s.peeks, pk)
 	m, err := readFill(u.body, buf[n:limit])
 	if err = u.readErr(err, int64(n+m) < limit); err != nil && !errors.Is(err, io.EOF) {
-		free()
 		return part{}, false, err
 	}
 	u.consumed += int64(m)
 	got := n + m
 	ended := errors.Is(err, io.EOF) || (u.known() && u.consumed == u.size)
+	handed = true
 	return part{data: buf[:got], free: free}, ended, nil
 }
 

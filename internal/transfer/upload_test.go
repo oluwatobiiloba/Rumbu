@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/google/uuid"
@@ -662,5 +663,141 @@ func TestAtMostTwoPartsInFlight(t *testing.T) {
 	release()
 	if err := <-done; err == nil {
 		t.Error("want an error from the cancelled upload")
+	}
+}
+
+// dlRec is a ReadDeadliner that records the last deadline set.
+type dlRec struct {
+	mu sync.Mutex
+	dl time.Time
+}
+
+func (d *dlRec) SetReadDeadline(t time.Time) error {
+	d.mu.Lock()
+	d.dl = t
+	d.mu.Unlock()
+	return nil
+}
+
+func (d *dlRec) armed() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return !d.dl.IsZero()
+}
+
+// opHook wraps a backend and reports whether the deadline was armed when the
+// final write call ran.
+type opHook struct {
+	backend.Backend
+	d     *dlRec
+	armed []bool
+}
+
+func (o *opHook) Put(ctx context.Context, k key.Key, body io.ReadSeeker, size int64, p backend.PutOptions) (backend.ObjectInfo, error) {
+	o.armed = append(o.armed, o.d.armed())
+	return o.Backend.Put(ctx, k, body, size, p)
+}
+
+func (o *opHook) CompleteMultipart(ctx context.Context, k key.Key, id string, parts []backend.CompletedPart) (backend.ObjectInfo, error) {
+	o.armed = append(o.armed, o.d.armed())
+	return o.Backend.CompleteMultipart(ctx, k, id, parts)
+}
+
+func TestDeadlineDisarmedBeforeFinalBackendCall(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		size int64
+	}{{"single put", 1024}, {"complete multipart", 9 * mib}} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := &dlRec{}
+			be := &opHook{Backend: memfake.New(), d: d}
+			s, _ := newSvc(testLimits(), Hooks{})
+			body, _ := patterned(tc.size)
+			if _, err := s.Put(context.Background(), be, mustKey(t, "dl"), oneReader(body), -1, "", access.WriteRequest{}, d); err != nil {
+				t.Fatal(err)
+			}
+			if len(be.armed) != 1 || be.armed[0] {
+				t.Fatalf("deadline armed during final call: %v", be.armed)
+			}
+		})
+	}
+}
+
+func TestKnownLengthEOFAtPeekBoundaryIsBroken(t *testing.T) {
+	be := memfake.New()
+	s, b := newSvc(testLimits(), Hooks{})
+	body, _ := patterned(peekSize)
+	r := iotest.DataErrReader(oneReader(body)) // last data arrives together with io.EOF
+	_, err := s.Put(context.Background(), be, mustKey(t, "trunc"), r, 100<<10, "", access.WriteRequest{}, nil)
+	if !errors.Is(err, ErrBodyBroken) {
+		t.Fatalf("err = %v", err)
+	}
+	if contains(be.Calls(), "Put") || b.InUse() != 0 {
+		t.Errorf("calls=%v inuse=%d", be.Calls(), b.InUse())
+	}
+	if _, _, ok := be.Object("trunc"); ok {
+		t.Error("truncated object stored")
+	}
+}
+
+func TestKnownLengthEOFWithDataAbortsMultipart(t *testing.T) {
+	be := memfake.New()
+	s, _ := newSvc(testLimits(), Hooks{})
+	body, _ := patterned(9 * mib)
+	r := iotest.DataErrReader(oneReader(body))
+	_, err := s.Put(context.Background(), be, mustKey(t, "trunc2"), r, 20*mib, "", access.WriteRequest{}, nil)
+	if !errors.Is(err, ErrBodyBroken) || be.OpenUploads() != 0 {
+		t.Fatalf("err=%v open=%d", err, be.OpenUploads())
+	}
+	if _, _, ok := be.Object("trunc2"); ok {
+		t.Error("truncated object stored")
+	}
+}
+
+// stall blocks in Read until released, delivering nothing.
+type stall struct{ ch chan struct{} }
+
+func (s stall) Read([]byte) (int, error) { <-s.ch; return 0, io.EOF }
+
+func TestIdleUploadHoldsNoSlot(t *testing.T) {
+	fake := memfake.New()
+	l := testLimits()
+	l.MaxUploads = 1
+	var mu sync.Mutex
+	maxSlots := 0
+	s, _ := newSvc(l, Hooks{InFlight: func(n int) { mu.Lock(); maxSlots = max(maxSlots, n); mu.Unlock() }})
+	st := stall{ch: make(chan struct{})}
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.Put(context.Background(), fake, mustKey(t, "idle"), st, -1, "", access.WriteRequest{}, nil)
+		done <- err
+	}()
+	time.Sleep(50 * time.Millisecond)
+	if _, err := s.Put(context.Background(), fake, mustKey(t, "other"), strings.NewReader("x"), 1, "", access.WriteRequest{}, nil); err != nil {
+		t.Fatalf("other upload refused while A is idle: %v", err)
+	}
+	close(st.ch)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if maxSlots != 1 {
+		t.Errorf("max slots = %d", maxSlots)
+	}
+}
+
+func TestAbortFailedHook(t *testing.T) {
+	fake := memfake.New()
+	fake.Fail("UploadPart", &backend.Error{Op: "UploadPart", Kind: backend.ErrBackend})
+	fake.Fail("AbortMultipart", &backend.Error{Op: "AbortMultipart", Kind: backend.ErrUnavailable})
+	var got error
+	s, _ := newSvc(testLimits(), Hooks{AbortFailed: func(err error) { got = err }})
+	body, _ := patterned(9 * mib)
+	if _, err := s.Put(context.Background(), fake, mustKey(t, "af"), oneReader(body), -1, "", access.WriteRequest{}, nil); !errors.Is(err, backend.ErrBackend) {
+		t.Fatalf("err = %v", err)
+	}
+	if !errors.Is(got, backend.ErrUnavailable) {
+		t.Errorf("AbortFailed got %v", got)
 	}
 }

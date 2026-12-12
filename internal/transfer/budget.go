@@ -5,6 +5,8 @@ import (
 	"errors"
 	"sync"
 	"time"
+
+	"golang.org/x/sync/semaphore"
 )
 
 // ErrBudgetExhausted means the buffer budget or the upload cap stayed full for
@@ -66,24 +68,33 @@ type Hooks struct {
 	// Aborted runs when a started multipart upload is aborted, with one of
 	// client_timeout, body_broken, too_large, budget, backend, canceled.
 	Aborted func(reason string)
+	// AbortFailed runs with the error when AbortMultipart itself failed, so
+	// the caller can log the orphaned upload.
+	AbortFailed func(err error)
 	// InFlight gets the number of uploads that hold a slot, after every change.
 	InFlight func(n int)
 }
 
 // Budget is the process-wide buffer budget and the cap on concurrent uploads.
 type Budget struct {
-	l Limits
-	h Hooks
+	l     Limits
+	h     Hooks
+	bytes *semaphore.Weighted
+	slots *semaphore.Weighted
 
-	mu      sync.Mutex
+	mu      sync.Mutex // orders the counters with their hooks
 	used    int64
 	uploads int
-	changed chan struct{} // closed and replaced on every release
 }
 
 // NewBudget returns an empty budget.
 func NewBudget(l Limits, h Hooks) *Budget {
-	return &Budget{l: l.withDefaults(), h: h, changed: make(chan struct{})}
+	l = l.withDefaults()
+	return &Budget{
+		l: l, h: h,
+		bytes: semaphore.NewWeighted(l.BudgetBytes),
+		slots: semaphore.NewWeighted(int64(l.MaxUploads)),
+	}
 }
 
 // InUse returns the buffer bytes currently held.
@@ -93,87 +104,68 @@ func (b *Budget) InUse() int64 {
 	return b.used
 }
 
-// wait runs try (under the lock) until it succeeds. It gives up after
-// AcquireWait with ErrBudgetExhausted, or at once with ctx.Err() when ctx ends.
-func (b *Budget) wait(ctx context.Context, try func() bool) error {
-	var timer *time.Timer
-	for {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		b.mu.Lock()
-		ok := try()
-		ch := b.changed
-		b.mu.Unlock()
-		if ok {
-			return nil
-		}
-		if timer == nil {
-			timer = time.NewTimer(b.l.AcquireWait)
-			defer timer.Stop()
-		}
-		select {
-		case <-ch:
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-timer.C:
-			if b.h.Exhausted != nil {
-				b.h.Exhausted()
-			}
-			return ErrBudgetExhausted
-		}
+// take acquires n from sem, waiting at most AcquireWait. It returns ctx.Err()
+// when ctx ended first and ErrBudgetExhausted when the wait ran out.
+func (b *Budget) take(ctx context.Context, sem *semaphore.Weighted, n int64) error {
+	wctx, cancel := context.WithTimeout(ctx, b.l.AcquireWait)
+	err := sem.Acquire(wctx, n)
+	cancel()
+	if err == nil {
+		return nil
 	}
-}
-
-func (b *Budget) wake() {
-	close(b.changed)
-	b.changed = make(chan struct{})
+	if cerr := ctx.Err(); cerr != nil {
+		return cerr
+	}
+	if b.h.Exhausted != nil {
+		b.h.Exhausted()
+	}
+	return ErrBudgetExhausted
 }
 
 // acquire takes n bytes of buffer budget.
 func (b *Budget) acquire(ctx context.Context, n int64) error {
-	return b.wait(ctx, func() bool {
-		if b.used+n > b.l.BudgetBytes {
-			return false
-		}
-		b.used += n
-		if b.h.InUse != nil {
-			b.h.InUse(b.used)
-		}
-		return true
-	})
+	if err := b.take(ctx, b.bytes, n); err != nil {
+		return err
+	}
+	b.mu.Lock()
+	b.used += n
+	if b.h.InUse != nil {
+		b.h.InUse(b.used)
+	}
+	b.mu.Unlock()
+	return nil
 }
 
 func (b *Budget) release(n int64) {
 	b.mu.Lock()
-	defer b.mu.Unlock()
 	b.used -= n
 	if b.h.InUse != nil {
 		b.h.InUse(b.used)
 	}
-	b.wake()
+	b.mu.Unlock()
+	b.bytes.Release(n)
 }
 
 // acquireSlot takes one concurrent-upload slot.
 func (b *Budget) acquireSlot(ctx context.Context) error {
-	return b.wait(ctx, func() bool {
-		if b.uploads >= b.l.MaxUploads {
-			return false
-		}
-		b.uploads++
-		if b.h.InFlight != nil {
-			b.h.InFlight(b.uploads)
-		}
-		return true
-	})
+	if err := b.take(ctx, b.slots, 1); err != nil {
+		return err
+	}
+	b.mu.Lock()
+	b.uploads++
+	if b.h.InFlight != nil {
+		b.h.InFlight(b.uploads)
+	}
+	b.mu.Unlock()
+	return nil
 }
 
 func (b *Budget) releaseSlot() {
 	b.mu.Lock()
-	defer b.mu.Unlock()
 	b.uploads--
 	if b.h.InFlight != nil {
 		b.h.InFlight(b.uploads)
 	}
-	b.wake()
+	b.mu.Unlock()
+	b.slots.Release(1)
 }
