@@ -23,10 +23,10 @@ fi
 
 (
 	set +u
-	set -a
+	# No set -a: the file's variables stay unexported shell variables, so only
+	# the mapped RUMBU_COMPAT_* values reach go test and the server child.
 	# shellcheck disable=SC1090
 	. "$env_file"
-	set +a
 	set -u
 
 	# Map SPIKE_<P>_<F> to RUMBU_COMPAT_<P>_<F>; fail naming the variable only.
@@ -47,6 +47,12 @@ fi
 		done
 	done
 	for v in $(compgen -v SPIKE_ || true); do unset "$v"; done
+	# A line of the file that says "export" exported its variable anyway: unset
+	# every name the file defines (names only, never values).
+	for v in $(sed -n 's/^\(export \)\{0,1\}\([A-Za-z_][A-Za-z0-9_]*\)=.*/\2/p' "$env_file"); do
+		case "$v" in PATH | HOME | PWD | SHELL | USER | TMPDIR | RUMBU_COMPAT_*) continue ;; esac
+		unset "$v"
+	done
 	[ "$missing" -eq 0 ] || exit 2
 
 	export RUMBU_COMPAT_TARGETS=aws,r2
@@ -83,14 +89,21 @@ fi
 		fi
 
 		echo "== leak check"
-		local leaked=0 name val n
+		local leaked=0 name val n gst hits
 		for name in "${mapped[@]}"; do
 			val=${!name}
-			n=$(grep -rlF -- "$val" "$out" "$matrix_out" 2>/dev/null | wc -l | tr -d ' ') || n=0
-			if [ "$n" -eq 0 ]; then
+			# grep exits 0 when found, 1 when clean, 2 or more on an error. Its
+			# stderr is dropped: it can echo a path, never the value.
+			gst=0
+			hits=$(grep -rlF -- "$val" "$out" "$matrix_out" 2>/dev/null) || gst=$?
+			if [ "$gst" -eq 1 ]; then
 				echo "leak check: $name clean"
-			else
+			elif [ "$gst" -eq 0 ]; then
+				n=$(printf '%s\n' "$hits" | wc -l | tr -d ' ')
 				echo "leak check: $name FOUND in $n files"
+				leaked=1
+			else
+				echo "leak check: $name ERROR"
 				leaked=1
 			fi
 		done
