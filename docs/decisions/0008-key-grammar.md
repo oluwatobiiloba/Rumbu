@@ -63,7 +63,7 @@ The 1,024-byte limit stays: it is the AWS and R2 limit (S4-B3), and Rumbu cannot
 - Garage v2.6.0 answers `503` for keys of about 512 bytes or more, which Rumbu returns as `503 backend_unavailable`.
 - SeaweedFS 4.56 refuses any path segment over 255 bytes, which Rumbu returns as `500 internal`.
 
-These are logged as compat observations, not asserted. The [deployment notes](../deployment.md) tell operators to keep keys within their backend's limits. The alpha.2 compat matrix records each provider's limit.
+These are logged as compat observations, not asserted. The [deployment notes](../deployment.md) tell operators to keep keys within their backend's limits. The alpha.2 [compat matrix](../compat/matrix.md) records each provider's limit.
 
 ## Not verified
 

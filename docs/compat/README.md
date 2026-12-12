@@ -1,6 +1,6 @@
 # Compatibility suite
 
-The compat suite runs Rumbu's conformance, listing, copy and HTTP cases against real S3-compatible stores. Phase 2 runs it on Garage and SeaweedFS in CI; AWS and R2 follow. Each run writes one JSON report per target, and `matrix.md` shows them side by side.
+The compat suite runs Rumbu's conformance, listing, copy and HTTP cases against real S3-compatible stores. Phase 2 runs it on Garage and SeaweedFS in CI; AWS and R2 follow. Each run writes one JSON report per target, and [matrix.md](matrix.md) shows them side by side.
 
 ## Statuses
 

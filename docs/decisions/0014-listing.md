@@ -2,6 +2,7 @@
 
 - **Status:** Accepted, 2026-12-09.
 - **Amended 2026-12-09 (fix round 1):** reserved and invalid keys in listings (new section 4, R31); the cursor key is a ring (R30).
+- **Amended 2026-12-12 (alpha.2 compat run, Task 16):** open question 1 answered from `LC-BADTOKEN` on all four stores (R149); open question 5 gains the `LC-CTRLKEY` evidence; the r2 deviation is confirmed by `LC-MUT` and `S4-NFC`; replay is compared by entries, not token bytes (R148). Evidence: the [compat matrix](../compat/matrix.md).
 - **Amended 2026-12-12 (Phase 2, C9 to C12, C14):** the page cap, hop limit and timeout are set (R92, open question 3 answered); the cursor payload gains `order`, sorted-mode `pt` becomes `[group, value, key]`, and there is no `exp` (R93, open question 4 answered); folders sort first (R94); `include=access` is `400 invalid_request` until alpha.3 (R95); no `EncodingType=url`, with a known limitation on Garage (R97, new section 5). Open question 1 waits for the alpha.2 compat run.
 - **Related:** [Delivery plan](../delivery-plan.md) (Phase 0 decisions, "Listing") · [S6 list cursors](../spikes/S6-list-cursors.md) · [ADR 0017](0017-state-rule-and-errors.md) (`cursor_invalid`, `sort_requires_index`, `requires_index`) · [ADR 0015](0015-config-health-capabilities.md) (the cursor key) · [ADR 0008](0008-key-grammar.md) (key and prefix grammar)
 
@@ -35,7 +36,9 @@ Promised for the default (unsorted) listing:
 
 **Global byte order is available as `sort=name`** (design call), because Rumbu then sorts the folder itself (section 3). It is the only mode that promises order.
 
-R2 listings carry a documented deviation, not a flag (design call): the compat matrix shows it, and the docs state that R2 listings may be incomplete or out of order for keys that differ only by Unicode normalisation or are in the `a-`/`a0`/`a` class of names. Keys must now be NFC (the key grammar ADRs, 0006 to 0008), which removes the NFC/NFD collision for keys written through Rumbu but not the ordering anomaly. Whether to add a capability flag instead is an open question.
+R2 listings carry a documented deviation, not a flag (design call): the [compat matrix](../compat/matrix.md) shows it, and the docs state that R2 listings may be incomplete or out of order for keys that differ only by Unicode normalisation or are in the `a-`/`a0`/`a` class of names. Keys must now be NFC (the key grammar ADRs, 0006 to 0008), which removes the NFC/NFD collision for keys written through Rumbu but not the ordering anomaly. Whether to add a capability flag instead is an open question.
+
+**Amended 2026-12-12 (alpha.2 compat run).** `LC-MUT` fails on r2 and passes on the other three, which is this deviation, not a regression. `S4-NFC` shows r2 storing the NFC and NFD spellings of a key as one object, while garage, seaweedfs and aws store two ([compat matrix](../compat/matrix.md)).
 
 ### 2. The cursor
 
@@ -93,7 +96,7 @@ If a validly signed `pt` is refused by the provider (for example an expired toke
 - The plan's headline promise is gone. Clients that need byte order ask for `sort=name` and accept the 10,000 cap; everyone else gets "complete and once, in the provider's order".
 - Sorted pages cost up to ten backend calls. Acceptable below 10,000 entries; the cap is the safeguard, and the index replaces it later.
 - A new secret (`RUMBU_CURSOR_KEY`) is required at startup outside dev mode (ADR 0015).
-- R2 listings are known-imperfect and say so in the compat matrix. This is S6's finding, not something Rumbu fixes.
+- R2 listings are known-imperfect and say so in the [compat matrix](../compat/matrix.md). This is S6's finding, not something Rumbu fixes.
 - b2 and gcs listing behaviour is untested; the preset must not claim it until run.
 
 ## Alternatives
@@ -105,8 +108,8 @@ If a validly signed `pt` is refused by the provider (for example an expired toke
 
 ## Open questions
 
-1. How do aws, r2, garage and seaweedfs respond to a malformed or expired continuation token? A Phase 2 compat case, since it decides the `cursor_invalid` mapping for provider errors. Placeholder: answered by the alpha.2 compat run (filled in after the first real-provider run). Provisional facts from the local run: Garage rejects a junk continuation token with 400 `InvalidRequest`, which the driver now maps to `ErrInvalidToken`, so Rumbu answers `cursor_invalid`. SeaweedFS accepts a junk token and serves a page. Rumbu cannot tell the difference there, but a signed cursor only ever holds a token that same store issued. AWS and R2 are not yet observed.
+1. ~~How do aws, r2, garage and seaweedfs respond to a malformed or expired continuation token?~~ Answered 2026-12-12 (alpha.2 compat run, `LC-BADTOKEN`, [compat matrix](../compat/matrix.md)). Garage, aws and r2 reject a junk or truncated provider token, so the driver maps the rejection to `ErrInvalidToken` and Rumbu answers `cursor_invalid`. Garage answers 400 `InvalidRequest`; r2 answers the S3 code `InvalidContinuation`, mapped for any 4xx status since Task 16 (R149). SeaweedFS accepts a junk or truncated token and returns a page (known observation). That can only happen for a provider token that Rumbu itself signed, because an unsigned or truncated cursor is refused with `cursor_invalid` before any provider call (also recorded by `LC-BADTOKEN`). AWS mints a fresh token string for each response for the same position, so replay equality is about page entries, not token bytes (R148).
 2. Add an `ordered_listing` capability flag for r2 instead of a documented deviation?
 3. ~~Phase 2 values for the page cap, hop limit and per-request timeout.~~ Answered 2026-12-12 (C9, section 3): hop limit 10, sorted-mode limit 20 calls, timeout 30 s.
 4. ~~Is a cursor lifetime (an `exp` field) wanted?~~ Answered 2026-12-12 (C10, section 2): no. S6 only replayed tokens seconds to minutes apart, and a cursor holds nothing secret.
-5. Send `EncodingType=url` so a control-byte key cannot break a Garage listing (section 5)? Owner's decision.
+5. Send `EncodingType=url` so a control-byte key cannot break a Garage listing (section 5)? Owner's decision at Task 17. Evidence from the alpha.2 compat run (`LC-CTRLKEY`, [compat matrix](../compat/matrix.md)): ListObjectsV2 fails to parse (status 200, SDK parse error, Rumbu `backend_error`) on garage, aws and r2 when a key holds a control byte, so the limitation is not Garage-only. Only seaweedfs lists such keys, and Rumbu omits them there. Rumbu never writes such keys (key grammar), so only objects written outside Rumbu trigger it. No decision is made here.

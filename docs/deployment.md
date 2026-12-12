@@ -86,7 +86,7 @@ The compat suite runs the same checks and more against real stores. See [the com
 - The default listing returns each key once, in the provider's order, not global byte order. Follow `next_cursor` until it is absent, because a page can be short and still have more. `sort=name` gives byte order, and is capped at 10,000 entries per folder.
 - **R2 listings may be incomplete or out of order** for keys that differ only by Unicode normalisation, or that are in the `a-`, `a0`, `a` class of names (ADR 0014 section 1). Do not rely on an R2 listing to find every key, for example in a cleanup.
 - A listing that hits a guard (a repeated provider token, a truncated page with no token, more than 10 provider calls, or 20 in sorted mode) answers `503 backend_unavailable` and logs a WARN. It never ends silently.
-- **Control bytes on Garage (known limitation).** On Garage, one key that holds the byte 0x1f or 0x7f, written outside Rumbu, makes the listing XML unparseable, so that folder answers an error through Rumbu. SeaweedFS lists such keys, and Rumbu omits them. The fix needs the owner's decision (ADR 0014 section 5). Until then, keep control bytes out of keys written to a shared Garage bucket.
+- **Control bytes on Garage, AWS and R2 (known limitation).** On Garage, AWS and R2 (`LC-CTRLKEY`), one key that holds the byte 0x1f or 0x7f, written outside Rumbu, makes the listing XML unparseable, so that folder answers an error through Rumbu. SeaweedFS lists such keys, and Rumbu omits them. The fix needs the owner's decision (ADR 0014 section 5). Until then, keep control bytes out of keys written to a shared Garage, AWS or R2 bucket.
 
 ## TLS
 
@@ -186,5 +186,6 @@ Rumbu accepts keys up to 1,024 bytes, which is the AWS S3 and Cloudflare R2 limi
 
 - Garage refused keys of about 512 bytes or more, answering 503.
 - SeaweedFS refuses any path segment over 255 bytes.
+- In the alpha.2 compat run (`KEYLIM`, [compat matrix](compat/matrix.md)), AWS and R2 accepted 1,024-byte keys, with a longest single segment of 985 bytes under a 39-byte base. Garage stored up to 463 bytes in one segment under a 16-byte base (479 in all), and SeaweedFS 255 per segment.
 
 Keep keys within your backend's limit. Rumbu does not know it in advance, and does not assert it: the compat suite's `KEYLIM` case only records each provider's limit (see [the compat suite](compat/README.md)). A generated key (`<prefix><UUIDv7>`) adds 36 bytes to its prefix, and a prefix over 988 bytes is `400 invalid_key`.

@@ -1,0 +1,50 @@
+{
+  "target": "r2-when_supported",
+  "preset": "r2",
+  "rumbu_version": "v0.1.0-alpha.1-25-gdbb69a2",
+  "started": "2026-12-12T16:52:26Z",
+  "cases": [
+    {
+      "id": "HTTP-BATCH",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-COPY",
+      "capability": "server_side_copy",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-FORM",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-LIST",
+      "capability": "list_continuation",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-MOVE",
+      "capability": "server_side_copy",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-PATCH",
+      "capability": "copy_replace_metadata",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-SCOPE",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    }
+  ]
+}

@@ -3,6 +3,7 @@
 - **Status:** Accepted, 2026-12-09.
 - **Amended 2026-12-09 (fix round 1):** scopes for PUT and flip (R26); flip identity (R27); direct-upload visibility and the codes at `complete` (R28, R29); `copy_conflict` (R29); the public route is the reference for ADR 0017 section 4 (R25).
 - **Amended 2026-12-12 (Phase 2, C15 to C17, C19, C20, C25):** copy and move semantics, the metadata PATCH rules and conditional PUT as a compat observation (new section 7).
+- **Amended 2026-12-12 (alpha.2 compat run, Task 16):** the `CPUT-OBS` and `CP-ATTRS` results are recorded in section 7 (the `CPUT-OBS` note concerns section 1, the `CP-ATTRS` note section 2).
 - **Related:** [Delivery plan](../delivery-plan.md) (Phase 0 "overwrite and copy") · [Architecture overview](../architecture/overview.md) (section 3 flows) · [ADR 0001](0001-classification-defaults-and-public-pii.md) · [ADR 0003](0003-write-only-intake-and-redacted-copies.md) · [ADR 0012](0012-tokens-and-key-ring.md) · [ADR 0013](0013-streaming.md) · [ADR 0017](0017-state-rule-and-errors.md) · spikes [S1](../spikes/S1-presign-signed-headers.md), [S2](../spikes/S2-conditional-responses.md), [S3](../spikes/S3-copy-to-self.md)
 
 ## Context
@@ -92,9 +93,22 @@ Chosen on garage and seaweedfs and re-checked on aws and r2 (S2 conclusion and r
 - Values must be valid HTTP field values of at most 1,024 bytes. `content_type` must parse as a media type. Rewritten user metadata over 2,048 bytes is `413 payload_too_large`.
 - `expires` is an RFC 3339 time in the request and is stored as an HTTP date. A stored `Expires` is read as its raw string and resent unchanged, so a value Rumbu did not write survives a PATCH. This closes the Phase 0 carry item on resending `Expires` from a HEAD.
 
-**Conditional PUT (C25).** Verified, not adopted. The compat suite observes `If-None-Match: *` and a stale `If-Match` on `PutObject` and `CompleteMultipartUpload` per provider (`CPUT-OBS`). The results are in the compat matrix (`docs/compat/matrix.md`). PUT is unchanged in alpha.2, and the overwrite race in section 1 stays documented.
+**Conditional PUT (C25).** Verified, not adopted. The compat suite observes `If-None-Match: *` and a stale `If-Match` on `PutObject` and `CompleteMultipartUpload` per provider (`CPUT-OBS`). The results are in the [compat matrix](../compat/matrix.md). PUT is unchanged in alpha.2, and the overwrite race in section 1 stays documented.
 
-**Untested attributes.** The compat case `CP-ATTRS` records, per provider, whether a PATCH keeps storage class, SSE, tags, website redirect and checksum. Results are in the compat matrix. Until a provider shows `kept` for an attribute, treat it as at risk (threat model U6).
+**Amended 2026-12-12 (alpha.2 compat run), `CPUT-OBS` (section 1).** aws, r2 and seaweedfs answer 412 to `If-None-Match: *` on `PutObject`, to a stale `If-Match` on `PutObject`, and to `If-None-Match: *` on `CompleteMultipartUpload`. Garage answers 200 to all three, so it ignores the condition. This is evidence only: conditional PUT is not adopted (C25).
+
+**Untested attributes.** The compat case `CP-ATTRS` records, per provider, whether a PATCH keeps storage class, SSE, tags, website redirect and checksum. Results are in the [compat matrix](../compat/matrix.md). Until a provider shows `kept` for an attribute, treat it as at risk (threat model U6).
+
+**Amended 2026-12-12 (alpha.2 compat run), `CP-ATTRS` (section 2).** Whether a header PATCH keeps each attribute (`unsupported` means the case could not test the attribute: the store refused to set it or did not report it back before the PATCH):
+
+| Store | Storage class | SSE | Tags | Website redirect | Checksum |
+|---|---|---|---|---|---|
+| garage | unsupported | unsupported | unsupported | kept | kept |
+| seaweedfs | kept | unsupported | kept | unsupported | kept |
+| aws | kept | kept | kept | kept | kept |
+| r2 | kept | unsupported | unsupported | unsupported | kept |
+
+No store showed `dropped`. `CP-RESEND` also records that r2 does not return `Expires: "0"` as written, and that seaweedfs refuses a PUT with `Expires: "0"` (400 `MalformedDate`); the other six content headers are kept on both.
 
 ## Consequences
 
