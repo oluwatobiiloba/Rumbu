@@ -1,0 +1,235 @@
+//go:build bench
+
+// Command bench records the alpha.1 throughput and latency baseline (overview 7.8): 50 x 1 MiB
+// and 5 x 64 MiB PUT and GET, through Rumbu and directly to Garage with the AWS SDK. It sets no
+// threshold; it only writes bench.json.
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"math/rand/v2"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+)
+
+const mib = 1 << 20
+
+type stats struct {
+	Ops            int     `json:"ops"`
+	Bytes          int64   `json:"bytes"`
+	ThroughputMiBs float64 `json:"throughput_mib_s"`
+	P50ms          float64 `json:"p50_ms"`
+	P99ms          float64 `json:"p99_ms"`
+}
+
+type pathResult struct {
+	Put stats `json:"put"`
+	Get stats `json:"get"`
+}
+
+type sizeResult struct {
+	Size            string     `json:"size"`
+	Rumbu           pathResult `json:"rumbu"`
+	Direct          pathResult `json:"direct_garage"`
+	PutP99OverheadM float64    `json:"put_p99_overhead_ms"`
+	GetP99OverheadM float64    `json:"get_p99_overhead_ms"`
+}
+
+type report struct {
+	Note         string       `json:"note"`
+	Results      []sizeResult `json:"results"`
+	PeakRSSBytes *float64     `json:"rumbu_process_max_rss_bytes"`
+}
+
+func must(err error) {
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "bench:", err)
+		os.Exit(1)
+	}
+}
+
+func env(name string) string {
+	v := os.Getenv(name)
+	if v == "" {
+		must(fmt.Errorf("%s is not set", name))
+	}
+	return v
+}
+
+func summarise(lat []time.Duration, size int64, wall time.Duration) stats {
+	s := append([]time.Duration(nil), lat...)
+	sort.Slice(s, func(i, j int) bool { return s[i] < s[j] })
+	pct := func(p float64) float64 {
+		i := int(float64(len(s))*p+0.9999) - 1
+		i = max(0, min(i, len(s)-1))
+		return float64(s[i]) / float64(time.Millisecond)
+	}
+	total := size * int64(len(lat))
+	return stats{Ops: len(lat), Bytes: total, ThroughputMiBs: float64(total) / mib / wall.Seconds(), P50ms: pct(0.50), P99ms: pct(0.99)}
+}
+
+// timed runs n operations and returns their latencies and the wall time.
+func timed(n int, op func(i int) error) ([]time.Duration, time.Duration) {
+	lat := make([]time.Duration, n)
+	start := time.Now()
+	for i := range n {
+		t := time.Now()
+		must(op(i))
+		lat[i] = time.Since(t)
+	}
+	return lat, time.Since(start)
+}
+
+func main() {
+	base, key := env("RUMBU_GATE_URL"), env("RUMBU_GATE_API_KEY")
+	out := os.Getenv("GATE_OUT")
+	if out == "" {
+		out = "test/gate/out"
+	}
+	sdk := s3.New(s3.Options{
+		BaseEndpoint: aws.String(env("RUMBU_COMPAT_GARAGE_ENDPOINT")),
+		Region:       env("RUMBU_COMPAT_GARAGE_REGION"),
+		Credentials: credentials.NewStaticCredentialsProvider(
+			env("RUMBU_COMPAT_GARAGE_ACCESS_KEY"), env("RUMBU_COMPAT_GARAGE_SECRET_KEY"), ""),
+		UsePathStyle:               true,
+		RequestChecksumCalculation: aws.RequestChecksumCalculationWhenRequired,
+		ResponseChecksumValidation: aws.ResponseChecksumValidationWhenRequired,
+	})
+	bucket := env("RUMBU_COMPAT_GARAGE_BUCKET")
+	ctx := context.Background()
+	hc := &http.Client{}
+
+	var seed [32]byte
+	seed[0] = 42
+	payload := make([]byte, 64*mib)
+	_, _ = rand.NewChaCha8(seed).Read(payload)
+
+	rumbuURL := func(k string) string { return base + "/v1/stores/files/objects/" + k }
+	rumbuPut := func(k string, body []byte) error {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPut, rumbuURL(k), bytes.NewReader(body))
+		if err != nil {
+			return err
+		}
+		req.Header.Set("Authorization", "Bearer "+key)
+		req.Header.Set("Content-Type", "application/octet-stream")
+		return do(hc, req)
+	}
+	rumbuGet := func(k string) error {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, rumbuURL(k), nil)
+		if err != nil {
+			return err
+		}
+		req.Header.Set("Authorization", "Bearer "+key)
+		return do(hc, req)
+	}
+	rumbuDel := func(k string) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodDelete, rumbuURL(k), nil)
+		if err == nil {
+			req.Header.Set("Authorization", "Bearer "+key)
+			_ = do(hc, req)
+		}
+	}
+
+	rep := report{Note: "baseline only, sequential operations, no threshold in alpha.1"}
+	for _, c := range []struct {
+		label string
+		n     int
+		size  int64
+	}{{"1MiB", 50, 1 * mib}, {"64MiB", 5, 64 * mib}} {
+		body := payload[:c.size]
+		rk := func(i int) string { return fmt.Sprintf("bench/rumbu-%s-%d", c.label, i) }
+		dk := func(i int) string { return fmt.Sprintf("bench/direct-%s-%d", c.label, i) }
+		var r sizeResult
+		r.Size = c.label
+
+		lat, wall := timed(c.n, func(i int) error { return rumbuPut(rk(i), body) })
+		r.Rumbu.Put = summarise(lat, c.size, wall)
+		lat, wall = timed(c.n, func(i int) error { return rumbuGet(rk(i)) })
+		r.Rumbu.Get = summarise(lat, c.size, wall)
+		for i := range c.n {
+			rumbuDel(rk(i))
+		}
+
+		lat, wall = timed(c.n, func(i int) error {
+			_, err := sdk.PutObject(ctx, &s3.PutObjectInput{Bucket: aws.String(bucket), Key: aws.String(dk(i)), Body: bytes.NewReader(body)})
+			return err
+		})
+		r.Direct.Put = summarise(lat, c.size, wall)
+		lat, wall = timed(c.n, func(i int) error {
+			o, err := sdk.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(dk(i))})
+			if err != nil {
+				return err
+			}
+			defer func() { _ = o.Body.Close() }()
+			_, err = io.Copy(io.Discard, o.Body)
+			return err
+		})
+		r.Direct.Get = summarise(lat, c.size, wall)
+		for i := range c.n {
+			_, _ = sdk.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(dk(i))})
+		}
+
+		r.PutP99OverheadM = r.Rumbu.Put.P99ms - r.Direct.Put.P99ms
+		r.GetP99OverheadM = r.Rumbu.Get.P99ms - r.Direct.Get.P99ms
+		rep.Results = append(rep.Results, r)
+		fmt.Printf("bench %s: rumbu PUT %.1f MiB/s p99 %.0fms, GET %.1f MiB/s p99 %.0fms; direct PUT %.1f MiB/s, GET %.1f MiB/s\n",
+			c.label, r.Rumbu.Put.ThroughputMiBs, r.Rumbu.Put.P99ms, r.Rumbu.Get.ThroughputMiBs, r.Rumbu.Get.P99ms,
+			r.Direct.Put.ThroughputMiBs, r.Direct.Get.ThroughputMiBs)
+	}
+	rep.PeakRSSBytes = scrapeRSS(ctx, hc, base)
+
+	must(os.MkdirAll(out, 0o750)) //nolint:gosec // out is the operator's GATE_OUT, not request data
+	b, err := json.MarshalIndent(rep, "", "  ")
+	must(err)
+	must(os.WriteFile(filepath.Join(out, "bench.json"), append(b, '\n'), 0o600)) //nolint:gosec // same
+}
+
+func do(hc *http.Client, req *http.Request) error {
+	resp, err := hc.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	_, _ = io.Copy(io.Discard, resp.Body)
+	if resp.StatusCode >= 300 {
+		return fmt.Errorf("status %d", resp.StatusCode)
+	}
+	return nil
+}
+
+// scrapeRSS reads rumbu_process_max_rss_bytes from /metrics.
+func scrapeRSS(ctx context.Context, hc *http.Client, base string) *float64 {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/metrics", nil)
+	if err != nil {
+		return nil
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = resp.Body.Close() }()
+	sc := bufio.NewScanner(resp.Body)
+	for sc.Scan() {
+		if v, ok := strings.CutPrefix(sc.Text(), "rumbu_process_max_rss_bytes "); ok {
+			f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
+			if err == nil {
+				return &f
+			}
+		}
+	}
+	return nil
+}

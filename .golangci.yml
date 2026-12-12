@@ -3,6 +3,8 @@ version: "2"
 run:
   build-tags:
     - compat
+    - gate
+    - bench
 
 linters:
   enable:
