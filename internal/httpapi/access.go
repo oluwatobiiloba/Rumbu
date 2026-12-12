@@ -47,13 +47,24 @@ func (b accessPatchBody) change() (access.AccessChange, error) {
 	return c, nil
 }
 
+// accessInfo is the AccessInfo schema.
+type accessInfo struct {
+	Visibility           string `json:"visibility"`
+	Classification       string `json:"classification"`
+	ClassificationSource string `json:"classification_source"`
+}
+
+// newAccessInfo renders an effective access; nil gives nil.
+func newAccessInfo(eff *access.Effective) *accessInfo {
+	if eff == nil {
+		return nil
+	}
+	return &accessInfo{eff.Visibility.String(), eff.Class.String(), eff.Source.String()}
+}
+
 // accessInfoJSON renders an AccessInfo body.
 func accessInfoJSON(eff access.Effective) ([]byte, error) {
-	return json.Marshal(struct {
-		Visibility           string `json:"visibility"`
-		Classification       string `json:"classification"`
-		ClassificationSource string `json:"classification_source"`
-	}{eff.Visibility.String(), eff.Class.String(), eff.Source.String()})
+	return json.Marshal(newAccessInfo(&eff))
 }
 
 // getObjectAccess is GET /v1/stores/{store}/access/{key}. It is not audited.

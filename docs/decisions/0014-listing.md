@@ -4,6 +4,7 @@
 - **Amended 2026-12-09 (fix round 1):** reserved and invalid keys in listings (new section 4, R31); the cursor key is a ring (R30).
 - **Amended 2026-12-12 (alpha.2 compat run, Task 16):** open question 1 answered from `LC-BADTOKEN` on all four stores (R149); open question 5 gains the `LC-CTRLKEY` evidence; the r2 deviation is confirmed by `LC-MUT` and `S4-NFC`; replay is compared by entries, not token bytes (R148). Evidence: the [compat matrix](../compat/matrix.md).
 - **Amended 2026-12-12 (Phase 2, C9 to C12, C14):** the page cap, hop limit and timeout are set (R92, open question 3 answered); the cursor payload gains `order`, sorted-mode `pt` becomes `[group, value, key]`, and there is no `exp` (R93, open question 4 answered); folders sort first (R94); `include=access` is `400 invalid_request` until alpha.3 (R95); no `EncodingType=url`, with a known limitation on Garage, AWS and R2 (R97, new section 5). Open question 1 waits for the alpha.2 compat run.
+- **Amended 2026-12-12 (Phase 3, C11):** `include=access` is served: R95's `400 invalid_request` is replaced (see below). The visibility filter is unchanged and still `requires_index`.
 - **Related:** [Delivery plan](../delivery-plan.md) (Phase 0 decisions, "Listing") · [S6 list cursors](../spikes/S6-list-cursors.md) · [ADR 0017](0017-state-rule-and-errors.md) (`cursor_invalid`, `sort_requires_index`, `requires_index`) · [ADR 0015](0015-config-health-capabilities.md) (the cursor key) · [ADR 0008](0008-key-grammar.md) (key and prefix grammar)
 
 ## Context
@@ -77,6 +78,7 @@ If a validly signed `pt` is refused by the provider (for example an expired toke
 - **`StartAfter` cursor:** not used in v0.2. It stays a fallback for a provider with no continuation token. If ever used, a CommonPrefix is sent as prefix plus U+10FFFF, not the prefix itself (SA-CP, SA-CPMAX), and it is not an option on r2 (CUR-L3-1).
 - **Search:** `q` without an index returns `400 requires_index` (ADR 0017).
 - **Amended 2026-12-12 (Phase 2, C12):** `include=access` answers `400 invalid_request` until alpha.3, which owns it. A `visibility` filter is `400 requires_index`, like `q`.
+- **Amended 2026-12-12 (Phase 3, C11):** `include=access` is now served and R95 no longer applies. Each file entry gains `access` (`visibility`, `classification`, `classification_source`), computed with the store's policy from a HEAD per file, 8 at a time. `limit` defaults to 100 and a larger value is capped at 100, before the listing call so the cursor stays consistent. A file whose HEAD finds nothing is dropped; any other HEAD failure is `503 backend_unavailable`. Folders get no `access`. `include` takes only `access`, once. The visibility filter is unchanged: still `400 requires_index`.
 
 ### 4. Reserved and invalid keys in listings (R31)
 

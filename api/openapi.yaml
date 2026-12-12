@@ -330,7 +330,7 @@ paths:
         - name: limit
           in: query
           required: false
-          description: Entries per page, folders and files counted together. A value above 1,000 is capped at 1,000.
+          description: Entries per page, folders and files counted together. A value above 1,000 is capped at 1,000. With `include=access` the default is 100 and a larger value is capped at 100.
           schema: {type: integer, minimum: 1, default: 1000}
         - name: sort
           in: query
@@ -355,7 +355,7 @@ paths:
         - name: include
           in: query
           required: false
-          description: '`access` will add the `access` member to each file entry. Until alpha.3 any use of `include` is `400 invalid_request`.'
+          description: '`access` adds the `access` member to each file entry, from a HEAD per file (folders get none). It caps `limit` at 100. Any other value, or a repeat, is `400 invalid_request`. A file that has gone since the listing is left out; a failed HEAD is `503 backend_unavailable`.'
           schema: {type: string, enum: [access]}
       responses:
         '200':

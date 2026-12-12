@@ -1,12 +1,16 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"github.com/oluwatobiiloba/rumbu/internal/key"
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -111,7 +115,10 @@ func TestListParams(t *testing.T) {
 		{"sort=name&order=sideways", 400, "invalid_request"},
 		{"q=x", 400, "requires_index"},
 		{"visibility=public", 400, "requires_index"},
-		{"include=access", 400, "invalid_request"},
+		{"include=foo", 400, "invalid_request"},
+		{"include=", 400, "invalid_request"},
+		{"include=access&include=access", 400, "invalid_request"},
+		{"include=access", 200, ""},
 		{"prefix=a/../", 400, "invalid_key"},
 		{"limit=1&limit=2", 400, "invalid_request"},
 		{"prefix=a&prefix=b", 400, "invalid_request"},
@@ -371,4 +378,133 @@ func TestListSortRequiresIndex(t *testing.T) {
 	hn.wantProblem(hn.list("prefix=k/&sort=name"), 400, "sort_requires_index")
 	hn.audit.Reset()
 	hn.onlyAudit(0)
+}
+
+// headCounter counts concurrent and failing Heads.
+type headCounter struct {
+	backend.Backend
+	mu       sync.Mutex
+	inflight int
+	max      int
+	failKey  string
+	failErr  error
+	delay    time.Duration
+}
+
+func (h *headCounter) Head(ctx context.Context, k key.Key, c backend.Conditions) (backend.ObjectInfo, error) {
+	h.mu.Lock()
+	h.inflight++
+	h.max = max(h.max, h.inflight)
+	h.mu.Unlock()
+	defer func() {
+		h.mu.Lock()
+		h.inflight--
+		h.mu.Unlock()
+	}()
+	time.Sleep(h.delay)
+	if h.failErr != nil && k.Raw() == h.failKey {
+		return backend.ObjectInfo{}, h.failErr
+	}
+	return h.Backend.Head(ctx, k, c)
+}
+
+func (hn *harness) withHeads(h *headCounter) {
+	hn.t.Helper()
+	h.Backend = hn.mem
+	hn.deps.Stores["files"] = h
+	hn.h = New(hn.deps)
+}
+
+func TestListIncludeAccess(t *testing.T) {
+	hn := newHarness(t)
+	hn.seedAccess("d/plain", nil)
+	hn.seedAccess("d/pub", &backend.Meta{Class: backend.ClassNone, Visibility: backend.Public, ID: accID})
+	hn.seedAccess("d/pii", &backend.Meta{Class: backend.ClassPII, ID: accID})
+	hn.seedAccess("d/sub/x", nil)
+	p, r := hn.listOK("prefix=d/&delimiter=/&include=access")
+	if len(p.Entries) != 4 {
+		t.Fatalf("page = %s", r.Body)
+	}
+	folders := 0
+	for _, e := range p.Entries {
+		if e["kind"] == "folder" {
+			folders++
+			if _, has := e["access"]; has || len(e) != 2 {
+				t.Errorf("folder = %v", e)
+			}
+		}
+	}
+	if folders != 1 {
+		t.Errorf("folders = %d", folders)
+	}
+	want := map[string]string{
+		"d/pii":   `{"classification":"pii","classification_source":"object","visibility":"private"}`,
+		"d/plain": `{"classification":"pii","classification_source":"default","visibility":"private"}`,
+		"d/pub":   `{"classification":"none","classification_source":"object","visibility":"public"}`,
+	}
+	for _, e := range p.Entries {
+		if e["kind"] == "folder" {
+			continue
+		}
+		b, _ := json.Marshal(e["access"])
+		if string(b) != want[e["key"].(string)] {
+			t.Errorf("%v access = %s", e["key"], b)
+		}
+	}
+}
+
+func TestListIncludeAccessLimit(t *testing.T) {
+	hn := newHarness(t)
+	for i := range 120 {
+		hn.mem.PutRaw(fmt.Sprintf("k/%03d", i), []byte("x"), nil)
+	}
+	for _, q := range []string{"include=access&limit=500", "include=access"} {
+		p, _ := hn.listOK(q)
+		if len(p.Entries) != 100 || p.NextCursor == "" {
+			t.Errorf("%s: %d entries, cursor %q", q, len(p.Entries), p.NextCursor)
+		}
+	}
+	p, _ := hn.listOK("include=access&limit=7")
+	if len(p.Entries) != 7 {
+		t.Errorf("limit=7 gave %d", len(p.Entries))
+	}
+	if p, _ := hn.listOK("limit=500"); len(p.Entries) != 120 {
+		t.Errorf("no include: %d entries", len(p.Entries))
+	}
+}
+
+func TestListIncludeAccessDropsVanished(t *testing.T) {
+	hn := newHarness(t)
+	hn.seed("a", "b", "c")
+	hn.withHeads(&headCounter{failKey: "b", failErr: backend.ErrNotFound})
+	p, r := hn.listOK("include=access")
+	if len(p.Entries) != 2 || p.Entries[0]["key"] != "a" || p.Entries[1]["key"] != "c" {
+		t.Errorf("page = %s", r.Body)
+	}
+}
+
+func TestListIncludeAccessHeadFails(t *testing.T) {
+	hn := newHarness(t)
+	hn.seed("secret-name", "b")
+	hn.withHeads(&headCounter{failKey: "secret-name", failErr: errors.New("boom")})
+	hn.wantProblem(hn.list("include=access"), 503, "backend_unavailable")
+	if strings.Contains(hn.logs.String(), "secret-name") {
+		t.Errorf("a log line carries the key: %s", hn.logs.String())
+	}
+}
+
+func TestListIncludeAccessConcurrency(t *testing.T) {
+	hn := newHarness(t)
+	for i := range 30 {
+		hn.mem.PutRaw(fmt.Sprintf("c/%02d", i), []byte("x"), nil)
+	}
+	h := &headCounter{delay: 5 * time.Millisecond}
+	hn.withHeads(h)
+	p, _ := hn.listOK("include=access")
+	if len(p.Entries) != 30 {
+		t.Fatalf("%d entries", len(p.Entries))
+	}
+	if h.max < 2 || h.max > 8 {
+		t.Errorf("max in flight = %d, want 2..8", h.max)
+	}
 }
