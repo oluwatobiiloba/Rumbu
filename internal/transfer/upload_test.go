@@ -1,0 +1,666 @@
+package transfer
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"errors"
+	"io"
+	"math/rand/v2"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/oluwatobiiloba/rumbu/internal/access"
+	"github.com/oluwatobiiloba/rumbu/internal/backend"
+	"github.com/oluwatobiiloba/rumbu/internal/backend/memfake"
+	"github.com/oluwatobiiloba/rumbu/internal/key"
+)
+
+func newID() string { return uuid.Must(uuid.NewV7()).String() }
+
+func mustKey(t testing.TB, s string) key.Key {
+	t.Helper()
+	k, err := key.Parse(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k
+}
+
+func testLimits() Limits {
+	l := DefaultLimits()
+	l.AcquireWait = 50 * time.Millisecond
+	return l
+}
+
+func newSvc(l Limits, h Hooks) (*Service, *Budget) {
+	b := NewBudget(l, h)
+	return NewService(b, l, newID), b
+}
+
+// rec wraps a backend and records part sizes, and the ctx AbortMultipart saw.
+type rec struct {
+	backend.Backend
+	mu       sync.Mutex
+	sizes    map[int32]int64
+	abortCtx context.Context
+	abortDL  time.Time
+	abortErr error
+}
+
+func (r *rec) UploadPart(ctx context.Context, k key.Key, id string, n int32, body io.ReadSeeker, size int64) (string, error) {
+	r.mu.Lock()
+	if r.sizes == nil {
+		r.sizes = map[int32]int64{}
+	}
+	r.sizes[n] = size
+	r.mu.Unlock()
+	return r.Backend.UploadPart(ctx, k, id, n, body, size)
+}
+
+func (r *rec) AbortMultipart(ctx context.Context, k key.Key, id string) error {
+	r.mu.Lock()
+	r.abortCtx = ctx
+	r.abortDL, _ = ctx.Deadline()
+	r.abortErr = ctx.Err()
+	r.mu.Unlock()
+	return r.Backend.AbortMultipart(ctx, k, id)
+}
+
+func (r *rec) partSizes() []int64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make([]int64, len(r.sizes))
+	for n, s := range r.sizes {
+		out[n-1] = s
+	}
+	return out
+}
+
+// patterned returns a deterministic body of n bytes and its SHA-256.
+func patterned(n int64) (io.Reader, [32]byte) {
+	var seed [32]byte
+	seed[0] = 7
+	data := make([]byte, n)
+	_, _ = rand.NewChaCha8(seed).Read(data)
+	return bytes.NewReader(data), sha256.Sum256(data)
+}
+
+func oneReader(r io.Reader) io.Reader { return struct{ io.Reader }{r} } // hide Len/Seek
+
+func contains(calls []string, op string) bool {
+	for _, c := range calls {
+		if c == op {
+			return true
+		}
+	}
+	return false
+}
+
+func count(calls []string, op string) int {
+	n := 0
+	for _, c := range calls {
+		if c == op {
+			n++
+		}
+	}
+	return n
+}
+
+func TestPutSmallUsesSinglePut(t *testing.T) {
+	be := memfake.New()
+	weighed := false
+	s, b := newSvc(testLimits(), Hooks{InUse: func(int64) { weighed = true }})
+	body := strings.Repeat("x", 1024)
+	res, err := s.Put(context.Background(), be, mustKey(t, "a/b.txt"), oneReader(strings.NewReader(body)), -1, "text/plain", access.WriteRequest{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := be.Calls()
+	if !contains(calls, "Put") || contains(calls, "CreateMultipart") {
+		t.Fatalf("calls = %v", calls)
+	}
+	data, _, ok := be.Object("a/b.txt")
+	if !ok || string(data) != body {
+		t.Fatalf("object mismatch")
+	}
+	if res.Info.Size != 1024 {
+		t.Errorf("size = %d", res.Info.Size)
+	}
+	if b.InUse() != 0 || weighed {
+		t.Errorf("InUse = %d, budget touched = %v (a body inside the peek needs no weight)", b.InUse(), weighed)
+	}
+}
+
+func TestPutKnownSizeZero(t *testing.T) {
+	be := memfake.New()
+	s, _ := newSvc(testLimits(), Hooks{})
+	if _, err := s.Put(context.Background(), be, mustKey(t, "empty"), strings.NewReader(""), 0, "", access.WriteRequest{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	data, _, ok := be.Object("empty")
+	if !ok || len(data) != 0 || count(be.Calls(), "Put") != 1 {
+		t.Fatalf("ok=%v len=%d calls=%v", ok, len(data), be.Calls())
+	}
+}
+
+func TestPutUnknownLengthMultipart(t *testing.T) {
+	be := &rec{Backend: memfake.New()}
+	fake := be.Backend.(*memfake.Fake)
+	s, b := newSvc(testLimits(), Hooks{})
+	size := int64(20*mib + 1)
+	body, sum := patterned(size)
+	_, err := s.Put(context.Background(), be, mustKey(t, "big"), oneReader(body), -1, "application/octet-stream", access.WriteRequest{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := be.partSizes()
+	want := []int64{8 * mib, 8 * mib, 4*mib + 1}
+	if len(got) != 3 || got[0] != want[0] || got[1] != want[1] || got[2] != want[2] {
+		t.Fatalf("parts = %v, want %v", got, want)
+	}
+	data, _, _ := fake.Object("big")
+	if sha256.Sum256(data) != sum {
+		t.Fatal("sha mismatch")
+	}
+	if fake.OpenUploads() != 0 || b.InUse() != 0 {
+		t.Errorf("open=%d inuse=%d", fake.OpenUploads(), b.InUse())
+	}
+}
+
+func TestPutKnownLength17MiB(t *testing.T) {
+	be := &rec{Backend: memfake.New()}
+	fake := be.Backend.(*memfake.Fake)
+	s, _ := newSvc(testLimits(), Hooks{})
+	size := int64(17 * mib)
+	body, sum := patterned(size)
+	if _, err := s.Put(context.Background(), be, mustKey(t, "k17"), body, size, "", access.WriteRequest{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	got := be.partSizes()
+	if len(got) != 3 || got[0] != 8*mib || got[1] != 8*mib || got[2] != mib {
+		t.Fatalf("parts = %v", got)
+	}
+	data, _, _ := fake.Object("k17")
+	if sha256.Sum256(data) != sum {
+		t.Fatal("sha mismatch")
+	}
+}
+
+func TestPutKnownLengthEarlyEOF(t *testing.T) {
+	be := memfake.New()
+	s, b := newSvc(testLimits(), Hooks{})
+	size := int64(12 * mib)
+	body, _ := patterned(10 * mib)
+	_, err := s.Put(context.Background(), be, mustKey(t, "short"), body, size, "", access.WriteRequest{}, nil)
+	if !errors.Is(err, ErrBodyBroken) {
+		t.Fatalf("err = %v", err)
+	}
+	if be.OpenUploads() != 0 || b.InUse() != 0 {
+		t.Errorf("open=%d inuse=%d", be.OpenUploads(), b.InUse())
+	}
+	if _, _, ok := be.Object("short"); ok {
+		t.Error("object exists")
+	}
+}
+
+func TestPutStampsMetadata(t *testing.T) {
+	be := memfake.New()
+	s, _ := newSvc(testLimits(), Hooks{})
+	res, err := s.Put(context.Background(), be, mustKey(t, "m"), strings.NewReader("hi"), 2, "text/plain", access.WriteRequest{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, meta, _ := be.Object("m")
+	n := 0
+	for name := range meta {
+		if strings.HasPrefix(name, "rumbu-") {
+			n++
+		}
+	}
+	if n != 3 || meta["rumbu-visibility"] != "private" || meta["rumbu-v"] != "1" {
+		t.Fatalf("meta = %v", meta)
+	}
+	id, err := uuid.Parse(meta["rumbu-id"])
+	if err != nil || id.Version() != 7 || meta["rumbu-id"] != id.String() {
+		t.Fatalf("id = %q", meta["rumbu-id"])
+	}
+	if res.Meta.ID != meta["rumbu-id"] {
+		t.Errorf("result id = %q", res.Meta.ID)
+	}
+	if res.Class != backend.ClassPII || res.Visibility != backend.Private {
+		t.Errorf("effective = %v %v", res.Visibility, res.Class)
+	}
+}
+
+func TestPutKeepsExistingExplicitClass(t *testing.T) {
+	cases := []struct {
+		name     string
+		existing map[string]string
+		want     string
+	}{
+		{"pii kept", map[string]string{"rumbu-classification": "pii", "rumbu-v": "1"}, "pii"},
+		{"malformed gives sensitive", map[string]string{"rumbu-classification": "PII", "rumbu-v": "1"}, "sensitive"},
+		{"v2 gives sensitive", map[string]string{"rumbu-v": "2"}, "sensitive"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			be := memfake.New()
+			k := mustKey(t, "x")
+			if _, err := be.Put(context.Background(), k, strings.NewReader("old"), 3, backend.PutOptions{Metadata: tc.existing}); err != nil {
+				t.Fatal(err)
+			}
+			s, _ := newSvc(testLimits(), Hooks{})
+			if _, err := s.Put(context.Background(), be, k, strings.NewReader("new"), 3, "", access.WriteRequest{}, nil); err != nil {
+				t.Fatal(err)
+			}
+			_, meta, _ := be.Object("x")
+			if meta["rumbu-classification"] != tc.want {
+				t.Errorf("class = %q, want %q", meta["rumbu-classification"], tc.want)
+			}
+		})
+	}
+}
+
+func TestPutRefusalsMakeNoWrite(t *testing.T) {
+	cases := []struct {
+		name string
+		req  access.WriteRequest
+		err  error
+	}{
+		{"public", access.WriteRequest{Visibility: backend.Public, VisibilitySet: true}, access.ErrVisibilityAboveCeiling},
+		{"lower", access.WriteRequest{Class: backend.ClassNone}, access.ErrClassCannotBeLowered},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			be := memfake.New()
+			k := mustKey(t, "r")
+			_, _ = be.Put(context.Background(), k, strings.NewReader("old"), 3, backend.PutOptions{Metadata: map[string]string{"rumbu-classification": "pii", "rumbu-v": "1"}})
+			s, _ := newSvc(testLimits(), Hooks{})
+			before := len(be.Calls())
+			_, err := s.Put(context.Background(), be, k, strings.NewReader("new"), 3, "", tc.req, nil)
+			if !errors.Is(err, tc.err) {
+				t.Fatalf("err = %v", err)
+			}
+			if got := be.Calls()[before:]; len(got) != 1 || got[0] != "Head" {
+				t.Fatalf("calls after = %v", got)
+			}
+			data, _, _ := be.Object("r")
+			if string(data) != "old" {
+				t.Error("object overwritten")
+			}
+		})
+	}
+}
+
+func TestPutHeadErrorFailsClosed(t *testing.T) {
+	be := memfake.New()
+	be.Fail("Head", &backend.Error{Op: "Head", Kind: backend.ErrUnavailable})
+	s, _ := newSvc(testLimits(), Hooks{})
+	_, err := s.Put(context.Background(), be, mustKey(t, "h"), strings.NewReader("x"), 1, "", access.WriteRequest{}, nil)
+	if !errors.Is(err, backend.ErrUnavailable) {
+		t.Fatalf("err = %v", err)
+	}
+	if calls := be.Calls(); len(calls) != 1 {
+		t.Fatalf("calls = %v", calls)
+	}
+}
+
+// startBlocked starts an upload that parks in UploadPart. It returns once two
+// parts are in flight (so 2 weights are held).
+func startBlocked(t *testing.T, s *Service, be backend.Backend, fake *memfake.Fake, name string) (done chan error, cancel context.CancelFunc) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	body, _ := patterned(40 * mib)
+	done = make(chan error, 1)
+	go func() {
+		_, err := s.Put(ctx, be, mustKey(t, name), oneReader(body), -1, "", access.WriteRequest{}, nil)
+		done <- err
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for count(fake.Calls(), "UploadPart") < 2 {
+		if time.Now().After(deadline) {
+			t.Fatal("upload never reached two parts in flight")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	return done, cancel
+}
+
+func TestBudgetExhausted(t *testing.T) {
+	fake := memfake.New()
+	release := fake.Block("UploadPart")
+	l := testLimits()
+	l.BudgetBytes = 16 * mib
+	exhausted := 0
+	var mu sync.Mutex
+	s, b := newSvc(l, Hooks{Exhausted: func() { mu.Lock(); exhausted++; mu.Unlock() }})
+	doneA, cancelA := startBlocked(t, s, fake, fake, "a")
+	defer cancelA()
+	if b.InUse() != 16*mib {
+		t.Fatalf("InUse = %d", b.InUse())
+	}
+	body, _ := patterned(20 * mib)
+	start := time.Now()
+	_, err := s.Put(context.Background(), fake, mustKey(t, "b"), oneReader(body), -1, "", access.WriteRequest{}, nil)
+	el := time.Since(start)
+	if !errors.Is(err, ErrBudgetExhausted) {
+		t.Fatalf("err = %v", err)
+	}
+	if el < 50*time.Millisecond || el > 500*time.Millisecond {
+		t.Errorf("waited %v", el)
+	}
+	mu.Lock()
+	if exhausted != 1 {
+		t.Errorf("exhausted hook = %d", exhausted)
+	}
+	mu.Unlock()
+	if b.InUse() != 16*mib {
+		t.Errorf("InUse after B = %d", b.InUse())
+	}
+	release()
+	if err := <-doneA; err != nil {
+		t.Fatalf("A: %v", err)
+	}
+	if b.InUse() != 0 {
+		t.Errorf("InUse after A = %d", b.InUse())
+	}
+}
+
+func TestConcurrencyCap(t *testing.T) {
+	fake := memfake.New()
+	release := fake.Block("UploadPart")
+	l := testLimits()
+	l.MaxUploads = 1
+	s, _ := newSvc(l, Hooks{})
+	doneA, cancelA := startBlocked(t, s, fake, fake, "a")
+	defer cancelA()
+	_, err := s.Put(context.Background(), fake, mustKey(t, "b"), strings.NewReader("small"), 5, "", access.WriteRequest{}, nil)
+	if !errors.Is(err, ErrBudgetExhausted) {
+		t.Fatalf("err = %v", err)
+	}
+	release()
+	if err := <-doneA; err != nil {
+		t.Fatal(err)
+	}
+	// The slot is free again.
+	if _, err := s.Put(context.Background(), fake, mustKey(t, "c"), strings.NewReader("small"), 5, "", access.WriteRequest{}, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCancelWhileWaitingReleasesNothing(t *testing.T) {
+	fake := memfake.New()
+	release := fake.Block("UploadPart")
+	l := testLimits()
+	l.BudgetBytes = 16 * mib
+	l.AcquireWait = 5 * time.Second
+	s, b := newSvc(l, Hooks{})
+	doneA, cancelA := startBlocked(t, s, fake, fake, "a")
+	defer cancelA()
+	before := b.InUse()
+	ctx, cancel := context.WithCancel(context.Background())
+	res := make(chan error, 1)
+	body, _ := patterned(20 * mib)
+	go func() {
+		_, err := s.Put(ctx, fake, mustKey(t, "b"), oneReader(body), -1, "", access.WriteRequest{}, nil)
+		res <- err
+	}()
+	time.Sleep(100 * time.Millisecond)
+	cancel()
+	select {
+	case err := <-res:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("err = %v", err)
+		}
+	case <-time.After(100 * time.Millisecond):
+		t.Fatal("B did not return within 100ms of cancel")
+	}
+	if b.InUse() != before {
+		t.Errorf("InUse = %d, want %d", b.InUse(), before)
+	}
+	release()
+	if err := <-doneA; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// trickle returns n bytes per Read, sleeping, and fails with
+// os.ErrDeadlineExceeded once the deadline set through SetReadDeadline passes.
+type trickle struct {
+	mu sync.Mutex
+	dl time.Time
+}
+
+func (t *trickle) SetReadDeadline(d time.Time) error {
+	t.mu.Lock()
+	t.dl = d
+	t.mu.Unlock()
+	return nil
+}
+
+func (t *trickle) Read(p []byte) (int, error) {
+	time.Sleep(10 * time.Millisecond)
+	t.mu.Lock()
+	dl := t.dl
+	t.mu.Unlock()
+	if !dl.IsZero() && time.Now().After(dl) {
+		return 0, os.ErrDeadlineExceeded
+	}
+	return copy(p, "abcdefgh"), nil
+}
+
+func TestTrickleClientTimesOut(t *testing.T) {
+	fake := memfake.New()
+	l := testLimits()
+	l.PartReadTimeout = 50 * time.Millisecond
+	aborted := ""
+	s, b := newSvc(l, Hooks{Aborted: func(r string) { aborted = r }})
+	tr := &trickle{}
+	// 64 KiB peek can't fill at 8 B per 10 ms, so the first part times out.
+	_, err := s.Put(context.Background(), fake, mustKey(t, "slow"), tr, -1, "", access.WriteRequest{}, tr)
+	if !errors.Is(err, ErrClientTimeout) {
+		t.Fatalf("err = %v", err)
+	}
+	if fake.OpenUploads() != 0 || b.InUse() != 0 {
+		t.Errorf("open=%d inuse=%d", fake.OpenUploads(), b.InUse())
+	}
+	if aborted != "" {
+		t.Errorf("no multipart started, aborted = %q", aborted)
+	}
+	tr.mu.Lock()
+	cleared := tr.dl.IsZero()
+	tr.mu.Unlock()
+	if !cleared {
+		t.Error("deadline not cleared on return")
+	}
+}
+
+// failAfter yields n bytes then the error.
+type failAfter struct {
+	r   io.Reader
+	err error
+}
+
+func (f *failAfter) Read(p []byte) (int, error) {
+	n, err := f.r.Read(p)
+	if err == io.EOF {
+		return n, f.err
+	}
+	return n, err
+}
+
+func TestBrokenBodyAborts(t *testing.T) {
+	fake := memfake.New()
+	var reasons []string
+	s, b := newSvc(testLimits(), Hooks{Aborted: func(r string) { reasons = append(reasons, r) }})
+	data, _ := patterned(9 * mib)
+	_, err := s.Put(context.Background(), fake, mustKey(t, "broken"), &failAfter{r: data, err: io.ErrUnexpectedEOF}, -1, "", access.WriteRequest{}, nil)
+	if !errors.Is(err, ErrBodyBroken) {
+		t.Fatalf("err = %v", err)
+	}
+	if _, _, ok := fake.Object("broken"); ok || fake.OpenUploads() != 0 || b.InUse() != 0 {
+		t.Errorf("object/open/inuse wrong: %d %d", fake.OpenUploads(), b.InUse())
+	}
+	if len(reasons) != 1 || reasons[0] != "body_broken" {
+		t.Errorf("reasons = %v", reasons)
+	}
+}
+
+func TestTimeoutInSecondPartAbortsMultipart(t *testing.T) {
+	fake := memfake.New()
+	var reasons []string
+	s, _ := newSvc(testLimits(), Hooks{Aborted: func(r string) { reasons = append(reasons, r) }})
+	data, _ := patterned(9 * mib)
+	_, err := s.Put(context.Background(), fake, mustKey(t, "t2"), &failAfter{r: data, err: os.ErrDeadlineExceeded}, -1, "", access.WriteRequest{}, nil)
+	if !errors.Is(err, ErrClientTimeout) {
+		t.Fatalf("err = %v", err)
+	}
+	if fake.OpenUploads() != 0 || len(reasons) != 1 || reasons[0] != "client_timeout" {
+		t.Errorf("open=%d reasons=%v", fake.OpenUploads(), reasons)
+	}
+}
+
+func TestUnknownLengthOverMaxParts(t *testing.T) {
+	fake := memfake.New()
+	l := testLimits()
+	l.MaxParts = 2
+	var reasons []string
+	s, b := newSvc(l, Hooks{Aborted: func(r string) { reasons = append(reasons, r) }})
+	body, _ := patterned(17 * mib)
+	_, err := s.Put(context.Background(), fake, mustKey(t, "toobig"), oneReader(body), -1, "", access.WriteRequest{}, nil)
+	if !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("err = %v", err)
+	}
+	if fake.OpenUploads() != 0 || b.InUse() != 0 || !contains(fake.Calls(), "AbortMultipart") {
+		t.Errorf("open=%d inuse=%d calls=%v", fake.OpenUploads(), b.InUse(), fake.Calls())
+	}
+	if len(reasons) != 1 || reasons[0] != "too_large" {
+		t.Errorf("reasons = %v", reasons)
+	}
+}
+
+func TestKnownLengthTooLargeNoBackendCall(t *testing.T) {
+	fake := memfake.New()
+	s, _ := newSvc(testLimits(), Hooks{})
+	_, err := s.Put(context.Background(), fake, mustKey(t, "huge"), strings.NewReader(""), 10000*16*mib+1, "", access.WriteRequest{}, nil)
+	if !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("err = %v", err)
+	}
+	if calls := fake.Calls(); len(calls) != 0 {
+		t.Fatalf("calls = %v", calls)
+	}
+}
+
+func TestAbortUsesFreshContext(t *testing.T) {
+	fake := memfake.New()
+	r := &rec{Backend: fake}
+	s, _ := newSvc(testLimits(), Hooks{})
+	ctx, cancel := context.WithCancel(context.Background())
+	data, _ := patterned(9 * mib)
+	// After 9 MiB the body cancels the request context and then breaks.
+	body := &failAfter{r: data, err: io.ErrUnexpectedEOF}
+	cb := &cancelOnEOF{failAfter: body, cancel: cancel}
+	_, err := s.Put(ctx, r, mustKey(t, "c"), cb, -1, "", access.WriteRequest{}, nil)
+	if err == nil {
+		t.Fatal("want error")
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.abortCtx == nil {
+		t.Fatal("AbortMultipart not called")
+	}
+	if r.abortErr != nil {
+		t.Errorf("abort ctx already done: %v", r.abortErr)
+	}
+	if r.abortDL.IsZero() || time.Until(r.abortDL) > 30*time.Second || time.Until(r.abortDL) < 20*time.Second {
+		t.Errorf("abort deadline = %v", time.Until(r.abortDL))
+	}
+	if fake.OpenUploads() != 0 {
+		t.Error("upload left open")
+	}
+}
+
+type cancelOnEOF struct {
+	*failAfter
+	cancel context.CancelFunc
+}
+
+func (c *cancelOnEOF) Read(p []byte) (int, error) {
+	n, err := c.failAfter.Read(p)
+	if err != nil {
+		c.cancel()
+	}
+	return n, err
+}
+
+func TestRequestCancelAbortsAsCanceled(t *testing.T) {
+	fake := memfake.New()
+	var reasons []string
+	s, _ := newSvc(testLimits(), Hooks{Aborted: func(r string) { reasons = append(reasons, r) }})
+	release := fake.Block("UploadPart")
+	defer release()
+	done, cancel := startBlocked(t, s, fake, fake, "cc")
+	cancel()
+	err := <-done
+	if err == nil {
+		t.Fatal("want error")
+	}
+	if fake.OpenUploads() != 0 || len(reasons) != 1 || reasons[0] != "canceled" {
+		t.Errorf("open=%d reasons=%v err=%v", fake.OpenUploads(), reasons, err)
+	}
+}
+
+func TestUploadPartFailureAborts(t *testing.T) {
+	fake := memfake.New()
+	boom := &backend.Error{Op: "UploadPart", Kind: backend.ErrUnavailable}
+	fake.Fail("UploadPart", boom)
+	var reasons []string
+	s, b := newSvc(testLimits(), Hooks{Aborted: func(r string) { reasons = append(reasons, r) }})
+	body, _ := patterned(30 * mib)
+	_, err := s.Put(context.Background(), fake, mustKey(t, "pf"), oneReader(body), -1, "", access.WriteRequest{}, nil)
+	if !errors.Is(err, backend.ErrUnavailable) {
+		t.Fatalf("err = %v", err)
+	}
+	if fake.OpenUploads() != 0 || b.InUse() != 0 || len(reasons) != 1 || reasons[0] != "backend" {
+		t.Errorf("open=%d inuse=%d reasons=%v", fake.OpenUploads(), b.InUse(), reasons)
+	}
+	if _, _, ok := fake.Object("pf"); ok {
+		t.Error("object exists")
+	}
+}
+
+func TestCompleteFailureAborts(t *testing.T) {
+	fake := memfake.New()
+	fake.Fail("CompleteMultipart", &backend.Error{Op: "CompleteMultipart", Kind: backend.ErrBackend})
+	s, _ := newSvc(testLimits(), Hooks{})
+	body, _ := patterned(9 * mib)
+	_, err := s.Put(context.Background(), fake, mustKey(t, "cf"), oneReader(body), -1, "", access.WriteRequest{}, nil)
+	if !errors.Is(err, backend.ErrBackend) || fake.OpenUploads() != 0 {
+		t.Fatalf("err=%v open=%d", err, fake.OpenUploads())
+	}
+}
+
+func TestAtMostTwoPartsInFlight(t *testing.T) {
+	fake := memfake.New()
+	release := fake.Block("UploadPart")
+	s, b := newSvc(testLimits(), Hooks{})
+	done, cancel := startBlocked(t, s, fake, fake, "two")
+	time.Sleep(100 * time.Millisecond)
+	if n := count(fake.Calls(), "UploadPart"); n != 2 {
+		t.Errorf("UploadPart calls while blocked = %d, want 2", n)
+	}
+	if b.InUse() != 16*mib {
+		t.Errorf("InUse = %d", b.InUse())
+	}
+	cancel()
+	release()
+	if err := <-done; err == nil {
+		t.Error("want an error from the cancelled upload")
+	}
+}

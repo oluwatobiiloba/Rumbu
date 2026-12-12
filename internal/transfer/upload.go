@@ -1,0 +1,364 @@
+// Package transfer moves object bodies between clients and a backend with
+// bounded memory (ADR 0013): a global buffer budget, a cap on concurrent
+// uploads, at most two parts in flight per upload, and an abort on any
+// non-EOF read error.
+package transfer
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"os"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/oluwatobiiloba/rumbu/internal/access"
+	"github.com/oluwatobiiloba/rumbu/internal/backend"
+	"github.com/oluwatobiiloba/rumbu/internal/key"
+)
+
+var (
+	// ErrClientTimeout means a part took longer than PartReadTimeout to arrive.
+	ErrClientTimeout = errors.New("client timed out sending the body")
+	// ErrBodyBroken means the body ended early or failed (not a clean EOF).
+	ErrBodyBroken = errors.New("request body broken")
+)
+
+// Abort reasons passed to Hooks.Aborted.
+const (
+	reasonTimeout  = "client_timeout"
+	reasonBroken   = "body_broken"
+	reasonTooLarge = "too_large"
+	reasonBudget   = "budget"
+	reasonBackend  = "backend"
+	reasonCanceled = "canceled"
+)
+
+const partsInFlight = 2
+
+// ReadDeadliner sets the read deadline of the connection the body comes from.
+type ReadDeadliner interface{ SetReadDeadline(time.Time) error }
+
+// PutResult is what a successful Put returns. Class and Visibility are the
+// effective values of the stamped Meta, for the audit line.
+type PutResult struct {
+	Info       backend.ObjectInfo
+	Meta       backend.Meta
+	Class      backend.Class
+	Visibility backend.Visibility
+}
+
+// Service writes objects through a Budget.
+type Service struct {
+	b     *Budget
+	l     Limits
+	newID func() string
+
+	parts sync.Pool // *[]byte, part buffers
+	peeks sync.Pool // *[]byte, peekSize buffers
+}
+
+// NewService returns a Service. newID returns a fresh lowercase UUIDv7.
+func NewService(b *Budget, l Limits, newID func() string) *Service {
+	return &Service{b: b, l: l.withDefaults(), newID: newID}
+}
+
+func getBuf(p *sync.Pool, n int64) []byte {
+	if v, ok := p.Get().(*[]byte); ok && int64(cap(*v)) >= n {
+		return (*v)[:n]
+	}
+	return make([]byte, n)
+}
+
+func putBuf(p *sync.Pool, b []byte) { p.Put(&b) }
+
+// Put stores body under k. size is the declared length, or -1 when unknown.
+// It HEADs the existing object, decides the stamped metadata (R42), then
+// streams the body: a body that ends inside the first part goes out as one
+// Put, anything longer as a multipart upload with parts of PartSizeFor bytes.
+// rd may be nil, which leaves the body read without a time limit.
+func (s *Service) Put(ctx context.Context, be backend.Backend, k key.Key, body io.Reader, size int64, contentType string, req access.WriteRequest, rd ReadDeadliner) (PutResult, error) {
+	partSize, err := PartSizeFor(size, s.l.MaxParts)
+	if err != nil {
+		return PutResult{}, err
+	}
+
+	var existing *backend.Meta
+	info, err := be.Head(ctx, k, backend.Conditions{})
+	switch {
+	case err == nil:
+		m := backend.DecodeMeta(info.Metadata)
+		existing = &m
+	case errors.Is(err, backend.ErrNotFound):
+	default:
+		return PutResult{}, err
+	}
+	meta, err := access.DecideWrite(existing, req)
+	if err != nil {
+		return PutResult{}, err
+	}
+	meta.ID = s.newID()
+
+	if err := s.b.acquireSlot(ctx); err != nil {
+		return PutResult{}, err
+	}
+	defer s.b.releaseSlot()
+	if rd != nil {
+		defer func() { _ = rd.SetReadDeadline(time.Time{}) }()
+	}
+
+	u := &upload{
+		s: s, be: be, k: k, body: body, rd: rd,
+		size: size, partSize: partSize,
+		opts:     backend.PutOptions{ContentType: contentType, Metadata: meta.Encode()},
+		inflight: make(chan struct{}, partsInFlight),
+	}
+	out, err := u.run(ctx)
+	if err != nil {
+		return PutResult{}, err
+	}
+	vis, class, _ := access.Resolve(meta)
+	return PutResult{Info: out, Meta: meta, Class: class, Visibility: vis}, nil
+}
+
+// part is a filled buffer. free returns it and its budget weight.
+type part struct {
+	data []byte
+	free func()
+}
+
+type upload struct {
+	s        *Service
+	be       backend.Backend
+	k        key.Key
+	body     io.Reader
+	rd       ReadDeadliner
+	size     int64 // -1 when unknown
+	partSize int64
+	opts     backend.PutOptions
+
+	consumed int64
+	inflight chan struct{}
+	uploadID string
+
+	mu     sync.Mutex
+	parts  []backend.CompletedPart
+	err    error
+	wg     sync.WaitGroup
+	cancel context.CancelFunc
+}
+
+func (u *upload) setErr(err error) {
+	u.mu.Lock()
+	if u.err == nil {
+		u.err = err
+	}
+	u.mu.Unlock()
+	u.cancel()
+}
+
+func (u *upload) failed() bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.err != nil
+}
+
+func (u *upload) known() bool { return u.size >= 0 }
+
+func (u *upload) run(ctx context.Context) (backend.ObjectInfo, error) {
+	uctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	u.cancel = cancel
+
+	p, ended, err := u.readPart(uctx, 1)
+	if err != nil {
+		return backend.ObjectInfo{}, err
+	}
+	if ended {
+		defer p.free()
+		return u.be.Put(uctx, u.k, bytes.NewReader(p.data), int64(len(p.data)), u.opts)
+	}
+
+	u.uploadID, err = u.be.CreateMultipart(uctx, u.k, u.opts)
+	if err != nil {
+		p.free()
+		return backend.ObjectInfo{}, err
+	}
+	n := int32(1)
+	u.start(uctx, n, p)
+loop:
+	for !ended {
+		select {
+		case u.inflight <- struct{}{}:
+			if u.failed() {
+				<-u.inflight
+				break loop
+			}
+		case <-uctx.Done():
+			u.setErr(uctx.Err())
+			break loop
+		}
+		next, e, err := u.readPart(uctx, int(n)+1)
+		if err != nil {
+			<-u.inflight
+			u.setErr(err)
+			break loop
+		}
+		ended = e
+		if len(next.data) == 0 {
+			next.free()
+			<-u.inflight
+			break loop
+		}
+		n++
+		u.startHeld(uctx, n, next)
+	}
+	u.wg.Wait()
+
+	if u.err != nil {
+		u.abort(ctx, u.err)
+		return backend.ObjectInfo{}, u.err
+	}
+	slices.SortFunc(u.parts, func(a, b backend.CompletedPart) int { return int(a.Number) - int(b.Number) })
+	out, err := u.be.CompleteMultipart(uctx, u.k, u.uploadID, u.parts)
+	if err != nil {
+		u.abort(ctx, err)
+		return backend.ObjectInfo{}, err
+	}
+	return out, nil
+}
+
+// start takes an in-flight token for part 1 (always free) and uploads it.
+func (u *upload) start(ctx context.Context, n int32, p part) {
+	u.inflight <- struct{}{}
+	u.startHeld(ctx, n, p)
+}
+
+// startHeld uploads a part in the background; the caller already holds an
+// in-flight token, which the goroutine returns with the buffer.
+func (u *upload) startHeld(ctx context.Context, n int32, p part) {
+	u.wg.Add(1)
+	go func() {
+		defer u.wg.Done()
+		defer func() { p.free(); <-u.inflight }()
+		etag, err := u.be.UploadPart(ctx, u.k, u.uploadID, n, bytes.NewReader(p.data), int64(len(p.data)))
+		if err != nil {
+			u.setErr(err)
+			return
+		}
+		u.mu.Lock()
+		u.parts = append(u.parts, backend.CompletedPart{Number: n, ETag: etag})
+		u.mu.Unlock()
+	}()
+}
+
+// abort aborts the multipart upload on a fresh context: the request context
+// is usually the reason we are here.
+func (u *upload) abort(reqCtx context.Context, cause error) {
+	actx, cancel := context.WithTimeout(context.Background(), u.s.l.AbortTimeout)
+	defer cancel()
+	_ = u.be.AbortMultipart(actx, u.k, u.uploadID)
+	if h := u.s.b.h.Aborted; h != nil {
+		h(abortReason(reqCtx, cause))
+	}
+}
+
+func abortReason(reqCtx context.Context, err error) string {
+	switch {
+	case errors.Is(err, ErrClientTimeout):
+		return reasonTimeout
+	case errors.Is(err, ErrBodyBroken):
+		return reasonBroken
+	case errors.Is(err, ErrTooLarge):
+		return reasonTooLarge
+	case errors.Is(err, ErrBudgetExhausted):
+		return reasonBudget
+	case reqCtx.Err() != nil, errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		return reasonCanceled
+	}
+	return reasonBackend
+}
+
+// readPart reads the next part. It reads a peek first, then takes budget
+// weight (late acquire), then fills the buffer. A part that ends inside the
+// peek needs no weight. ended reports that the body is finished.
+func (u *upload) readPart(ctx context.Context, number int) (part, bool, error) {
+	limit := u.partSize
+	if u.known() {
+		limit = min(limit, u.size-u.consumed)
+	}
+	if u.rd != nil {
+		_ = u.rd.SetReadDeadline(time.Now().Add(u.s.l.PartReadTimeout))
+	}
+
+	pk := getBuf(&u.s.peeks, peekSize)
+	want := min(int64(peekSize), limit)
+	n, err := readFill(u.body, pk[:want])
+	if err = u.readErr(err, int64(n) < want); err != nil && !errors.Is(err, io.EOF) {
+		putBuf(&u.s.peeks, pk)
+		return part{}, false, err
+	}
+	u.consumed += int64(n)
+	eof := errors.Is(err, io.EOF) // unknown length only
+	if n > 0 && number > u.s.l.MaxParts {
+		putBuf(&u.s.peeks, pk)
+		return part{}, false, ErrTooLarge
+	}
+	if eof || int64(n) == limit {
+		ended := eof || (u.known() && u.consumed == u.size)
+		return part{data: pk[:n], free: func() { putBuf(&u.s.peeks, pk) }}, ended, nil
+	}
+
+	if err := u.s.b.acquire(ctx, u.partSize); err != nil {
+		putBuf(&u.s.peeks, pk)
+		return part{}, false, err
+	}
+	buf := getBuf(&u.s.parts, u.partSize)
+	free := func() { putBuf(&u.s.parts, buf); u.s.b.release(u.partSize) }
+	copy(buf, pk[:n])
+	putBuf(&u.s.peeks, pk)
+	m, err := readFill(u.body, buf[n:limit])
+	if err = u.readErr(err, int64(n+m) < limit); err != nil && !errors.Is(err, io.EOF) {
+		free()
+		return part{}, false, err
+	}
+	u.consumed += int64(m)
+	got := n + m
+	ended := errors.Is(err, io.EOF) || (u.known() && u.consumed == u.size)
+	return part{data: buf[:got], free: free}, ended, nil
+}
+
+// readErr classifies a body read error. A clean io.EOF stays io.EOF for an
+// unknown length; for a known length, EOF before the declared bytes (short) is
+// a broken body.
+func (u *upload) readErr(err error, short bool) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, os.ErrDeadlineExceeded):
+		return ErrClientTimeout
+	case errors.Is(err, io.EOF):
+		if u.known() && short {
+			return ErrBodyBroken
+		}
+		return io.EOF
+	}
+	return ErrBodyBroken
+}
+
+// readFill reads until buf is full or the reader returns an error. Unlike
+// io.ReadFull it returns the reader's own error unchanged, so a clean io.EOF
+// and io.ErrUnexpectedEOF stay distinguishable.
+func readFill(r io.Reader, buf []byte) (int, error) {
+	n := 0
+	for n < len(buf) {
+		m, err := r.Read(buf[n:])
+		n += m
+		if err != nil {
+			return n, err
+		}
+	}
+	return n, nil
+}
