@@ -33,6 +33,7 @@ func noFiles(string) ([]byte, error) { return nil, errors.New("no files") }
 
 func storeEnv() []string {
 	return []string{
+		"RUMBU_STORES__FILES__PRESET=garage",
 		"RUMBU_STORES__FILES__BUCKET=bkt",
 		"RUMBU_STORES__FILES__REGION=eu-west-1",
 		"RUMBU_STORES__FILES__ACCESS_KEY_ID=" + akid,
@@ -52,7 +53,7 @@ func devEnv() []string { return append([]string{"RUMBU_DEV=true"}, storeEnv()...
 
 func load(t *testing.T, env ...string) (*Config, []string, error) {
 	t.Helper()
-	return Load(env, noFiles, "host1")
+	return Load(Sources{Environ: env, ReadFile: noFiles, Hostname: "host1"})
 }
 
 func mustLoad(t *testing.T, env ...string) (*Config, []string) {
@@ -136,10 +137,10 @@ func TestFileSecretRead(t *testing.T) {
 	}
 	env := []string{
 		"RUMBU_LOG_HMAC_KEY_FILE=/h", "RUMBU_SIGNING_KEYS_FILE=/s", "RUMBU_CURSOR_KEY_FILE=/c",
-		"RUMBU_STORES__FILES__BUCKET=b", "RUMBU_STORES__FILES__REGION=r",
+		"RUMBU_STORES__FILES__PRESET=aws", "RUMBU_STORES__FILES__BUCKET=b", "RUMBU_STORES__FILES__REGION=r",
 		"RUMBU_STORES__FILES__ACCESS_KEY_ID_FILE=/a", "RUMBU_STORES__FILES__SECRET_ACCESS_KEY_FILE=/k",
 	}
-	c, _, err := Load(env, read, "h")
+	c, _, err := Load(Sources{Environ: env, ReadFile: read, Hostname: "h"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,16 +154,16 @@ func TestFileSecretRead(t *testing.T) {
 
 func TestFileSecretTrimsOnlyOneNewline(t *testing.T) {
 	read := func(string) ([]byte, error) { return []byte("v\n\n"), nil }
-	env := []string{"RUMBU_STORES__FILES__ACCESS_KEY_ID_FILE=/a", "RUMBU_STORES__FILES__BUCKET=b",
+	env := []string{"RUMBU_STORES__FILES__ACCESS_KEY_ID_FILE=/a", "RUMBU_STORES__FILES__PRESET=aws", "RUMBU_STORES__FILES__BUCKET=b",
 		"RUMBU_STORES__FILES__REGION=r", "RUMBU_STORES__FILES__SECRET_ACCESS_KEY=s", "RUMBU_DEV=true"}
-	c, _, err := Load(env, read, "h")
+	c, _, err := Load(Sources{Environ: env, ReadFile: read, Hostname: "h"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := string(c.Stores["files"].AccessKeyID.Bytes()); got != "v\n" {
 		t.Fatalf("got %q", got)
 	}
-	_, _, err = Load(env, noFiles, "h")
+	_, _, err = Load(Sources{Environ: env, ReadFile: noFiles, Hostname: "h"})
 	if err == nil || !strings.Contains(err.Error(), "RUMBU_STORES__FILES__ACCESS_KEY_ID_FILE") {
 		t.Fatalf("read failure should name the variable: %v", err)
 	}
@@ -233,13 +234,8 @@ func TestStoreRequiredFields(t *testing.T) {
 	wantErr(t, "RUMBU_STORES__FILES__PATH_STYLE", with(devEnv(), "RUMBU_STORES__FILES__PATH_STYLE=1")...)
 }
 
-func TestExactlyOneStore(t *testing.T) {
-	wantErr(t, "exactly one store", "RUMBU_DEV=true")
-	second := []string{
-		"RUMBU_STORES__OTHER__BUCKET=b", "RUMBU_STORES__OTHER__REGION=r",
-		"RUMBU_STORES__OTHER__ACCESS_KEY_ID=a", "RUMBU_STORES__OTHER__SECRET_ACCESS_KEY=s",
-	}
-	wantErr(t, "alpha.2", with(devEnv(), second...)...)
+func TestAtLeastOneStore(t *testing.T) {
+	wantErr(t, "at least one store is required", "RUMBU_DEV=true")
 }
 
 func TestStoreNameFromEnv(t *testing.T) {
@@ -253,7 +249,7 @@ func TestStoreNameFromEnv(t *testing.T) {
 	}
 	wantErr(t, "RUMBU_STORES__1ABC__BUCKET", "RUMBU_DEV=true", "RUMBU_STORES__1ABC__BUCKET=b")
 	wantErr(t, "RUMBU_STORES__A___B__BUCKET", "RUMBU_DEV=true", "RUMBU_STORES__A___B__BUCKET=b")
-	c, _ := mustLoad(t, "RUMBU_DEV=true", "RUMBU_STORES__MY_DOCS__BUCKET=b", "RUMBU_STORES__MY_DOCS__REGION=r",
+	c, _ := mustLoad(t, "RUMBU_DEV=true", "RUMBU_STORES__MY_DOCS__PRESET=aws", "RUMBU_STORES__MY_DOCS__BUCKET=b", "RUMBU_STORES__MY_DOCS__REGION=r",
 		"RUMBU_STORES__MY_DOCS__ACCESS_KEY_ID=a", "RUMBU_STORES__MY_DOCS__SECRET_ACCESS_KEY=s")
 	if _, ok := c.Stores["my-docs"]; !ok {
 		t.Fatal("store my-docs missing")
@@ -300,6 +296,12 @@ func TestStoreNameEnvRoundTrip(t *testing.T) {
 }
 
 func TestFieldNamesSingleUnderscore(t *testing.T) {
+	for _, want := range []string{"STORES__<NAME>__PRESET", "STORES__<NAME>__CAPABILITIES__CONDITIONAL_COPY", "STORES__<NAME>__MAX_CONNECTIONS",
+		"SERVER__TIMEOUTS__WRITE_IDLE", "API_KEYS__<NAME>__STORES"} {
+		if fieldTable[want] == nil {
+			t.Errorf("field %q missing", want)
+		}
+	}
 	for _, f := range fieldList {
 		for _, seg := range strings.Split(f.tmpl, "__") {
 			if seg == "" || strings.HasPrefix(seg, "_") || strings.HasSuffix(seg, "_") || strings.Contains(seg, "__") {
@@ -466,7 +468,7 @@ func TestPlainHTTPListenerWarning(t *testing.T) {
 }
 
 func TestEnvValuesNotExpanded(t *testing.T) {
-	env := []string{"RUMBU_DEV=true", "RUMBU_STORES__FILES__BUCKET=${HOME}", "RUMBU_STORES__FILES__REGION=r",
+	env := []string{"RUMBU_DEV=true", "RUMBU_STORES__FILES__PRESET=garage", "RUMBU_STORES__FILES__BUCKET=${HOME}", "RUMBU_STORES__FILES__REGION=r",
 		"RUMBU_STORES__FILES__ACCESS_KEY_ID=a", "RUMBU_STORES__FILES__SECRET_ACCESS_KEY=s", "HOME=/root"}
 	c, _ := mustLoad(t, env...)
 	if c.Stores["files"].Bucket != "${HOME}" {

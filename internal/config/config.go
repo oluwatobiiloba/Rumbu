@@ -1,4 +1,5 @@
-// Package config loads Rumbu's strict, environment-only configuration.
+// Package config loads Rumbu's strict configuration from an optional YAML
+// file and the environment.
 package config
 
 import (
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/oluwatobiiloba/rumbu/internal/auth"
+	"github.com/oluwatobiiloba/rumbu/internal/backend"
 )
 
 // Config is the loaded configuration.
@@ -36,7 +38,12 @@ type Server struct {
 	Addr                        string
 	AllowPlainHTTP              bool
 	DrainDelay, ShutdownTimeout time.Duration
+	Timeouts                    Timeouts
 }
+
+// Timeouts are the per-route deadlines. WriteIdle is how long an upload may
+// stall between reads.
+type Timeouts struct{ List, Object, Copy, BatchDelete, WriteIdle time.Duration }
 
 // Log holds logging settings.
 type Log struct{ Level slog.Level }
@@ -58,11 +65,19 @@ type Store struct {
 	Endpoint, Region, Bucket     string
 	PathStyle                    bool
 	AccessKeyID, SecretAccessKey Secret
+	// Preset names the provider; Caps is the preset's capabilities with any
+	// overrides applied.
+	Preset string
+	Caps   backend.Capabilities
+	// Checksums is when_required or when_supported.
+	Checksums      string
+	MaxConnections int
 }
 
 type storePart struct {
 	Store
-	seen map[string]bool
+	seen  map[string]bool
+	flags map[string]bool // capability overrides
 }
 
 type keyPart struct {
@@ -74,12 +89,24 @@ type loader struct {
 	cfg    *Config
 	stores map[string]*storePart
 	keys   map[string]*keyPart
+	// yamlNames records the entries the config file mentions ("STORES/docs"),
+	// so errors about them use YAML paths.
+	yamlNames map[string]bool
+}
+
+// ref names a field of a store or API key the way the operator wrote it: as
+// a YAML path if the config file has the entry, else as the env variable.
+func (l *loader) ref(section, name, fld string) string {
+	if l.yamlNames[section+"/"+name] {
+		return strings.ToLower(section) + "." + name + "." + strings.ToLower(strings.ReplaceAll(fld, "__", "."))
+	}
+	return "RUMBU_" + section + "__" + EnvName(name) + "__" + fld
 }
 
 func (l *loader) store(name, fld string) *Store {
 	p := l.stores[name]
 	if p == nil {
-		p = &storePart{seen: map[string]bool{}}
+		p = &storePart{seen: map[string]bool{}, flags: map[string]bool{}}
 		l.stores[name] = p
 	}
 	p.seen[fld] = true
@@ -97,28 +124,57 @@ func (l *loader) apiKey(name string) *keyPart {
 
 func envErr(env string, err error) error { return fmt.Errorf("%s: %w", env, err) }
 
-// Load builds a Config from environ ("KEY=value" entries). Only RUMBU_
-// variables are read. readFile serves the _FILE forms. hostname is the
-// default audit replica. It returns the config, warnings and an error that
-// names the variable at fault.
-func Load(environ []string, readFile func(string) ([]byte, error), hostname string) (*Config, []string, error) {
+// Sources is where Load reads configuration from.
+type Sources struct {
+	// Environ holds "KEY=value" entries. RUMBU_ variables are settings; any
+	// variable can be named in a ${VAR} reference in the config file.
+	Environ []string
+	// ReadFile serves the config file and the _FILE forms.
+	ReadFile func(string) ([]byte, error)
+	// Hostname is the default audit replica.
+	Hostname string
+	// ConfigFile is the --config path; it wins over RUMBU_CONFIG.
+	ConfigFile string
+}
+
+// Load builds a Config from an optional YAML file, then the environment: a
+// variable replaces the same setting from the file. It returns the config,
+// warnings and an error that names the variable or YAML path at fault.
+func Load(s Sources) (*Config, []string, error) {
 	l := &loader{
 		cfg: &Config{
-			Server:   Server{Addr: ":8080", ShutdownTimeout: 20 * time.Second},
+			Server: Server{
+				Addr: ":8080", ShutdownTimeout: 20 * time.Second,
+				Timeouts: Timeouts{List: 30 * time.Second, Object: 30 * time.Second, Copy: 5 * time.Minute, BatchDelete: 2 * time.Minute, WriteIdle: 60 * time.Second},
+			},
 			Log:      Log{Level: slog.LevelInfo},
-			Audit:    Audit{Replica: hostname},
+			Audit:    Audit{Replica: s.Hostname},
 			Transfer: Transfer{BufferBudgetMiB: 64, MaxConcurrentUploads: 16, PartReadTimeout: 60 * time.Second},
 		},
-		stores: map[string]*storePart{},
-		keys:   map[string]*keyPart{},
+		stores:    map[string]*storePart{},
+		keys:      map[string]*keyPart{},
+		yamlNames: map[string]bool{},
 	}
 
+	all := map[string]string{}
 	vars := map[string]string{}
-	for _, kv := range environ {
+	for _, kv := range s.Environ {
 		k, v, _ := strings.Cut(kv, "=")
+		all[k] = v
 		if strings.HasPrefix(k, envPrefix) {
 			vars[k] = v
 		}
+	}
+	// RUMBU_CONFIG names the file; it is not a setting.
+	cfgPath := s.ConfigFile
+	if v, ok := vars["RUMBU_CONFIG"]; ok {
+		if v == "" {
+			return nil, nil, errors.New("RUMBU_CONFIG: must not be empty")
+		}
+		if cfgPath == "" {
+			cfgPath = v
+		}
+		delete(vars, "RUMBU_CONFIG")
 	}
 	names := make([]string, 0, len(vars))
 	for k := range vars {
@@ -126,11 +182,26 @@ func Load(environ []string, readFile func(string) ([]byte, error), hostname stri
 	}
 	sort.Strings(names)
 
+	var yitems []yamlItem
+	if cfgPath != "" {
+		data, err := s.ReadFile(cfgPath)
+		if err != nil {
+			return nil, nil, fmt.Errorf("cannot read the config file: %w", err)
+		}
+		yitems, err = parseYAML(data, func(n string) (string, bool) { v, ok := all[n]; return v, ok })
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+
 	var items []resolved
 	byBase := map[string]string{}
 	for _, env := range names {
 		f, name, isFile, ok := resolve(env)
 		if !ok {
+			if strings.Contains(env, "__CAPABILITIES__") {
+				return nil, nil, fmt.Errorf("%s: unknown capability flag; the flags are %s", env, strings.ToUpper(strings.Join(backend.FlagNames(), ", ")))
+			}
 			return nil, nil, fmt.Errorf("%s: unknown variable", env)
 		}
 		if strings.Contains(f.tmpl, "<NAME>") {
@@ -149,20 +220,48 @@ func Load(environ []string, readFile func(string) ([]byte, error), hostname stri
 		items = append(items, resolved{f, name, base, env, vars[env], isFile})
 	}
 
+	readSecret := func(path string) (string, error) {
+		b, err := s.ReadFile(path)
+		if err != nil {
+			return "", fmt.Errorf("cannot read file: %w", err)
+		}
+		return strings.TrimSuffix(string(b), "\n"), nil
+	}
+
+	for _, it := range yitems {
+		if it.name != "" {
+			l.yamlNames[sectionOf(it.f.tmpl)+"/"+it.name] = true
+		}
+		var err error
+		switch {
+		case it.f.list && !it.isFile:
+			err = it.f.setList(l, it.name, it.vals)
+		case it.isFile:
+			var v string
+			if v, err = readSecret(it.val); err == nil {
+				err = it.f.set(l, it.name, v)
+			}
+		default:
+			err = it.f.set(l, it.name, it.val)
+		}
+		if err != nil {
+			return nil, nil, yamlErr(it.path, it.line, "%v", err)
+		}
+	}
+
 	for _, it := range items {
 		v := it.value
 		if it.isFile {
-			b, err := readFile(v)
-			if err != nil {
-				return nil, nil, fmt.Errorf("%s: cannot read file: %w", it.env, err)
+			var err error
+			if v, err = readSecret(v); err != nil {
+				return nil, nil, envErr(it.env, err)
 			}
-			v = strings.TrimSuffix(string(b), "\n")
 		}
 		name := ""
 		if strings.Contains(it.field.tmpl, "<NAME>") {
 			name, _ = NameFromEnv(it.name)
 		}
-		if err := it.field.set(l, name, v); err != nil {
+		if err := it.field.applyEnv(l, name, v); err != nil {
 			return nil, nil, envErr(it.env, err)
 		}
 	}
@@ -181,14 +280,22 @@ func Load(environ []string, readFile func(string) ([]byte, error), hostname stri
 	if err := l.buildStores(); err != nil {
 		return nil, nil, err
 	}
-	if err := l.buildAPIKeys(); err != nil {
+	kw, err := l.buildAPIKeys()
+	if err != nil {
 		return nil, nil, err
 	}
+	warnings = append(warnings, kw...)
 	if !cfg.Server.AllowPlainHTTP && !loopback(cfg.Server.Addr) {
 		warnings = append(warnings, fmt.Sprintf(
 			"listening in plain HTTP on %s, which is not a loopback address; terminate TLS in front of Rumbu or set RUMBU_SERVER__ALLOW_PLAIN_HTTP=true to acknowledge", cfg.Server.Addr))
 	}
 	return cfg, warnings, nil
+}
+
+// sectionOf returns the first level of a field template, such as STORES.
+func sectionOf(tmpl string) string {
+	s, _, _ := strings.Cut(tmpl, "__")
+	return s
 }
 
 func (l *loader) requireSecrets() error {
@@ -229,30 +336,46 @@ func (l *loader) requireSecrets() error {
 
 func (l *loader) buildStores() error {
 	c := l.cfg
-	switch len(l.stores) {
-	case 0:
-		return errors.New("RUMBU_STORES__<NAME>__BUCKET: exactly one store is required")
-	case 1:
-	default:
-		return errors.New("RUMBU_STORES__<NAME>__*: more than one store is set; multiple stores arrive in alpha.2")
+	if len(l.stores) == 0 {
+		return errors.New("at least one store is required: set stores.<name> in the config file or RUMBU_STORES__<NAME>__* variables")
 	}
+	names := make([]string, 0, len(l.stores))
+	for n := range l.stores {
+		names = append(names, n)
+	}
+	sort.Strings(names)
 	c.Stores = map[string]Store{}
-	for name, p := range l.stores {
-		prefix := "RUMBU_STORES__" + EnvName(name) + "__"
+	for _, name := range names {
+		p := l.stores[name]
+		ref := func(f string) string { return l.ref("STORES", name, f) }
+		if !p.seen["PRESET"] {
+			return fmt.Errorf("%s is required (one of %s)", ref("PRESET"), strings.Join(backend.PresetNames(), ", "))
+		}
 		for _, f := range []string{"BUCKET", "REGION", "ACCESS_KEY_ID", "SECRET_ACCESS_KEY"} {
 			if !p.seen[f] {
-				return fmt.Errorf("%s%s is required", prefix, f)
+				return fmt.Errorf("%s is required", ref(f))
 			}
 		}
 		if strings.HasPrefix(p.Endpoint, "http://") && !c.Dev {
-			return fmt.Errorf("%sENDPOINT: plain-HTTP endpoints are only allowed in dev mode (RUMBU_DEV=true)", prefix)
+			return fmt.Errorf("%s: plain-HTTP endpoints are only allowed in dev mode (RUMBU_DEV=true)", ref("ENDPOINT"))
 		}
-		c.Stores[name] = p.Store
+		st := p.Store
+		st.Caps, _ = backend.Preset(st.Preset)
+		for flag, v := range p.flags {
+			st.Caps.SetFlag(flag, v)
+		}
+		if st.Checksums == "" {
+			st.Checksums = "when_required"
+		}
+		if st.MaxConnections == 0 {
+			st.MaxConnections = 64
+		}
+		c.Stores[name] = st
 	}
 	return nil
 }
 
-func (l *loader) buildAPIKeys() error {
+func (l *loader) buildAPIKeys() ([]string, error) {
 	c := l.cfg
 	c.APIKeys = map[string]auth.Entry{}
 	names := make([]string, 0, len(l.keys))
@@ -260,22 +383,48 @@ func (l *loader) buildAPIKeys() error {
 		names = append(names, n)
 	}
 	sort.Strings(names)
+	storeNames := make([]string, 0, len(c.Stores))
+	for n := range c.Stores {
+		storeNames = append(storeNames, n)
+	}
+	sort.Strings(storeNames)
+	var warnings []string
 	ids := map[string]string{}
 	for _, n := range names {
 		p := l.keys[n]
-		prefix := "RUMBU_API_KEYS__" + EnvName(n) + "__"
+		ref := func(f string) string { return l.ref("API_KEYS", n, f) }
 		for _, f := range []string{"HASH", "SCOPES", "PREFIXES"} {
 			if !p.seen[f] {
-				return fmt.Errorf("%s%s is required", prefix, f)
+				return nil, fmt.Errorf("%s is required", ref(f))
 			}
 		}
 		if prev, dup := ids[p.entry.ID]; dup {
-			return fmt.Errorf("%sHASH: same key id as %sHASH", prefix, prev)
+			return nil, fmt.Errorf("%s: same key id as %s", ref("HASH"), prev)
 		}
-		ids[p.entry.ID] = prefix
-		c.APIKeys[n] = p.entry
+		ids[p.entry.ID] = ref("HASH")
+		e := p.entry
+		switch {
+		case !p.seen["STORES"] && len(storeNames) > 1:
+			return nil, fmt.Errorf("%s is required when more than one store is configured", ref("STORES"))
+		case !p.seen["STORES"]:
+			e.Stores = []string{storeNames[0]}
+		case !e.AllStores:
+			for i, s := range e.Stores {
+				if _, ok := c.Stores[s]; !ok {
+					return nil, fmt.Errorf("%s element %d is not a configured store (configured: %s)", ref("STORES"), i+1, strings.Join(storeNames, ", "))
+				}
+			}
+		}
+		for i, pf := range e.Prefixes {
+			if !strings.HasSuffix(pf, "/") {
+				warnings = append(warnings, fmt.Sprintf(
+					"%s element %d has no trailing /; a prefix is a byte prefix, so %q also matches keys such as %q",
+					ref("PREFIXES"), i+1, pf, pf+"x"))
+			}
+		}
+		c.APIKeys[n] = e
 	}
-	return nil
+	return warnings, nil
 }
 
 // loopback reports whether the listen address names a loopback host. An

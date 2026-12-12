@@ -7,11 +7,13 @@ import (
 	"log/slog"
 	"net"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/oluwatobiiloba/rumbu/internal/auth"
+	"github.com/oluwatobiiloba/rumbu/internal/backend"
 	"github.com/oluwatobiiloba/rumbu/internal/key"
 )
 
@@ -22,28 +24,96 @@ type field struct {
 	tmpl string
 	file bool // also accepts a _FILE form (secrets)
 	set  func(l *loader, name, value string) error
+
+	// list marks a field that takes several values: a comma-separated string
+	// in the environment, a YAML sequence in the config file. It is set with
+	// setList, never set.
+	list    bool
+	setList func(l *loader, name string, vals []string) error
+	// star lets a YAML file give the scalar "*" in place of a sequence.
+	star bool
 }
 
-var fieldList = []*field{
-	{"DEV", false, func(l *loader, _, v string) error { return setBool(&l.cfg.Dev, v) }},
-	{"LOG_HMAC_KEY", true, func(l *loader, _, v string) error { return setHMAC(&l.cfg.LogHMACKey, v) }},
-	{"SIGNING_KEYS", true, func(l *loader, _, v string) error { return setRing(&l.cfg.SigningKeys, v) }},
-	{"CURSOR_KEY", true, func(l *loader, _, v string) error { return setRing(&l.cfg.CursorKeys, v) }},
+// applyEnv sets the field from one environment value.
+func (f *field) applyEnv(l *loader, name, v string) error {
+	if f.list {
+		return f.setList(l, name, strings.Split(v, ","))
+	}
+	return f.set(l, name, v)
+}
 
-	{"SERVER__ADDR", false, func(l *loader, _, v string) error { return setAddr(&l.cfg.Server.Addr, v) }},
-	{"SERVER__ALLOW_PLAIN_HTTP", false, func(l *loader, _, v string) error { return setBool(&l.cfg.Server.AllowPlainHTTP, v) }},
-	{"SERVER__DRAIN_DELAY", false, func(l *loader, _, v string) error { return setDuration(&l.cfg.Server.DrainDelay, v) }},
-	{"SERVER__SHUTDOWN_TIMEOUT", false, func(l *loader, _, v string) error { return setDuration(&l.cfg.Server.ShutdownTimeout, v) }},
-	{"LOG__LEVEL", false, func(l *loader, _, v string) error { return setLevel(&l.cfg.Log.Level, v) }},
-	{"AUDIT__REPLICA", false, func(l *loader, _, v string) error {
+func scalar(tmpl string, set func(*loader, string, string) error) *field {
+	return &field{tmpl: tmpl, set: set}
+}
+
+func secret(tmpl string, set func(*loader, string, string) error) *field {
+	return &field{tmpl: tmpl, file: true, set: set}
+}
+
+func list(tmpl string, star bool, set func(*loader, string, []string) error) *field {
+	return &field{tmpl: tmpl, list: true, star: star, setList: set}
+}
+
+var fieldList = append(baseFields, capabilityFields()...)
+
+// capabilityFields makes one field per capability flag, so the flag names
+// come from the backend package and nowhere else.
+func capabilityFields() []*field {
+	var out []*field
+	for _, flag := range backend.FlagNames() {
+		out = append(out, scalar("STORES__<NAME>__CAPABILITIES__"+strings.ToUpper(flag), func(l *loader, n, v string) error {
+			var b bool
+			if err := setBool(&b, v); err != nil {
+				return err
+			}
+			l.store(n, "CAPABILITIES__"+strings.ToUpper(flag))
+			l.stores[n].flags[flag] = b
+			return nil
+		}))
+	}
+	return out
+}
+
+func setPositiveDuration(dst *time.Duration, v string) error {
+	d, err := time.ParseDuration(v)
+	if err != nil || d <= 0 {
+		return fmt.Errorf("must be a duration above 0, such as 30s, got %q", v)
+	}
+	*dst = d
+	return nil
+}
+
+func timeout(name string, dst func(*Timeouts) *time.Duration) *field {
+	return scalar("SERVER__TIMEOUTS__"+name, func(l *loader, _, v string) error {
+		return setPositiveDuration(dst(&l.cfg.Server.Timeouts), v)
+	})
+}
+
+var baseFields = []*field{
+	scalar("DEV", func(l *loader, _, v string) error { return setBool(&l.cfg.Dev, v) }),
+	secret("LOG_HMAC_KEY", func(l *loader, _, v string) error { return setHMAC(&l.cfg.LogHMACKey, v) }),
+	secret("SIGNING_KEYS", func(l *loader, _, v string) error { return setRing(&l.cfg.SigningKeys, v) }),
+	secret("CURSOR_KEY", func(l *loader, _, v string) error { return setRing(&l.cfg.CursorKeys, v) }),
+
+	scalar("SERVER__ADDR", func(l *loader, _, v string) error { return setAddr(&l.cfg.Server.Addr, v) }),
+	scalar("SERVER__ALLOW_PLAIN_HTTP", func(l *loader, _, v string) error { return setBool(&l.cfg.Server.AllowPlainHTTP, v) }),
+	scalar("SERVER__DRAIN_DELAY", func(l *loader, _, v string) error { return setDuration(&l.cfg.Server.DrainDelay, v) }),
+	scalar("SERVER__SHUTDOWN_TIMEOUT", func(l *loader, _, v string) error { return setDuration(&l.cfg.Server.ShutdownTimeout, v) }),
+	timeout("LIST", func(t *Timeouts) *time.Duration { return &t.List }),
+	timeout("OBJECT", func(t *Timeouts) *time.Duration { return &t.Object }),
+	timeout("COPY", func(t *Timeouts) *time.Duration { return &t.Copy }),
+	timeout("BATCH_DELETE", func(t *Timeouts) *time.Duration { return &t.BatchDelete }),
+	timeout("WRITE_IDLE", func(t *Timeouts) *time.Duration { return &t.WriteIdle }),
+	scalar("LOG__LEVEL", func(l *loader, _, v string) error { return setLevel(&l.cfg.Log.Level, v) }),
+	scalar("AUDIT__REPLICA", func(l *loader, _, v string) error {
 		if v == "" {
 			return errors.New("must not be empty")
 		}
 		l.cfg.Audit.Replica = v
 		return nil
-	}},
-	{"AUDIT__RAW_IP", false, func(l *loader, _, v string) error { return setBool(&l.cfg.Audit.RawIP, v) }},
-	{"TRANSFER__BUFFER_BUDGET_MIB", false, func(l *loader, _, v string) error {
+	}),
+	scalar("AUDIT__RAW_IP", func(l *loader, _, v string) error { return setBool(&l.cfg.Audit.RawIP, v) }),
+	scalar("TRANSFER__BUFFER_BUDGET_MIB", func(l *loader, _, v string) error {
 		if err := setInt(&l.cfg.Transfer.BufferBudgetMiB, v); err != nil {
 			return err
 		}
@@ -51,50 +121,67 @@ var fieldList = []*field{
 			return fmt.Errorf("the minimum is %d (the largest part is 16 MiB and must fit in the budget), got %q", minBufferBudgetMiB, v)
 		}
 		return nil
-	}},
-	{"TRANSFER__MAX_CONCURRENT_UPLOADS", false, func(l *loader, _, v string) error { return setInt(&l.cfg.Transfer.MaxConcurrentUploads, v) }},
-	{"TRANSFER__PART_READ_TIMEOUT", false, func(l *loader, _, v string) error { return setDuration(&l.cfg.Transfer.PartReadTimeout, v) }},
+	}),
+	scalar("TRANSFER__MAX_CONCURRENT_UPLOADS", func(l *loader, _, v string) error { return setInt(&l.cfg.Transfer.MaxConcurrentUploads, v) }),
+	scalar("TRANSFER__PART_READ_TIMEOUT", func(l *loader, _, v string) error { return setDuration(&l.cfg.Transfer.PartReadTimeout, v) }),
 
-	{"STORES__<NAME>__ENDPOINT", false, func(l *loader, n, v string) error {
+	scalar("STORES__<NAME>__PRESET", func(l *loader, n, v string) error {
+		if _, ok := backend.Preset(v); !ok {
+			return fmt.Errorf("must be one of %s, got %q", strings.Join(backend.PresetNames(), ", "), v)
+		}
+		l.store(n, "PRESET").Preset = v
+		return nil
+	}),
+	scalar("STORES__<NAME>__CHECKSUMS", func(l *loader, n, v string) error {
+		if v != "when_required" && v != "when_supported" {
+			return fmt.Errorf("must be when_required or when_supported, got %q", v)
+		}
+		l.store(n, "CHECKSUMS").Checksums = v
+		return nil
+	}),
+	scalar("STORES__<NAME>__MAX_CONNECTIONS", func(l *loader, n, v string) error {
+		return setInt(&l.store(n, "MAX_CONNECTIONS").MaxConnections, v)
+	}),
+	scalar("STORES__<NAME>__ENDPOINT", func(l *loader, n, v string) error {
 		if err := checkEndpoint(v); err != nil {
 			return err
 		}
 		l.store(n, "ENDPOINT").Endpoint = v
 		return nil
-	}},
-	{"STORES__<NAME>__REGION", false, func(l *loader, n, v string) error {
+	}),
+	scalar("STORES__<NAME>__REGION", func(l *loader, n, v string) error {
 		if v == "" {
 			return errors.New("must not be empty")
 		}
 		l.store(n, "REGION").Region = v
 		return nil
-	}},
-	{"STORES__<NAME>__BUCKET", false, func(l *loader, n, v string) error {
+	}),
+	scalar("STORES__<NAME>__BUCKET", func(l *loader, n, v string) error {
 		if v == "" {
 			return errors.New("must not be empty")
 		}
 		l.store(n, "BUCKET").Bucket = v
 		return nil
-	}},
-	{"STORES__<NAME>__PATH_STYLE", false, func(l *loader, n, v string) error {
+	}),
+	scalar("STORES__<NAME>__PATH_STYLE", func(l *loader, n, v string) error {
 		return setBool(&l.store(n, "PATH_STYLE").PathStyle, v)
-	}},
-	{"STORES__<NAME>__ACCESS_KEY_ID", true, func(l *loader, n, v string) error {
+	}),
+	secret("STORES__<NAME>__ACCESS_KEY_ID", func(l *loader, n, v string) error {
 		if v == "" {
 			return errors.New("must not be empty")
 		}
 		l.store(n, "ACCESS_KEY_ID").AccessKeyID = Secret{b: []byte(v)}
 		return nil
-	}},
-	{"STORES__<NAME>__SECRET_ACCESS_KEY", true, func(l *loader, n, v string) error {
+	}),
+	secret("STORES__<NAME>__SECRET_ACCESS_KEY", func(l *loader, n, v string) error {
 		if v == "" {
 			return errors.New("must not be empty")
 		}
 		l.store(n, "SECRET_ACCESS_KEY").SecretAccessKey = Secret{b: []byte(v)}
 		return nil
-	}},
+	}),
 
-	{"API_KEYS__<NAME>__HASH", false, func(l *loader, n, v string) error {
+	scalar("API_KEYS__<NAME>__HASH", func(l *loader, n, v string) error {
 		if strings.HasPrefix(v, "rmb_") {
 			return errors.New("store the hash from `rumbu apikey new`, not the key")
 		}
@@ -106,30 +193,36 @@ var fieldList = []*field{
 		k.entry.ID, k.entry.Hash = id, hash
 		k.seen["HASH"] = true
 		return nil
-	}},
-	{"API_KEYS__<NAME>__SCOPES", false, func(l *loader, n, v string) error {
+	}),
+	list("API_KEYS__<NAME>__SCOPES", false, func(l *loader, n string, vals []string) error {
 		var scopes []auth.Scope
-		for i, s := range strings.Split(v, ",") {
+		for i, s := range vals {
 			sc, ok := auth.ParseScope(s)
 			if !ok {
 				return fmt.Errorf("element %d is not a known scope", i+1)
 			}
 			scopes = append(scopes, sc)
 		}
+		if len(scopes) == 0 {
+			return errors.New("must list at least one scope")
+		}
 		k := l.apiKey(n)
 		k.entry.Scopes = scopes
 		k.seen["SCOPES"] = true
 		return nil
-	}},
-	{"API_KEYS__<NAME>__PREFIXES", false, func(l *loader, n, v string) error {
+	}),
+	list("API_KEYS__<NAME>__PREFIXES", true, func(l *loader, n string, vals []string) error {
 		k := l.apiKey(n)
 		k.seen["PREFIXES"] = true
-		if v == "*" {
+		if len(vals) == 1 && vals[0] == "*" {
 			k.entry.All, k.entry.Prefixes = true, nil
 			return nil
 		}
+		if len(vals) == 0 {
+			return errors.New("must list at least one prefix, or be *")
+		}
 		var out []string
-		for i, p := range strings.Split(v, ",") {
+		for i, p := range vals {
 			switch {
 			case p == "":
 				return fmt.Errorf("element %d is empty", i+1)
@@ -145,7 +238,28 @@ var fieldList = []*field{
 		}
 		k.entry.All, k.entry.Prefixes = false, out
 		return nil
-	}},
+	}),
+	list("API_KEYS__<NAME>__STORES", true, func(l *loader, n string, vals []string) error {
+		k := l.apiKey(n)
+		k.seen["STORES"] = true
+		if len(vals) == 1 && vals[0] == "*" {
+			k.entry.AllStores, k.entry.Stores = true, nil
+			return nil
+		}
+		if len(vals) == 0 {
+			return errors.New("must list at least one store, or be *")
+		}
+		for i, s := range vals {
+			switch {
+			case s == "*":
+				return errors.New("* must be the only value")
+			case !validName(s):
+				return fmt.Errorf("element %d is not a valid store name", i+1)
+			}
+		}
+		k.entry.AllStores, k.entry.Stores = false, slices.Clone(vals)
+		return nil
+	}),
 }
 
 var fieldTable = func() map[string]*field {

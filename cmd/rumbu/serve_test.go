@@ -9,6 +9,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -108,6 +110,7 @@ func startNode(t *testing.T, extra ...string) *node {
 	env := append([]string{
 		"RUMBU_DEV=true",
 		"RUMBU_SERVER__ADDR=127.0.0.1:0",
+		"RUMBU_STORES__FILES__PRESET=garage",
 		"RUMBU_STORES__FILES__BUCKET=bkt",
 		"RUMBU_STORES__FILES__REGION=eu-west-1",
 		"RUMBU_STORES__FILES__ACCESS_KEY_ID=AKIDEXAMPLEVALUE",
@@ -146,6 +149,49 @@ func (n *node) wait(t *testing.T) int {
 		t.Fatal("serve did not exit")
 		return -1
 	}
+}
+
+func TestServeConfigFlag(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "rumbu.yaml")
+	doc := `dev: true
+server:
+  addr: 127.0.0.1:0
+stores:
+  files:
+    preset: garage
+    bucket: bkt
+    region: eu-west-1
+    access_key_id: AKIDEXAMPLEVALUE
+    secret_access_key: ${TEST_SECRET}
+`
+	if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	n := &node{fake: memfake.New(), out: &syncBuf{}, errOut: &syncBuf{}, done: make(chan int, 1)}
+	listening := make(chan string, 1)
+	hooks := serveHooks{
+		newBackend: func(_ string, c config.Store) (backend.Backend, error) {
+			if string(c.SecretAccessKey.Bytes()) != "expanded" || c.Preset != "garage" {
+				return nil, errors.New("store settings did not come from the file")
+			}
+			return n.fake, nil
+		},
+		listening: func(a string) { listening <- a },
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	n.cancel = cancel
+	t.Cleanup(cancel)
+	go func() {
+		n.done <- dispatch(ctx, []string{"serve", "--config", path}, []string{"TEST_SECRET=expanded"}, n.out, n.errOut, hooks)
+	}()
+	select {
+	case n.addr = <-listening:
+	case code := <-n.done:
+		t.Fatalf("serve exited %d: %s", code, n.errOut.String())
+	case <-time.After(5 * time.Second):
+		t.Fatal("serve did not listen")
+	}
+	eventually(t, "/ready 200", func() bool { return n.status(t, "/ready") == 200 })
 }
 
 func TestServeRefusesBadConfig(t *testing.T) {
@@ -311,7 +357,7 @@ func TestServeShowsBackendCreateError(t *testing.T) {
 	var out, errOut syncBuf
 	env := []string{
 		"RUMBU_DEV=true", "RUMBU_SERVER__ADDR=127.0.0.1:0",
-		"RUMBU_STORES__FILES__BUCKET=bkt", "RUMBU_STORES__FILES__REGION=eu-west-1",
+		"RUMBU_STORES__FILES__PRESET=garage", "RUMBU_STORES__FILES__BUCKET=bkt", "RUMBU_STORES__FILES__REGION=eu-west-1",
 		"RUMBU_STORES__FILES__ACCESS_KEY_ID=AKIDEXAMPLEVALUE", "RUMBU_STORES__FILES__SECRET_ACCESS_KEY=SECRETEXAMPLEVALUE",
 	}
 	hooks := serveHooks{newBackend: func(string, config.Store) (backend.Backend, error) {

@@ -79,9 +79,9 @@ func (i *inflight) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // so aborted multipart uploads are cleaned up before the process exits.
 const closeWait = 5 * time.Second
 
-func serve(ctx context.Context, environ []string, stdout, stderr io.Writer, hooks serveHooks) int {
+func serve(ctx context.Context, environ []string, configFile string, stdout, stderr io.Writer, hooks serveHooks) int {
 	host, _ := os.Hostname()
-	cfg, warnings, err := config.Load(environ, os.ReadFile, host)
+	cfg, warnings, err := config.Load(config.Sources{Environ: environ, ReadFile: os.ReadFile, Hostname: host, ConfigFile: configFile})
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "rumbu: %v\n", err)
 		return exitFailure

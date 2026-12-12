@@ -10,6 +10,13 @@ import (
 	"testing"
 )
 
+func TestDispatchConfigFlagMissingValue(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if code := run(context.Background(), []string{"serve", "--config"}, nil, &out, &errOut); code != 2 {
+		t.Fatalf("exit %d, want 2", code)
+	}
+}
+
 func TestRunDispatch(t *testing.T) {
 	ctx := context.Background()
 	t.Run("version", func(t *testing.T) {
@@ -30,6 +37,17 @@ func TestRunDispatch(t *testing.T) {
 			t.Fatalf("%v: stderr %q stdout %q", args, errOut.String(), out.String())
 		}
 	}
+	t.Run("config flag missing value", func(t *testing.T) {
+		for _, args := range [][]string{{"serve", "--config"}, {"serve", "--config", ""}, {"serve", "--config="}, {"serve", "--bogus"}, {"serve", "--config", "a", "b"}} {
+			var out, errOut bytes.Buffer
+			if code := run(ctx, args, nil, &out, &errOut); code != 2 {
+				t.Fatalf("%q: exit %d, want 2", args, code)
+			}
+			if !strings.Contains(errOut.String(), "--config") || !strings.Contains(errOut.String(), "probe") {
+				t.Fatalf("usage lacks --config or probe: %q", errOut.String())
+			}
+		}
+	})
 	t.Run("apikey new", func(t *testing.T) {
 		var out, errOut bytes.Buffer
 		if code := run(ctx, []string{"apikey", "new"}, nil, &out, &errOut); code != 0 {
