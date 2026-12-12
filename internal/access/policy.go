@@ -396,11 +396,14 @@ func (p *Policy) Evaluate(k key.Key) Eval {
 
 // outranks reports whether a beats b for the visibility default: a longer
 // literal prefix, or an exact pattern over a wildcard one of the same length.
-// Equal rank keeps the earlier rule; any such tie with different values was
-// refused at load, so the value does not depend on the order.
+// Equal rank goes to the smaller pattern string, so the winner never depends on
+// the order of the list; a tie with different values was refused at load.
 func outranks(a, b Pattern) bool {
 	if a.Specificity() != b.Specificity() {
 		return a.Specificity() > b.Specificity()
 	}
-	return a.Exact() && !b.Exact()
+	if a.Exact() != b.Exact() {
+		return a.Exact()
+	}
+	return a.String() < b.String()
 }
