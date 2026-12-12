@@ -1115,3 +1115,27 @@ func TestPutMaxBytesSmallBody(t *testing.T) {
 		t.Errorf("a body at the limit: %v", err)
 	}
 }
+
+func TestPutMaxBytesAbortsOpenMultipart(t *testing.T) {
+	be := memfake.New()
+	s, _ := newSvc(testLimits(), Hooks{})
+	pol := rulePolicy(t, access.Rule{Match: "**", MaxBytes: 10 * mib})
+	body := bytes.Repeat([]byte("a"), 14*mib)
+	_, err := s.Put(context.Background(), be, pol, mustKey(t, "big"), oneReader(bytes.NewReader(body)), -1, "", access.WriteRequest{}, nil)
+	if !errors.Is(err, access.ErrAboveMaxBytes) {
+		t.Fatalf("err = %v", err)
+	}
+	calls := be.Calls()
+	if count(calls, "CreateMultipart") != 1 || count(calls, "UploadPart") < 1 {
+		t.Fatalf("the multipart upload was never opened: %v", calls)
+	}
+	if count(calls, "AbortMultipart") != 1 {
+		t.Errorf("calls = %v, want one AbortMultipart", calls)
+	}
+	if n := be.OpenUploads(); n != 0 {
+		t.Errorf("open uploads = %d", n)
+	}
+	if _, _, ok := be.Object("big"); ok {
+		t.Error("an object was stored")
+	}
+}

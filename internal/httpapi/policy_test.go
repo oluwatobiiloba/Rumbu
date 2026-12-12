@@ -294,3 +294,26 @@ func TestPatchContentTypeNotAllowed(t *testing.T) {
 	hn.wantProblem(hn.patch("docs/a", `{"content_type":"text/plain"}`), 415, "unsupported_media_type")
 	hn.wantDeny("unsupported_media_type")
 }
+
+func TestPutRuleMaxBytesAbortsOpenMultipart(t *testing.T) {
+	hn := newHarness(t)
+	hn.setRules(access.Rule{Match: "**", MaxBytes: 10 << 20})
+	hn.audit.Reset()
+	before := len(hn.mem.Calls())
+	hn.wantProblem(hn.chunkedPut("c", bytes.Repeat([]byte("a"), 14<<20)), 413, "payload_too_large")
+	var created, aborted bool
+	for _, c := range hn.mem.Calls()[before:] {
+		created = created || c == "CreateMultipart"
+		aborted = aborted || c == "AbortMultipart"
+	}
+	if !created || !aborted {
+		t.Errorf("calls = %v, want a multipart opened and aborted", hn.mem.Calls()[before:])
+	}
+	if _, _, ok := hn.mem.Object("c"); ok {
+		t.Error("an object was stored")
+	}
+	if n := hn.mem.OpenUploads(); n != 0 {
+		t.Errorf("open uploads = %d", n)
+	}
+	hn.wantDeny("payload_too_large")
+}
