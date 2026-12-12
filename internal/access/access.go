@@ -81,18 +81,18 @@ func DecideWrite(existing *backend.Meta, req WriteRequest) (backend.Meta, error)
 	return m, nil
 }
 
-// Source says whether a class was stamped on the object or derived.
-type Source string
+// ClassSource says whether a class was stamped on the object or derived.
+type ClassSource string
 
-// Source values.
+// ClassSource values.
 const (
-	SourceExplicit Source = "explicit"
-	SourceDerived  Source = "derived"
+	SourceExplicit ClassSource = "explicit"
+	SourceDerived  ClassSource = "derived"
 )
 
 // Resolve returns the effective visibility and class of an object. Without an
 // explicit class (auto), a private object derives pii and a public one none.
-func Resolve(m backend.Meta) (backend.Visibility, backend.Class, Source) {
+func Resolve(m backend.Meta) (backend.Visibility, backend.Class, ClassSource) {
 	if m.Class != backend.ClassUnset {
 		return m.Visibility, m.Class, SourceExplicit
 	}

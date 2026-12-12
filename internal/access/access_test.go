@@ -58,7 +58,7 @@ func TestResolve(t *testing.T) {
 		in   backend.Meta
 		vis  backend.Visibility
 		cls  backend.Class
-		src  Source
+		src  ClassSource
 	}{
 		{"private derived", backend.Meta{}, backend.Private, backend.ClassPII, SourceDerived},
 		{"public derived", backend.Meta{Visibility: backend.Public}, backend.Public, backend.ClassNone, SourceDerived},
