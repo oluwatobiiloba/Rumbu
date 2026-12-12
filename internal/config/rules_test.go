@@ -62,18 +62,18 @@ func TestRulesYAMLErrors(t *testing.T) {
 		{"rule scalar", r("      - x\n"), []string{"stores.media.rules[1]", "must be a mapping", "line 10"}},
 		{"visibility case", r("      - match: a/\n        visibility: Public\n"), []string{"stores.media.rules[1].visibility", "line 11"}},
 		{"class case", r("      - match: a/\n        classification: PII\n"), []string{"stores.media.rules[1].classification", "line 11"}},
-		{"presign yes", r("      - match: a/\n        presign_direct: yes\n"), []string{"stores.media.rules[1].presign_direct", "true or false"}},
-		{"max_bytes MB", r("      - match: a/\n        max_bytes: 20MB\n"), []string{"stores.media.rules[1].max_bytes"}},
-		{"max_bytes fraction", r("      - match: a/\n        max_bytes: 1.5MiB\n"), []string{"stores.media.rules[1].max_bytes"}},
-		{"max_bytes negative", r("      - match: a/\n        max_bytes: -1\n"), []string{"stores.media.rules[1].max_bytes"}},
+		{"presign yes", r("      - match: a/\n        presign_direct: yes\n"), []string{"stores.media.rules[1].presign_direct", "true or false", "line 11"}},
+		{"max_bytes MB", r("      - match: a/\n        max_bytes: 20MB\n"), []string{"stores.media.rules[1].max_bytes", "line 11"}},
+		{"max_bytes fraction", r("      - match: a/\n        max_bytes: 1.5MiB\n"), []string{"stores.media.rules[1].max_bytes", "line 11"}},
+		{"max_bytes negative", r("      - match: a/\n        max_bytes: -1\n"), []string{"stores.media.rules[1].max_bytes", "line 11"}},
 		{"max_bytes zero", r("      - match: a/\n        max_bytes: 0\n"), []string{"stores.media.rules[1].max_bytes", "line 11", "above 0"}},
-		{"max_bytes overflow", r("      - match: a/\n        max_bytes: 9999999999TiB\n"), []string{"stores.media.rules[1].max_bytes", "too large"}},
+		{"max_bytes overflow", r("      - match: a/\n        max_bytes: 9999999999TiB\n"), []string{"stores.media.rules[1].max_bytes", "too large", "line 11"}},
 		{"ttl zero", r("      - match: a/\n        signed_url_max_ttl: 0s\n"), []string{"stores.media.rules[1].signed_url_max_ttl", "line 11", "above 0"}},
-		{"ttl negative", r("      - match: a/\n        signed_url_max_ttl: -5m\n"), []string{"stores.media.rules[1].signed_url_max_ttl"}},
-		{"types scalar", r("      - match: a/\n        allowed_types: image/png\n"), []string{"stores.media.rules[1].allowed_types", "must be a sequence"}},
+		{"ttl negative", r("      - match: a/\n        signed_url_max_ttl: -5m\n"), []string{"stores.media.rules[1].signed_url_max_ttl", "line 11"}},
+		{"types scalar", r("      - match: a/\n        allowed_types: image/png\n"), []string{"stores.media.rules[1].allowed_types", "must be a sequence", "line 11"}},
 		{"types bad", r("      - match: a/\n        allowed_types: [IMAGE/png]\n"), []string{"stores.media.rules[1].allowed_types", "line 11"}},
 		{"sets nothing", r("      - match: a/\n        visibility: public\n      - match: b/\n"), []string{"stores.media.rules[2]", "sets nothing", "line 12"}},
-		{"no match", r("      - visibility: public\n"), []string{"stores.media.rules[1].match", "required"}},
+		{"no match", r("      - visibility: public\n"), []string{"stores.media.rules[1].match", "required", "line 10"}},
 		{"conflict", r("      - match: \"a/*\"\n        visibility: public\n      - match: \"a/**\"\n        visibility: private\n      - match: \"b/*\"\n        visibility: public\n      - match: \"b/*\"\n        visibility: private\n"),
 			[]string{"stores.media.rules: rules "}},
 	}
@@ -162,14 +162,22 @@ func TestDefaultClassification(t *testing.T) {
 }
 
 func TestRulesWarningsPrefixed(t *testing.T) {
-	_, w, err := loadYAMLCfg(t, mediaDoc("    rules:\n      - match: a/\n        allowed_types: [image/png]\n      - match: a/b/\n        allowed_types: [text/plain]\n"))
+	_, w, err := loadYAMLCfg(t, mediaDoc(`    rules:
+      - match: "x/**"
+        allowed_types: ["image/*"]
+      - match: "x/y/**"
+        allowed_types: ["text/plain"]
+`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("warnings: %v", w) // content is access's; only the prefix is ours
+	var got []string
 	for _, s := range w {
-		if strings.Contains(s, "rule ") && !strings.HasPrefix(s, "stores.media: ") && !strings.HasPrefix(s, "dev") && !strings.Contains(s, "RUMBU_") {
-			t.Errorf("unprefixed warning %q", s)
+		if strings.HasPrefix(s, "stores.media: ") {
+			got = append(got, s)
 		}
+	}
+	if len(got) != 1 || !strings.Contains(got[0], "rules 1 and 2") {
+		t.Fatalf("want exactly one prefixed warning naming rules 1 and 2, got %q (all: %q)", got, w)
 	}
 }
