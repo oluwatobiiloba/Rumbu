@@ -22,7 +22,9 @@ type ShareCheck struct {
 	Pass     bool    `json:"pass"`
 }
 
-// RSSCheck compares the median rumbu_process_max_rss_bytes.
+// RSSCheck compares the peak rumbu_process_max_rss_bytes over each image's runs. The runs of one
+// image share a container and the metric only grows, so the runs are not independent samples: the
+// last value is the peak, and a median would be one noisy mid-series reading (R156).
 type RSSCheck struct {
 	Old    float64 `json:"old_bytes"`
 	New    float64 `json:"new_bytes"`
@@ -68,6 +70,15 @@ func index(r Run) (map[string]sizeResult, error) {
 		m[s.Size] = s
 	}
 	return m, nil
+}
+
+// peak returns the largest value in v.
+func peak(v []float64) float64 {
+	m := v[0]
+	for _, x := range v[1:] {
+		m = max(m, x)
+	}
+	return m
 }
 
 func median(v []float64) float64 {
@@ -134,7 +145,7 @@ func collect(name string, runs []Run) (*side, error) {
 
 // Compare checks new against old. For each size and op the share is Rumbu throughput divided by
 // direct throughput, taken as the median over the runs of each image. It fails when a share drops
-// by more than limit (relative), or when the median rumbu_process_max_rss_bytes grows by more than
+// by more than limit (relative), or when the peak rumbu_process_max_rss_bytes over the runs grows by more than
 // limit. p99 is reported only. A size, or a missing max RSS, on either side is an error.
 func Compare(oldRuns, newRuns []Run, limit float64) (Result, error) {
 	res := Result{Max: limit, Runs: [2]int{len(oldRuns), len(newRuns)}, Pass: true}
@@ -178,7 +189,7 @@ func Compare(oldRuns, newRuns []Run, limit float64) (Result, error) {
 			res.P99 = append(res.P99, P99Report{Size: size, Op: op, OldMs: op99, NewMs: np99, DeltaM: np99 - op99})
 		}
 	}
-	or, nr := median(o.rss), median(n.rss)
+	or, nr := peak(o.rss), peak(n.rss)
 	if or <= 0 {
 		return res, errors.New("old rumbu_process_max_rss_bytes is not positive")
 	}
