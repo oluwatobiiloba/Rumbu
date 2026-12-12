@@ -316,14 +316,20 @@ func TestPostWriteHeadFailureIsUnverified(t *testing.T) {
 		_, _ = io.Copy(io.Discard, r.Body)
 		w.Header().Set("Date", date.Format(http.TimeFormat))
 		w.Header().Set("ETag", `"abc"`)
+		if r.Header.Get("X-Amz-Copy-Source") != "" {
+			_, _ = io.WriteString(w, `<CopyObjectResult><ETag>"abc"</ETag></CopyObjectResult>`)
+		}
 		if r.Method == http.MethodPost {
 			_, _ = io.WriteString(w, `<CompleteMultipartUploadResult><ETag>"abc"</ETag></CompleteMultipartUploadResult>`)
 		}
 	}))
 	defer srv.Close()
 	d := newTestDriver(t, srv.URL)
-	check := func(name string, err error) {
+	check := func(name string, info backend.ObjectInfo, err error) {
 		t.Helper()
+		if info.ETag != `"abc"` || !info.LastModified.Equal(date) {
+			t.Errorf("%s: info ETag %q LastModified %v, want the write's own", name, info.ETag, info.LastModified)
+		}
 		var be *backend.Error
 		if !errors.As(err, &be) || !errors.Is(err, backend.ErrUnverified) {
 			t.Fatalf("%s: err = %v, want ErrUnverified", name, err)
@@ -332,13 +338,16 @@ func TestPostWriteHeadFailureIsUnverified(t *testing.T) {
 			t.Errorf("%s: ETag %q LastModified %v, want %v", name, be.ETag, be.LastModified, date)
 		}
 	}
-	_, err := d.Put(context.Background(), mustKey(t, "a"), strings.NewReader("abc"), 3, backend.PutOptions{})
-	check("Put", err)
-	_, err = d.CompleteMultipart(context.Background(), mustKey(t, "a"), "up", []backend.CompletedPart{{Number: 1, ETag: `"p"`}})
-	check("CompleteMultipart", err)
-	_, err = d.Copy(context.Background(), mustKey(t, "a"), mustKey(t, "b"), backend.CopyOptions{})
+	info, err := d.Put(context.Background(), mustKey(t, "a"), strings.NewReader("abc"), 3, backend.PutOptions{})
+	check("Put", info, err)
+	info, err = d.CompleteMultipart(context.Background(), mustKey(t, "a"), "up", []backend.CompletedPart{{Number: 1, ETag: `"p"`}})
+	check("CompleteMultipart", info, err)
+	info, err = d.Copy(context.Background(), mustKey(t, "a"), mustKey(t, "b"), backend.CopyOptions{})
 	if !errors.Is(err, backend.ErrUnverified) {
 		t.Errorf("Copy: err = %v, want ErrUnverified", err)
+	}
+	if info.ETag == "" || info.LastModified.IsZero() {
+		t.Errorf("Copy: info = %+v, want ETag and LastModified set", info)
 	}
 }
 

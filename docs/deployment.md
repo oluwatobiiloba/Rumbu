@@ -6,7 +6,7 @@ For release 0.1.0-alpha.2. Rumbu is a single static binary, usually run as a con
 
 - Several stores in one process. Every store names a preset (see [Presets](#presets-and-rumbu-probe)).
 - A PUT over an existing key is last-writer-wins. There is no locking, and no version check.
-- `Idempotency-Key` has no effect in alpha.2 (R82). Rumbu accepts the header on the POST routes and ignores it, so a retried request runs again. A retried `createObject` makes a second object under a new generated key. A retried move and a retried batch delete are safe: a key that is already gone counts as deleted.
+- `Idempotency-Key` has no effect in alpha.2 (R82). Rumbu accepts the header on the POST routes and ignores it, so a retried request runs again. A retried `createObject` makes a second object under a new generated key. A retried batch delete is safe: a key that is already gone counts as deleted. A move retried after its delete failed is safe. A move retried after it completed answers `404 not_found`, because the source is gone.
 - Upgrading from alpha.1? See the [upgrade note](upgrade/0.1.0-alpha.2.md).
 
 ## Configuration

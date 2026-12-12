@@ -1,6 +1,6 @@
 # Rulings map
 
-Committed docs cite decisions as R1 to R150 and N1 to N6. N2 has no row: no ruling was recorded under that label, and no document cites it. These labels came from the Phase 0 working ledger, which is not part of the repository. This file maps each one to a one-line decision and to where the substance is recorded.
+Committed docs cite decisions as R1 to R155 and N1 to N6. N2 has no row: no ruling was recorded under that label, and no document cites it. These labels came from the Phase 0 working ledger, which is not part of the repository. This file maps each one to a one-line decision and to where the substance is recorded.
 
 - "Owner" means the project owner decided. "Controller" means the person or agent coordinating the Phase 0 work decided, within the owner's standing instructions. Controller rulings that the owner later accepted wholesale (R35) are still listed as controller rulings.
 - "Task N" labels in the docs refer to the tasks of [the Phase 0 plan](../superpowers/plans/2026-12-07-phase-0-bootstrap-decisions-spikes.md). In rows R43 to R79, "Task N" refers to [the Phase 1 plan](../superpowers/plans/2026-12-11-phase-1-walking-skeleton.md); in rows R80 and later, to [the Phase 2 plan](../superpowers/plans/2026-12-12-phase-2-object-operations.md).
@@ -161,6 +161,11 @@ Committed docs cite decisions as R1 to R150 and N1 to N6. N2 has no row: no ruli
 | R148 | 2026-12-12 | Controller | Task 16: replay checks (`BE-ListPaging`, `LC-REPLAY`) compare page entries and require that each replayed token or cursor leads to the same next page. Byte-equal tokens are not required, because AWS mints a fresh token per response. | ADR 0014 open question 1 |
 | R149 | 2026-12-12 | Controller | Task 16: the S3 driver maps the S3 code `InvalidContinuation` (r2) to `ErrInvalidToken` when a token was sent and the HTTP status is 4xx. The 400 rule for `InvalidArgument`, `InvalidToken` and `InvalidRequest` is unchanged. | ADR 0014 open question 1 |
 | R150 | 2026-12-12 | Controller | Task 16: the real-provider leak check covers access keys, secret keys and endpoints only. Bucket names and regions are not credentials. | `test/realprovider/run.sh`, `docs/compat/README.md` |
+| R151 | 2026-12-12 | Owner | `EncodingType=url` is not adopted in alpha.2. The control-byte listing failure on garage, aws and r2 stays a documented limitation. Revisit in Phase 5 with a compat run on all four stores. | [ADR 0014](0014-listing.md) section 5, open question 5 |
+| R152 | 2026-12-12 | Owner | Presets stay `when_required` on aws and r2 despite the `when_supported` pass. | [ADR 0015](0015-config-health-capabilities.md) (`checksums`) |
+| R153 | 2026-12-12 | Controller | Final review, C30 amended: an upload answered as client gone before any header is written still gets a minimal `400 invalid_request` ("The request body ended early."); the access log keeps 499 and nothing is audited. A form body that ends cleanly (io.EOF) without the closing boundary is `400 invalid_request`, not client gone. | [ADR 0016](0016-audit-record.md) section 4 |
+| R154 | 2026-12-12 | Controller | Final review: the S3 driver returns the partial ObjectInfo (ETag, LastModified) together with ErrUnverified for Put, CompleteMultipart and Copy; memfake mirrors it. Callers keep the error's fields as a fallback. Copy, move and PATCH fire the unverified hook as Put does. | `internal/backend/s3`; `internal/transfer` |
+| R155 | 2026-12-12 | Controller | Final review: every unverified-write and list-guard WARN line carries `request_id`, and `store` where one is known, taken from the request context (hooks gain a `context.Context`). Metrics are unchanged. No raw key, prefix or cursor is logged. | `cmd/rumbu/serve.go`; `internal/httpapi` |
 | N1 | 2026-12-09 | Controller | An absent `vis` claim resolves to the rule default at mint time, with the ADR 0010 section 3 clamping. | [ADR 0012](0012-tokens-and-key-ring.md) |
 | N3 | 2026-12-09 | Controller | `complete` re-evaluates rules. If the requested visibility is now illegal, the object stays private with a matching 409. A failed flip gives `copy_conflict` or `backend_unavailable`, and `complete` is retryable and idempotent. | [ADR 0011](0011-overwrite-and-copy.md); [ADR 0012](0012-tokens-and-key-ring.md) |
 | N4 | 2026-12-09 | Controller | `visibility_above_ceiling` (409) is added for a requested visibility above the rule ceiling. | [ADR 0017](0017-state-rule-and-errors.md) |
@@ -185,3 +190,45 @@ The final whole-branch review triaged every deferred minor. These are the ones m
 | 3 | Name the class and visibility fields on `policy.deny` for a missing object and on `auth.fail`. |
 | 3 | The untested public-route Range cases (zero-byte object, start beyond end) listed in ADR 0011 section 6. |
 | 4 | Multipart `AbortMultipartUpload` must use a background context with its own deadline in the transfer code (ADR 0013). **Done in Phase 1** (`internal/transfer`, `TestAbortUsesFreshContext`). |
+
+## Carried to Phase 5
+
+Findings of the Phase 2 final review that alpha.2 does not fix.
+
+- Treat a provider rejecting a token it issued mid-walk, or in sorted mode, as 503 rather than `cursor_invalid` (R149's any-4xx mapping widens this).
+- Cursor Encode over 4,096 bytes for pathological keys gives a 500.
+- Copy and move should also require `copy_replace_metadata`.
+- Audit a move cut short by a client going away.
+- Add `recover` in the DeleteMany workers.
+- Cap or aggregate the logging for a batch-wide outage.
+- Log at ERROR when a GET's backend read fails mid-stream.
+- `decodeJSON` maps a client reset to 400 rather than 499.
+- `createObject` takes a repeated `prefix` silently.
+- `bytes=-0` with a stale If-Range.
+- `probe` can exit 3 falsely on stores that normalise headers.
+- Bench Compare NaN guard for an old share of 0.
+- OpenAPI 304 and 200 header lists, and the `putObject` 409 text, for alpha.3.
+- Revisit `EncodingType=url` (R151).
+- Missing tests:
+  - a cursor with a 31-byte key;
+  - an HTTP-level sorted page;
+  - check-order interleavings;
+  - copy and batch route timeouts;
+  - the real 5 GiB default;
+  - per-key internal errors;
+  - client gone reaching the Aborted hook;
+  - PatchHeaders HEAD-compare and unverified paths;
+  - 429 and 404 with `InvalidContinuation`.
+- Compat and real-provider harness tidy-ups:
+  - a `-run`-filtered run overwrites `out/<target>.json`;
+  - `contract.go` prints `e.Reason`, which may echo body values;
+  - the `http_test` config directory comes from the first subtest's `TempDir`;
+  - CPUT-OBS and KEYLIM do not sweep after themselves;
+  - the matrix `raws[target]` collision;
+  - a go test timeout skips `writeReports`;
+  - `run.sh` does not scrub `RUMBU_COMPAT_CHECKSUMS` or `RUMBU_COMPAT_SWEEP` exported by the caller;
+  - the `run.sh` signal trap can exit 0;
+  - the sweep has no `-timeout`;
+  - versioned buckets keep old versions;
+  - there is no `sweepPrefix` guard unit test;
+  - the env-name `sed` misses `export` forms.

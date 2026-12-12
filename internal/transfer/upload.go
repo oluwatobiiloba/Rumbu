@@ -203,7 +203,7 @@ func (u *upload) run(ctx context.Context) (out backend.ObjectInfo, err error) {
 	if ended {
 		defer p.free()
 		out, err = u.be.Put(uctx, u.k, bytes.NewReader(p.data), int64(len(p.data)), u.opts)
-		return u.verified("Put", out, err, int64(len(p.data)))
+		return u.verified(uctx, "Put", out, err, int64(len(p.data)))
 	}
 
 	u.uploadID, err = u.be.CreateMultipart(uctx, u.k, u.opts)
@@ -253,7 +253,7 @@ loop:
 	}
 	slices.SortFunc(u.parts, func(a, b backend.CompletedPart) int { return int(a.Number) - int(b.Number) })
 	out, err = u.be.CompleteMultipart(uctx, u.k, u.uploadID, u.parts)
-	out, err = u.verified("CompleteMultipart", out, err, u.consumed)
+	out, err = u.verified(uctx, "CompleteMultipart", out, err, u.consumed)
 	if err != nil {
 		return backend.ObjectInfo{}, err
 	}
@@ -264,7 +264,7 @@ loop:
 // verified turns a backend ErrUnverified from op into success: the write was
 // accepted, so the result carries the bytes sent and the ETag and
 // LastModified the error knows.
-func (u *upload) verified(op string, out backend.ObjectInfo, err error, sent int64) (backend.ObjectInfo, error) {
+func (u *upload) verified(ctx context.Context, op string, out backend.ObjectInfo, err error, sent int64) (backend.ObjectInfo, error) {
 	if !errors.Is(err, backend.ErrUnverified) {
 		return out, err
 	}
@@ -274,7 +274,7 @@ func (u *upload) verified(op string, out backend.ObjectInfo, err error, sent int
 		out.ETag, out.LastModified = be.ETag, be.LastModified
 	}
 	if h := u.s.b.h.PostWriteUnverified; h != nil {
-		h(op)
+		h(ctx, op)
 	}
 	return out, nil
 }

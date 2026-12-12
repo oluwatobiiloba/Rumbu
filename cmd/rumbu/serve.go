@@ -77,10 +77,11 @@ func readDeadlineFailed(log *slog.Logger) func(error) {
 }
 
 // postWriteUnverified logs a write the store accepted but could not confirm.
-// The client still gets its 201. The line carries the operation, never a key.
-func postWriteUnverified(log *slog.Logger) func(string) {
-	return func(op string) {
-		log.Warn("write result unverified", slog.String("op", op))
+// The client still gets its 201. The line carries the request id, the store
+// and the operation, never a key.
+func postWriteUnverified(log *slog.Logger) func(context.Context, string) {
+	return func(ctx context.Context, op string) {
+		log.LogAttrs(ctx, slog.LevelWarn, "write result unverified", append(httpapi.LogAttrs(ctx), slog.String("op", op))...)
 	}
 }
 
@@ -100,10 +101,11 @@ func newListing(ring config.Ring, m *obs.Metrics, log *slog.Logger) (*listing.Se
 		Omitted: func(store, reason string, n int) {
 			m.ListOmittedKeys.WithLabelValues(store, reason).Add(float64(n))
 		},
-		GuardTrip: func(store, guard string) {
+		GuardTrip: func(ctx context.Context, store, guard string) {
 			m.ListGuardTrips.WithLabelValues(store, guard).Inc()
-			// Store and guard only: never the key, prefix or cursor.
-			log.Warn("list guard tripped", slog.String("store", store), slog.String("guard", guard))
+			// Request id, store and guard only: never the key, prefix or cursor.
+			log.LogAttrs(ctx, slog.LevelWarn, "list guard tripped",
+				slog.String("request_id", httpapi.RequestID(ctx)), slog.String("store", store), slog.String("guard", guard))
 		},
 	}), nil
 }

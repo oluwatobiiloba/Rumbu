@@ -77,8 +77,9 @@ func retrying(try func() (stale bool, err error)) error {
 // when the source changed: a 412 from the store, or, without ConditionalCopy,
 // a different ETag when the source is read again afterwards. On
 // ErrUnverified the returned info carries the store's ETag and
-// LastModified with the size of the source.
-func copyOnce(ctx context.Context, be backend.Backend, src, dst key.Key, srcInfo backend.ObjectInfo, o backend.CopyOptions) (info backend.ObjectInfo, stale bool, err error) {
+// LastModified (from the driver's partial info, or else from the error) with
+// the size of the source, and unverified runs, as it does for a Put.
+func copyOnce(ctx context.Context, be backend.Backend, unverified func(context.Context, string), src, dst key.Key, srcInfo backend.ObjectInfo, o backend.CopyOptions) (info backend.ObjectInfo, stale bool, err error) {
 	conditional := be.Capabilities().ConditionalCopy
 	if conditional {
 		o.IfMatch = srcInfo.ETag
@@ -88,7 +89,19 @@ func copyOnce(ctx context.Context, be backend.Backend, src, dst key.Key, srcInfo
 	case errors.Is(err, backend.ErrPreconditionFailed):
 		return backend.ObjectInfo{}, true, nil
 	case errors.Is(err, backend.ErrUnverified):
+		var ue *backend.Error
+		if errors.As(err, &ue) {
+			if info.ETag == "" {
+				info.ETag = ue.ETag
+			}
+			if info.LastModified.IsZero() {
+				info.LastModified = ue.LastModified
+			}
+		}
 		info.Size = srcInfo.Size
+		if unverified != nil {
+			unverified(ctx, "Copy")
+		}
 	case err != nil:
 		return backend.ObjectInfo{}, false, err
 	}
@@ -161,7 +174,7 @@ func (s *Service) copyObject(ctx context.Context, be backend.Backend, src, dst k
 			return false, ErrMetadataTooLarge
 		}
 
-		info, stale, err := copyOnce(ctx, be, src, dst, srcInfo, backend.CopyOptions{
+		info, stale, err := copyOnce(ctx, be, s.b.h.PostWriteUnverified, src, dst, srcInfo, backend.CopyOptions{
 			Headers: srcInfo.Headers(), Metadata: md, Preserve: srcInfo.Preserve,
 		})
 		if err != nil || stale {
@@ -208,7 +221,7 @@ func (s *Service) PatchHeaders(ctx context.Context, be backend.Backend, k key.Ke
 				*f.field = *f.patch
 			}
 		}
-		out, stale, err := copyOnce(ctx, be, k, k, info, backend.CopyOptions{
+		out, stale, err := copyOnce(ctx, be, s.b.h.PostWriteUnverified, k, k, info, backend.CopyOptions{
 			Headers: h, Metadata: maps.Clone(info.Metadata), Preserve: info.Preserve,
 		})
 		if err != nil || stale {

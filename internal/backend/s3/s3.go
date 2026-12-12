@@ -259,6 +259,8 @@ func (d *Driver) Put(ctx context.Context, k key.Key, body io.ReadSeeker, size in
 // headAfter HEADs a key the store has just accepted a write for. When the
 // HEAD fails the write is real but unconfirmed: the result is ErrUnverified
 // carrying the write's ETag and the server's time, or ours when it sent none.
+// The partial ObjectInfo holds the same two fields, so a caller that treats
+// ErrUnverified as success has them without unpacking the error.
 func (d *Driver) headAfter(ctx context.Context, op string, k key.Key, etag string, md middleware.Metadata) (backend.ObjectInfo, error) {
 	info, err := d.Head(ctx, k, backend.Conditions{})
 	if err != nil {
@@ -272,7 +274,7 @@ func (d *Driver) headAfter(ctx context.Context, op string, k key.Key, etag strin
 		} else {
 			e.LastModified = time.Now().UTC()
 		}
-		return backend.ObjectInfo{}, e
+		return backend.ObjectInfo{ETag: etag, LastModified: e.LastModified}, e
 	}
 	return info, nil
 }

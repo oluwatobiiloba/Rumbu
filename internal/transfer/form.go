@@ -43,13 +43,14 @@ func OpenForm(body io.Reader, contentType string) (*Form, error) {
 	if err != nil || mt != "multipart/form-data" || params["boundary"] == "" {
 		return nil, ErrFormInvalid
 	}
-	mr := multipart.NewReader(body, params["boundary"])
+	eb := &eofBody{r: body}
+	mr := multipart.NewReader(eb, params["boundary"])
 	f := &Form{}
 	used := 0
 	for {
 		p, err := mr.NextPart()
 		if err != nil {
-			if g := bodyErr(err); g != nil {
+			if g := eb.bodyErr(err); g != nil {
 				return nil, g
 			}
 			return nil, ErrFormInvalid // no file part, or a malformed form
@@ -61,13 +62,13 @@ func OpenForm(body io.Reader, contentType string) (*Form, error) {
 			if f.ContentType == "" {
 				f.ContentType = "application/octet-stream"
 			}
-			f.File = &formFile{mr: mr, part: p}
+			f.File = &formFile{mr: mr, part: p, eb: eb}
 			return f, nil
 		}
 		var val bytes.Buffer
 		_, err = io.Copy(&val, io.LimitReader(p, int64(FormFieldLimit-used)+1))
 		if err != nil {
-			if g := bodyErr(err); g != nil {
+			if g := eb.bodyErr(err); g != nil {
 				return nil, g
 			}
 			return nil, ErrFormInvalid
@@ -105,10 +106,37 @@ func bodyErr(err error) error {
 	return nil
 }
 
+// eofBody remembers whether the request body itself returned a clean io.EOF.
+// A form that ends there without its closing boundary is malformed, not a
+// client that went away: net/http gives io.ErrUnexpectedEOF for a body that
+// stops short of its Content-Length.
+type eofBody struct {
+	r   io.Reader
+	eof bool
+}
+
+func (b *eofBody) Read(p []byte) (int, error) {
+	n, err := b.r.Read(p)
+	if err == io.EOF { //nolint:errorlint // only the body's own bare io.EOF is a clean end
+		b.eof = true
+	}
+	return n, err
+}
+
+// bodyErr is bodyErr, except that a truncation after a clean end of the body
+// is a malformed form.
+func (b *eofBody) bodyErr(err error) error {
+	if b.eof && errors.Is(err, io.ErrUnexpectedEOF) {
+		return ErrFormInvalid
+	}
+	return bodyErr(err)
+}
+
 // formFile reads the file part and, at its end, looks at what follows.
 type formFile struct {
 	mr   *multipart.Reader
 	part *multipart.Part
+	eb   *eofBody
 	err  error // sticky final error
 }
 
@@ -121,6 +149,9 @@ func (f *formFile) Read(b []byte) (int, error) {
 		return n, nil
 	}
 	if !errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		if f.eb.eof && errors.Is(err, io.ErrUnexpectedEOF) {
+			err = ErrFormInvalid
+		}
 		f.err = err
 		return n, err
 	}
@@ -143,10 +174,13 @@ func (f *formFile) after() error {
 	if err == io.EOF { //nolint:errorlint // NextPart's bare io.EOF is the clean end; a wrapped one is truncation
 		return io.EOF
 	}
-	if g := bodyErr(err); g != nil {
+	if g := f.eb.bodyErr(err); g != nil {
 		return g
 	}
 	if errors.Is(err, io.EOF) {
+		if f.eb.eof {
+			return ErrFormInvalid // the body ended cleanly without its closing boundary
+		}
 		return io.ErrUnexpectedEOF // the closing boundary never came
 	}
 	return ErrBodyBroken

@@ -398,6 +398,74 @@ func TestCopyUnverifiedIsSuccess(t *testing.T) {
 	}
 }
 
+// TestUnverifiedCopyMovePatchFireHook: copy, move and PATCH treat an
+// unverified copy like an unverified Put: success, a non-empty ETag, and the
+// hook runs once with op Copy.
+func TestUnverifiedCopyMovePatchFireHook(t *testing.T) {
+	run := map[string]func(svc *Service, f *memfake.Fake, a, b key.Key) (backend.ObjectInfo, error){
+		"copy": func(svc *Service, f *memfake.Fake, a, b key.Key) (backend.ObjectInfo, error) {
+			r, err := svc.Copy(context.Background(), f, a, b)
+			return r.Info, err
+		},
+		"move": func(svc *Service, f *memfake.Fake, a, b key.Key) (backend.ObjectInfo, error) {
+			r, err := svc.Move(context.Background(), f, a, b)
+			return r.Info, err
+		},
+		"patch": func(svc *Service, f *memfake.Fake, a, _ key.Key) (backend.ObjectInfo, error) {
+			r, err := svc.PatchHeaders(context.Background(), f, a, HeaderPatch{CacheControl: ptr("no-cache")})
+			return r.Info, err
+		},
+	}
+	for name, fn := range run {
+		t.Run(name, func(t *testing.T) {
+			f := memfake.New()
+			a, b := mustKey(t, "s"), mustKey(t, "d")
+			seed(t, f, a, "hello", nil, testHeaders)
+			f.Unverified("Copy", true)
+			var ops []string
+			svc, _ := newSvc(testLimits(), Hooks{PostWriteUnverified: func(_ context.Context, op string) { ops = append(ops, op) }})
+			info, err := fn(svc, f, a, b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.ETag == "" || info.LastModified.IsZero() {
+				t.Errorf("info = %+v", info)
+			}
+			if len(ops) != 1 || ops[0] != "Copy" {
+				t.Errorf("hook ops = %v", ops)
+			}
+		})
+	}
+}
+
+// bareUnverified answers a Copy with ErrUnverified and a zero info, as a
+// driver that only fills the error would.
+type bareUnverified struct{ backend.Backend }
+
+func (b bareUnverified) Copy(ctx context.Context, src, dst key.Key, o backend.CopyOptions) (backend.ObjectInfo, error) {
+	info, err := b.Backend.Copy(ctx, src, dst, o)
+	var be *backend.Error
+	if errors.As(err, &be) {
+		return backend.ObjectInfo{}, err
+	}
+	return info, err
+}
+
+func TestUnverifiedCopyFallsBackToErrorFields(t *testing.T) {
+	f := memfake.New()
+	a, b := mustKey(t, "s"), mustKey(t, "d")
+	seed(t, f, a, "hello", nil, testHeaders)
+	f.Unverified("Copy", true)
+	svc, _ := newSvc(testLimits(), Hooks{})
+	res, err := svc.Copy(context.Background(), bareUnverified{f}, a, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Info.ETag == "" || res.Info.LastModified.IsZero() || res.Info.Size != 5 {
+		t.Errorf("info = %+v", res.Info)
+	}
+}
+
 func ptr(s string) *string { return &s }
 
 func TestPatchHeadersMergesAndPreservesMeta(t *testing.T) {

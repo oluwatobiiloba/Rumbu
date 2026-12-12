@@ -109,6 +109,7 @@ func (s *server) prepareStore(w http.ResponseWriter, r *http.Request, scopes ...
 		writeProblem(w, r, CodeNotFound, "No such store.")
 		return nil, false
 	}
+	setStore(r, name)
 	return &objReq{p: p, store: name, be: be}, true
 }
 
@@ -202,8 +203,10 @@ func problemFor(err error) (Code, string) {
 	return CodeInternal, "An internal error occurred."
 }
 
-// fail answers a service error. When the client has already gone, it writes
-// nothing and audits nothing; the access log and metrics see status 499.
+// fail answers a service error. When the client has already gone, it audits
+// nothing and the access log and metrics see status 499. It writes nothing,
+// except that an upload still gets a 400 problem when no header is out yet,
+// because a half-closed client is still reading.
 // event is the success event of the operation, for the outcome:error record.
 func (s *server) fail(w http.ResponseWriter, r *http.Request, o *objReq, event string, err error) {
 	// net/http cancels the request context on any failed body read, a timeout
@@ -212,6 +215,12 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, o *objReq, event s
 	timedOut := routeTimedOut(r.Context())
 	if errors.Is(err, transfer.ErrClientGone) || (r.Context().Err() != nil && !bodyErr && !timedOut) {
 		markGone(r)
+		// An upload whose client half-closed is still connected, and an empty
+		// 200 would tell it the object was stored. The access log keeps 499
+		// and nothing is audited.
+		if event == audit.EventObjectWrite && (r.Method == http.MethodPut || r.Method == http.MethodPost) && !headerWritten(r) {
+			writeProblem(w, r, CodeInvalidRequest, "The request body ended early.")
+		}
 		return
 	}
 	code, detail := problemFor(err)

@@ -49,7 +49,7 @@ type Limits struct{ HopLimit, SortedCalls, SortCap int }
 // Hooks report omitted entries and guard trips. Either may be nil.
 type Hooks struct {
 	Omitted   func(store, reason string, n int)
-	GuardTrip func(store, guard string)
+	GuardTrip func(ctx context.Context, store, guard string)
 }
 
 // Service lists through a backend.
@@ -73,9 +73,9 @@ type walk struct {
 	omitted map[string]int
 }
 
-func (w *walk) trip(guard string) error {
+func (w *walk) trip(ctx context.Context, guard string) error {
 	if w.s.h.GuardTrip != nil {
-		w.s.h.GuardTrip(w.r.Store, guard)
+		w.s.h.GuardTrip(ctx, w.r.Store, guard)
 	}
 	return withReason(ErrListGuard, guard)
 }
@@ -99,7 +99,7 @@ func (w *walk) fetch(ctx context.Context, token string, maxKeys int) (entries []
 	}
 	w.calls++
 	if w.sorted && w.calls > w.s.l.SortedCalls {
-		return nil, "", false, w.trip("page_cap")
+		return nil, "", false, w.trip(ctx, "page_cap")
 	}
 	pg, err := w.be.List(ctx, backend.ListOptions{
 		Prefix: w.r.Prefix, Delimiter: w.r.Delimiter, Token: token, MaxKeys: int32(maxKeys), //nolint:gosec // at most 1000.
@@ -112,10 +112,10 @@ func (w *walk) fetch(ctx context.Context, token string, maxKeys int) (entries []
 	}
 	if pg.Truncated {
 		if pg.NextToken == "" {
-			return nil, "", false, w.trip("truncated_without_token")
+			return nil, "", false, w.trip(ctx, "truncated_without_token")
 		}
 		if w.seen[pg.NextToken] {
-			return nil, "", false, w.trip("repeated_token")
+			return nil, "", false, w.trip(ctx, "repeated_token")
 		}
 		w.seen[pg.NextToken] = true
 	}
@@ -198,7 +198,7 @@ func (w *walk) listDefault(ctx context.Context) (Page, error) {
 		}
 		if len(entries) == 0 && truncated {
 			if w.calls >= w.s.l.HopLimit { // at most HopLimit provider calls in total
-				return Page{}, w.trip("hop_limit")
+				return Page{}, w.trip(ctx, "hop_limit")
 			}
 			token = next
 			continue

@@ -327,6 +327,52 @@ func TestStaleIfRangeUnsatisfiableIs200(t *testing.T) {
 	}
 }
 
+// wantUnverifiedWarn checks the one unverified-write WARN line: its op, and a
+// request_id and store that match the request's access-log line.
+func (hn *harness) wantUnverifiedWarn(t *testing.T, op string) {
+	t.Helper()
+	lines := hn.logLines("write result unverified")
+	if len(lines) != 1 || lines[0]["level"] != "WARN" || lines[0]["op"] != op {
+		t.Fatalf("WARN lines = %v", lines)
+	}
+	access := hn.logLines("request")
+	if len(access) == 0 {
+		t.Fatal("no access log line")
+	}
+	id := access[len(access)-1]["request_id"]
+	if id == nil || id == "" || lines[0]["request_id"] != id {
+		t.Errorf("WARN request_id = %v, access log has %v", lines[0]["request_id"], id)
+	}
+	if lines[0]["store"] != "files" {
+		t.Errorf("WARN store = %v, want files", lines[0]["store"])
+	}
+}
+
+func TestUnverifiedCopyIs201(t *testing.T) {
+	hn := newHarness(t)
+	hn.put("docs/a", "hello")
+	hn.mem.Unverified("Copy", true)
+	hn.logs.Reset()
+	r := hn.copyReq("copy", "docs/a", "docs/b")
+	if r.Status != 201 {
+		t.Fatalf("copy = %d %s", r.Status, r.Body)
+	}
+	var info struct {
+		ETag         string `json:"etag"`
+		LastModified string `json:"last_modified"`
+	}
+	if err := json.Unmarshal(r.Body, &info); err != nil {
+		t.Fatal(err)
+	}
+	if info.ETag == "" || info.LastModified == "" || strings.HasPrefix(info.LastModified, "0001") {
+		t.Errorf("ObjectInfo = %s", r.Body)
+	}
+	hn.wantUnverifiedWarn(t, "Copy")
+	if strings.Contains(hn.logs.String(), "docs/") {
+		t.Errorf("a log line carries a key: %s", hn.logs.String())
+	}
+}
+
 func TestPutUnverifiedIs201(t *testing.T) {
 	hn := newHarness(t)
 	hn.mem.Unverified("Put", true)
@@ -346,10 +392,7 @@ func TestPutUnverifiedIs201(t *testing.T) {
 	if info.Key != "u" || info.Size != 5 || info.ETag == "" {
 		t.Errorf("ObjectInfo = %+v", info)
 	}
-	lines := hn.logLines("write result unverified")
-	if len(lines) != 1 || lines[0]["level"] != "WARN" {
-		t.Errorf("WARN lines = %v", lines)
-	}
+	hn.wantUnverifiedWarn(t, "Put")
 	if strings.Contains(hn.logs.String(), `"key":"u"`) {
 		t.Errorf("a log line carries the raw key: %s", hn.logs.String())
 	}
@@ -451,4 +494,85 @@ func TestRequireCap(t *testing.T) {
 		t.Error("capability granted")
 	}
 	hn.onlyAudit(0)
+}
+
+// TestHalfClosedShortPutAnswers400 is the wire case of A1: a client that
+// half-closes after a short body is still connected and reads a problem, not
+// an empty 200. The access log keeps 499 and nothing is audited or stored.
+func TestHalfClosedShortPutAnswers400(t *testing.T) {
+	for _, tc := range []struct{ name, method, path string }{
+		{"put", "PUT", objBase + "half"},
+		{"create", "POST", createPath},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			hn := newHarness(t)
+			addr, done := signalServer(t, hn)
+			c, err := net.Dial("tcp", addr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = c.Close() }()
+			_ = c.SetDeadline(time.Now().Add(10 * time.Second))
+			head := fmt.Sprintf("%s %s HTTP/1.1\r\nHost: x\r\nAuthorization: %s\r\nContent-Length: 2097152\r\n\r\n", tc.method, tc.path, hn.bearer())
+			if _, err := c.Write([]byte(head + strings.Repeat("a", 100<<10))); err != nil {
+				t.Fatal(err)
+			}
+			if err := c.(*net.TCPConn).CloseWrite(); err != nil {
+				t.Fatal(err)
+			}
+			rs, body := readRaw(t, c, tc.method)
+			if rs.StatusCode != 400 || !strings.Contains(string(body), `"code":"invalid_request"`) ||
+				!strings.Contains(string(body), "The request body ended early.") {
+				t.Errorf("got %d %s, want 400 invalid_request", rs.StatusCode, body)
+			}
+			waitDone(t, done, 10*time.Second)
+			if !strings.Contains(hn.logs.String(), `"status":499`) {
+				t.Errorf("access log has no 499: %s", hn.logs.String())
+			}
+			hn.onlyAudit(0)
+			if n := hn.mem.OpenUploads(); n != 0 {
+				t.Errorf("open uploads = %d", n)
+			}
+		})
+	}
+}
+
+// TestFormWithoutClosingBoundaryIs400 is A1 part 2: a form that ends cleanly
+// at its Content-Length without the closing boundary is a malformed body, not
+// a client that went away.
+func TestFormWithoutClosingBoundaryIs400(t *testing.T) {
+	hn := newHarness(t)
+	addr, done := signalServer(t, hn)
+	body, ct := formBody(t, formPart{name: "file", filename: "a.bin", value: strings.Repeat("a", 1000)})
+	i := strings.LastIndex(body, "\r\n--")
+	if i < 0 {
+		t.Fatalf("no closing boundary in %q", body)
+	}
+	body = body[:i] // the file part's data, without the closing boundary
+	req := fmt.Sprintf("POST %s?prefix=f/ HTTP/1.1\r\nHost: x\r\nAuthorization: %s\r\nContent-Type: %s\r\nContent-Length: %d\r\n\r\n%s",
+		createPath, hn.bearer(), ct, len(body), body)
+	c, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close() }()
+	_ = c.SetDeadline(time.Now().Add(10 * time.Second))
+	if _, err := c.Write([]byte(req)); err != nil {
+		t.Fatal(err)
+	}
+	rs, b := readRaw(t, c, http.MethodPost)
+	if rs.StatusCode != 400 || !strings.Contains(string(b), `"code":"invalid_request"`) {
+		t.Errorf("got %d %s, want 400 invalid_request", rs.StatusCode, b)
+	}
+	waitDone(t, done, 10*time.Second)
+	if strings.Contains(hn.logs.String(), `"status":499`) {
+		t.Errorf("a malformed form was logged as client gone: %s", hn.logs.String())
+	}
+	if n := hn.mem.OpenUploads(); n != 0 {
+		t.Errorf("open uploads = %d", n)
+	}
+	l, err := hn.mem.List(context.Background(), backend.ListOptions{Prefix: mustPrefix(t, "f/")})
+	if err != nil || len(l.Objects) != 0 {
+		t.Errorf("objects = %v %v", l.Objects, err)
+	}
 }

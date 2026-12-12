@@ -301,6 +301,15 @@ func TestListGuard503(t *testing.T) {
 	if len(lines) != 1 || lines[0]["level"] != "WARN" || lines[0]["guard"] != "hop_limit" || lines[0]["store"] != "files" {
 		t.Fatalf("guard lines = %v", lines)
 	}
+	var prob struct {
+		RequestID string `json:"request_id"`
+	}
+	if err := json.Unmarshal(r.Body, &prob); err != nil {
+		t.Fatal(err)
+	}
+	if prob.RequestID == "" || lines[0]["request_id"] != prob.RequestID {
+		t.Errorf("WARN request_id = %v, the 503 carries %q", lines[0]["request_id"], prob.RequestID)
+	}
 	if strings.Contains(hn.logs.String(), "secret-prefix") {
 		t.Errorf("a log line carries the prefix: %s", hn.logs.String())
 	}

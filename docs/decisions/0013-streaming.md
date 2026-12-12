@@ -21,7 +21,7 @@ A proxied upload can arrive chunked with no length. The Phase 1 gate is 1 GiB pr
   - The SDK `transfermanager` (M4) passes one 1 GiB upload (59 to 67 MiB) but is OOM-killed on 4x256 MiB at 128 MiB (S5 M4 4x256MiB, garage and seaweedfs). It has no budget shared across uploads.
 - **An upload that ends inside the first buffer** may use one `PutObject` instead of a one-part multipart (design call; not spiked, a Phase 1 test).
 - **Broken bodies:** any read error other than `io.EOF`, including `io.ErrUnexpectedEOF`, aborts the multipart upload, returns an error and never completes. The first M3 loop treated `ErrUnexpectedEOF` as a short final part, which would have stored a truncated object; the fixed loop left no object and no upload behind on both local targets (S5 M3-abort). Not run on aws or r2.
-- **Abort uses a fresh `context.Background()` with a deadline** (design call, 30 s), not the request context, which is already cancelled when the client drops. S5 used a fresh context with no deadline. If the abort fails, the orphan sweeper removes the upload ([ADR 0017](0017-state-rule-and-errors.md), state rule).
+- **Abort uses a fresh `context.Background()` with a deadline** (design call, 30 s), not the request context, which is already cancelled when the client drops. S5 used a fresh context with no deadline. If the abort fails, the orphan sweeper removes the upload ([ADR 0017](0017-state-rule-and-errors.md), state rule). **Amended 2026-12-12:** the sweeper is not in alpha.2; use a bucket lifecycle rule that aborts incomplete multipart uploads (see [deployment notes](../deployment.md), "Orphaned multipart uploads").
 
 ### 2. Part size
 
@@ -51,7 +51,7 @@ S5 ran no slow-client case. As built in M3, a client that trickles bytes holds a
 - on timeout: abort the multipart upload (section 1) and answer `408 client_timeout` ([ADR 0017](0017-state-rule-and-errors.md));
 - a Phase 1 test with trickling clients, and one for a client that cancels while waiting on the semaphore (also untested in S5).
 
-**Slow readers on GET (R78, closed 2026-12-12, Phase 2, C7).** Phase 1 left GET without a write deadline, and the deployment notes told operators to set idle and send timeouts on the proxy. alpha.2 closes this: GET has no total deadline, but each write to the client must finish within a **60 s write-idle deadline** (`RUMBU_SERVER__TIMEOUTS__WRITE_IDLE`), renewed after every write. A client that stops reading is cut off. A failed write to the client counts as client gone (499, no audit; [ADR 0016](0016-audit-record.md)). Uploads keep the per-part read deadline above.
+**Slow readers on GET (R78, closed 2026-12-12, Phase 2, C7).** Phase 1 left GET without a write deadline, and the deployment notes told operators to set idle and send timeouts on the proxy. alpha.2 closes this: GET has no total deadline, but each write to the client must finish within a **60 s write-idle deadline** (`RUMBU_SERVER__TIMEOUTS__WRITE_IDLE`), renewed after every write. A client that stops reading is cut off. A failed write to the client counts as client gone (499; [ADR 0016](0016-audit-record.md)). **Amended 2026-12-12:** a classified read is still audited when the client drops part-way, because bytes had left the proxy; a read of class none is audited only on a mid-stream store failure. Uploads keep the per-part read deadline above.
 
 ### 5. Form uploads
 

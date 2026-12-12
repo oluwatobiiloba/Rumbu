@@ -4,6 +4,7 @@
 - **Amended 2026-12-09 (fix round 1):** the public route (section 4) now has a third fixed answer, `503`, and answers 404 only for private and missing objects (R25, design call); new codes appended to section 3 (R29); `upload_mismatch`, `sort_requires_index`, `token_invalid` and `not_found` wording adjusted.
 - **Amended 2026-12-11 (R41):** `invalid_request` (400) appended to section 3, for a malformed header, parameter or body that no more specific code covers.
 - **Amended 2026-12-12 (Phase 2, C26):** `Retry-After: 1` is also sent with a throttled `backend_unavailable` (section 2). The catalogue table in section 3 is unchanged.
+- **Amended 2026-12-12 (Phase 2, final review):** the orphan sweeper in the state rule table is not in alpha.2; use a bucket lifecycle rule that aborts incomplete multipart uploads (see [deployment notes](../deployment.md), "Orphaned multipart uploads").
 - **Related:** [Delivery plan](../delivery-plan.md) (change 9, the state rule, Phase 0 decisions) · [ADR 0001](0001-classification-defaults-and-public-pii.md) (the 409 rules, byte-identical public 404s) · [ADR 0004](0004-compliance-readiness-and-audit-integrity.md) · [ADR 0016](0016-audit-record.md) (audit `reason` uses these codes) · [Architecture overview](../architecture/overview.md) (section 3 flows)
 
 ## Context
@@ -23,7 +24,7 @@ With `index: none` the service keeps nothing durable:
 | `Idempotency-Key` | In memory, per replica, best effort | Durable |
 | Share `max_downloads`, intake `max_uses`, quotas, visibility filters | `400 requires_index` | Enforced |
 | Audit | Structured log lines, keys HMAC-hashed, no raw PII | Queryable table and export; hash-chained from v0.7 |
-| Orphaned multipart uploads | Sweeper over `ListMultipartUploads` by age | Same |
+| Orphaned multipart uploads | Sweeper over `ListMultipartUploads` by age (not in alpha.2: use a bucket lifecycle rule) | Same |
 | Rate limit, negative cache | In memory, per replica, size-bounded | Same |
 
 **Which status `requires_index` takes:**

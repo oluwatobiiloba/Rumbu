@@ -33,7 +33,7 @@ func (r *rec) hooks() Hooks {
 			}
 			r.omitted[reason] += n
 		},
-		GuardTrip: func(_, g string) {
+		GuardTrip: func(_ context.Context, _, g string) {
 			r.mu.Lock()
 			defer r.mu.Unlock()
 			r.trips = append(r.trips, g)

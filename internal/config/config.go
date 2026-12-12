@@ -41,8 +41,8 @@ type Server struct {
 	Timeouts                    Timeouts
 }
 
-// Timeouts are the per-route deadlines. WriteIdle is how long an upload may
-// stall between reads.
+// Timeouts are the per-route deadlines. WriteIdle is the GET write-idle
+// deadline: how long one write to the client may take (R78, C7).
 type Timeouts struct{ List, Object, Copy, BatchDelete, WriteIdle time.Duration }
 
 // Log holds logging settings.

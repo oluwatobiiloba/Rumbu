@@ -1038,7 +1038,7 @@ func TestPutUnverifiedIsSuccess(t *testing.T) {
 			fake := memfake.New()
 			fake.Unverified(tc.op, true)
 			var ops []string
-			s, _ := newSvc(testLimits(), Hooks{PostWriteUnverified: func(op string) { ops = append(ops, op) }})
+			s, _ := newSvc(testLimits(), Hooks{PostWriteUnverified: func(_ context.Context, op string) { ops = append(ops, op) }})
 			body, _ := patterned(tc.size)
 			res, err := s.Put(context.Background(), fake, mustKey(t, "unv"), oneReader(body), -1, "", access.WriteRequest{}, nil)
 			if err != nil {

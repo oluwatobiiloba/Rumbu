@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/json"
 	"io"
@@ -115,7 +116,9 @@ func (hn *harness) rebuild() {
 	log := obs.NewLogger(hn.logs, slog.LevelDebug)
 	// The hooks mirror cmd/rumbu/serve.go, which owns them in production.
 	hooks := transfer.Hooks{
-		PostWriteUnverified: func(op string) { log.Warn("write result unverified", slog.String("op", op)) },
+		PostWriteUnverified: func(ctx context.Context, op string) {
+			log.LogAttrs(ctx, slog.LevelWarn, "write result unverified", append(LogAttrs(ctx), slog.String("op", op))...)
+		},
 	}
 	codec, err := listing.NewCodec([][]byte{[]byte("0123456789abcdef0123456789abcdef")})
 	if err != nil {
@@ -125,9 +128,9 @@ func (hn *harness) rebuild() {
 		Omitted: func(store, reason string, n int) {
 			hn.metrics.ListOmittedKeys.WithLabelValues(store, reason).Add(float64(n))
 		},
-		GuardTrip: func(store, guard string) {
+		GuardTrip: func(ctx context.Context, store, guard string) {
 			hn.metrics.ListGuardTrips.WithLabelValues(store, guard).Inc()
-			log.Warn("list guard tripped", slog.String("store", store), slog.String("guard", guard))
+			log.LogAttrs(ctx, slog.LevelWarn, "list guard tripped", slog.String("request_id", RequestID(ctx)), slog.String("store", store), slog.String("guard", guard))
 		},
 	})
 	hn.deps = Deps{

@@ -83,9 +83,9 @@ type Hooks struct {
 	// ReadDeadlineFailed runs with the error when setting the connection's
 	// read deadline failed, at most once per Service.
 	ReadDeadlineFailed func(err error)
-	// PostWriteUnverified runs when the backend accepted a write (op is Put or
-	// CompleteMultipart) but could not confirm its result.
-	PostWriteUnverified func(op string)
+	// PostWriteUnverified runs when the backend accepted a write (op is Put,
+	// CompleteMultipart or Copy) but could not confirm its result.
+	PostWriteUnverified func(ctx context.Context, op string)
 }
 
 // Budget is the process-wide buffer budget and the cap on concurrent uploads.
