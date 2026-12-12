@@ -42,7 +42,7 @@ type Page struct {
 	NextCursor string
 }
 
-// Limits are the walk guards: HopLimit empty truncated pages followed in a
+// Limits are the walk guards: HopLimit provider calls in total for a
 // default listing, SortedCalls provider calls and SortCap entries in sorted mode.
 type Limits struct{ HopLimit, SortedCalls, SortCap int }
 
@@ -191,13 +191,13 @@ func (w *walk) listDefault(ctx context.Context) (Page, error) {
 		}
 		w.seen[token] = true
 	}
-	for empties := 0; ; {
+	for {
 		entries, next, truncated, err := w.fetch(ctx, token, w.r.Limit)
 		if err != nil {
 			return Page{}, err
 		}
 		if len(entries) == 0 && truncated {
-			if empties++; empties > w.s.l.HopLimit {
+			if w.calls >= w.s.l.HopLimit { // at most HopLimit provider calls in total
 				return Page{}, w.trip("hop_limit")
 			}
 			token = next

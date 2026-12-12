@@ -119,12 +119,12 @@ func TestImportBoundaries(t *testing.T) {
 		}
 	})
 
-	t.Run("listing stays below config, obs and httpapi", func(t *testing.T) {
+	t.Run("listing stays below config, obs, transfer and httpapi", func(t *testing.T) {
 		for dir, set := range all {
 			if !under(dir, "listing") {
 				continue
 			}
-			for _, b := range []string{"config", "obs", "httpapi"} {
+			for _, b := range []string{"config", "obs", "transfer", "httpapi"} {
 				for p := range set {
 					if p == modPath+b || strings.HasPrefix(p, modPath+b+"/") {
 						t.Errorf("internal/%s imports internal/%s", dir, b)

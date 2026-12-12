@@ -196,20 +196,33 @@ func emptyTruncated(i int, _ backend.ListOptions) backend.ListPage {
 
 func TestEmptyTruncatedPageHops(t *testing.T) {
 	t.Parallel()
-	s, _, f, r := setup(t)
-	put(f, 1, "k1")
-	inject(f, 3, emptyTruncated)
-	p, err := s.List(context.Background(), f, Request{Store: store, Limit: 10})
-	if err != nil || len(p.Entries) != 1 || p.NextCursor != "" {
-		t.Fatalf("3 hops: %v %+v", err, p)
+	req := Request{Store: store, Limit: 10}
+	for _, n := range []int{3, 9} {
+		s, _, f, _ := setup(t)
+		put(f, 1, "k1")
+		calls := inject(f, n, emptyTruncated)
+		p, err := s.List(context.Background(), f, req)
+		if err != nil || len(p.Entries) != 1 || p.NextCursor != "" {
+			t.Fatalf("%d empty pages: %v %+v", n, err, p)
+		}
+		if *calls != n+1 {
+			t.Fatalf("%d empty pages: %d provider calls, want %d", n, *calls, n+1)
+		}
 	}
-	inject(f, 11, emptyTruncated)
-	_, err = s.List(context.Background(), f, Request{Store: store, Limit: 10})
-	if !errors.Is(err, ErrListGuard) || Reason(err) != "hop_limit" {
-		t.Fatalf("11 hops: %v", err)
-	}
-	if len(r.trips) != 1 || r.trips[0] != "hop_limit" {
-		t.Fatalf("trips = %v", r.trips)
+	for _, n := range []int{10, 11} {
+		s, _, f, r := setup(t)
+		put(f, 1, "k1")
+		calls := inject(f, n, emptyTruncated)
+		_, err := s.List(context.Background(), f, req)
+		if !errors.Is(err, ErrListGuard) || Reason(err) != "hop_limit" {
+			t.Fatalf("%d empty pages: %v", n, err)
+		}
+		if *calls != 10 {
+			t.Fatalf("%d empty pages: %d provider calls, want 10", n, *calls)
+		}
+		if len(r.trips) != 1 || r.trips[0] != "hop_limit" {
+			t.Fatalf("trips = %v", r.trips)
+		}
 	}
 }
 
