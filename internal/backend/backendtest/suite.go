@@ -78,6 +78,14 @@ func Run(t *testing.T, newBackend func(t *testing.T) backend.Backend) {
 // call and deleted on cleanup.
 func RunCase(t *testing.T, c Case, newBackend func(t *testing.T) backend.Backend) {
 	t.Helper()
+	RunCaseIn(t, c, "", newBackend)
+}
+
+// RunCaseIn is RunCase with every key placed under keyPrefix, which goes in
+// front of the case's own betest-<hex>/ namespace. A shared bucket uses it to
+// keep a run under one prefix; keyPrefix is "" or ends in "/".
+func RunCaseIn(t *testing.T, c Case, keyPrefix string, newBackend func(t *testing.T) backend.Backend) {
+	t.Helper()
 	b := newBackend(t)
 	if c.Capability != "" {
 		have, known := b.Capabilities().Flag(c.Capability)
@@ -92,7 +100,7 @@ func RunCase(t *testing.T, c Case, newBackend func(t *testing.T) backend.Backend
 	if _, err := rand.Read(rnd[:]); err != nil {
 		t.Fatal(err)
 	}
-	c.Fn(t, &Env{b: b, prefix: "betest-" + hex.EncodeToString(rnd[:]) + "/"})
+	c.Fn(t, &Env{b: b, prefix: keyPrefix + "betest-" + hex.EncodeToString(rnd[:]) + "/"})
 }
 
 // Env is what a case runs against.

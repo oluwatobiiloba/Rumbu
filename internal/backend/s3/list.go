@@ -29,7 +29,7 @@ func (d *Driver) List(ctx context.Context, o backend.ListOptions) (backend.ListP
 		me := mapError("List", err)
 		if o.Token != "" && errors.Is(me, backend.ErrBackend) {
 			var re *smithyhttp.ResponseError
-			if errors.As(err, &re) && re.HTTPStatusCode() == http.StatusBadRequest && (me.Cause == "InvalidArgument" || me.Cause == "InvalidToken") {
+			if errors.As(err, &re) && re.HTTPStatusCode() == http.StatusBadRequest && (me.Cause == "InvalidArgument" || me.Cause == "InvalidToken" || me.Cause == "InvalidRequest") {
 				me.Kind = backend.ErrInvalidToken
 			}
 		}

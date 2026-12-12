@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -48,7 +49,7 @@ func TestBackendConformance(t *testing.T) {
 			for _, c := range backendtest.Cases() {
 				t.Run(c.Name, func(t *testing.T) {
 					rec(t, target, c.Name, c.Capability)
-					backendtest.RunCase(t, c, func(t *testing.T) backend.Backend { return newDriver(t, target) })
+					backendtest.RunCaseIn(t, c, os.Getenv("RUMBU_COMPAT_RUN_PREFIX"), func(t *testing.T) backend.Backend { return newDriver(t, target) })
 				})
 			}
 		})
@@ -127,8 +128,12 @@ func TestBackendEmptyMetadataValue(t *testing.T) {
 // TestS4BKeyRoundTrip covers ADR 0008 Consequences (S4-B1 to B3). It is
 // reported as S4-B.
 func TestS4BKeyRoundTrip(t *testing.T) {
-	keys := []string{"a//b", "/a", "a%2Fb", strings.Repeat("a", 1024), strings.Repeat("é", 512), "café",
-		".rumbu/x", "a/", "...", ".a", "a..b", ".rumbu", "%2E"}
+	// The two long keys are filled up to 1,024 bytes in all, base included.
+	keysFor := func(base string) []string {
+		fill := 1024 - len(base)
+		return []string{"a//b", "/a", "a%2Fb", strings.Repeat("a", fill), strings.Repeat("é", fill/2) + strings.Repeat("a", fill%2), "café",
+			".rumbu/x", "a/", "...", ".a", "a..b", ".rumbu", "%2E"}
+	}
 	// Garage (LMDB, 511-byte keys) and SeaweedFS (255-byte path segments)
 	// refuse the two 1,024-byte keys. Their outcome is recorded, not asserted;
 	// every other key must round-trip.
@@ -150,12 +155,8 @@ func TestS4BKeyRoundTrip(t *testing.T) {
 			bucket := env(t, target, "BUCKET")
 			ctx := context.Background()
 			base := testKey(t, "s4b-"+newUUID(t)+"/")
-			for i, raw := range keys {
+			for i, raw := range keysFor(base) {
 				full := base + raw
-				if len(full) > 1024 {
-					// A 1024-byte key cannot carry a prefix; use it bare.
-					full = raw
-				}
 				name := raw
 				if len(name) > 20 {
 					name = name[:20] + "..."

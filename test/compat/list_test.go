@@ -410,11 +410,12 @@ func mustPrefix(t *testing.T, raw string) key.Prefix {
 }
 
 // lcBadToken answers ADR 0014 open question 1: what the store does with a
-// continuation token that is not its own. The asserted part is Rumbu's: a
-// cursor that is junk, or a valid cursor cut short, is cursor_invalid and
-// never reaches the store. The store's own answers, and what Rumbu does when
-// a validly signed cursor wraps a bad store token (reachable only if a store
-// rejects an expired token), are recorded.
+// continuation token that is not its own. Asserted: a cursor that is junk or
+// cut short is cursor_invalid, and a validly signed cursor wrapping a token
+// the store rejects is cursor_invalid or 503, never a page and never a 500.
+// A store that accepts the junk token and serves a page is recorded as
+// store_accepts_junk_token: Rumbu cannot tell, because a signed cursor only
+// ever holds a token the same store issued.
 func lcBadToken(t *testing.T, tr *lcTree) {
 	ctx := opCtx(t)
 	prefix := tr.base + "d0/"
@@ -429,12 +430,7 @@ func lcBadToken(t *testing.T, tr *lcTree) {
 	}
 	var parts []string
 	for _, tk := range tokens {
-		prov := ""
-		if out, err := tr.d.List(ctx, backend.ListOptions{Prefix: p, Delimiter: "/", Token: tk.token, MaxKeys: 5}); err != nil {
-			prov = "error=" + errKind(err)
-		} else {
-			prov = fmt.Sprintf("entries=%d", len(out.Objects)+len(out.Prefixes))
-		}
+		out, storeErr := tr.d.List(ctx, backend.ListOptions{Prefix: p, Delimiter: "/", Token: tk.token, MaxKeys: 5})
 
 		// A cursor Rumbu itself signed around the bad store token.
 		pt, err := json.Marshal(tk.token)
@@ -448,18 +444,25 @@ func lcBadToken(t *testing.T, tr *lcTree) {
 		r := tr.req(t, prefix, "/")
 		r.Limit, r.Cursor = 5, cur
 		res, err := tr.svc.List(ctx, tr.d, r)
-		signed := ""
+
+		if storeErr == nil {
+			parts = append(parts, fmt.Sprintf("%s: store_accepts_junk_token entries=%d, rumbu page_of_%d", tk.name, len(out.Objects)+len(out.Prefixes), len(res.Entries)))
+			continue
+		}
+		answer := ""
 		switch {
 		case errors.Is(err, listing.ErrCursorInvalid):
-			signed = "cursor_invalid"
+			answer = "cursor_invalid"
 		case errors.Is(err, backend.ErrUnavailable), errors.Is(err, backend.ErrThrottled), errors.Is(err, listing.ErrListGuard):
-			signed = "503"
+			answer = "503"
 		case err != nil:
-			signed = "other:" + errKind(err)
+			answer = "other:" + errKind(err)
+			t.Errorf("%s token rejected by the store: Rumbu answered %s, want cursor_invalid or 503", tk.name, answer)
 		default:
-			signed = fmt.Sprintf("page_of_%d", len(res.Entries))
+			answer = fmt.Sprintf("page_of_%d", len(res.Entries))
+			t.Errorf("%s token rejected by the store: Rumbu served a page, want cursor_invalid or 503", tk.name)
 		}
-		parts = append(parts, fmt.Sprintf("%s store token: store %s, signed cursor around it: rumbu %s", tk.name, prov, signed))
+		parts = append(parts, fmt.Sprintf("%s: store error=%s, rumbu %s", tk.name, errKind(storeErr), answer))
 	}
 
 	// A cursor that is not Rumbu's own never reaches the store.

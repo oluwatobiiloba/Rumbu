@@ -74,19 +74,22 @@ func TestListRequestAndPage(t *testing.T) {
 }
 
 func TestListInvalidTokenMapped(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(400)
-		_, _ = io.WriteString(w, xmlErr("InvalidArgument"))
-	}))
-	defer srv.Close()
-	d := newTestDriver(t, srv.URL)
-	_, err := d.List(context.Background(), backend.ListOptions{Token: "bad"})
-	if !errors.Is(err, backend.ErrInvalidToken) {
-		t.Errorf("with token: %v, want ErrInvalidToken", err)
-	}
-	_, err = d.List(context.Background(), backend.ListOptions{})
-	if !errors.Is(err, backend.ErrBackend) {
-		t.Errorf("without token: %v, want ErrBackend", err)
+	// InvalidRequest is what Garage answers (400) to a continuation token it did not issue.
+	for _, code := range []string{"InvalidArgument", "InvalidRequest"} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(400)
+			_, _ = io.WriteString(w, xmlErr(code))
+		}))
+		d := newTestDriver(t, srv.URL)
+		_, err := d.List(context.Background(), backend.ListOptions{Token: "bad"})
+		if !errors.Is(err, backend.ErrInvalidToken) {
+			t.Errorf("%s with token: %v, want ErrInvalidToken", code, err)
+		}
+		_, err = d.List(context.Background(), backend.ListOptions{})
+		if !errors.Is(err, backend.ErrBackend) {
+			t.Errorf("%s without token: %v, want ErrBackend", code, err)
+		}
+		srv.Close()
 	}
 }
 
