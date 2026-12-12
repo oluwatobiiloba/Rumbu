@@ -153,3 +153,14 @@ func TestAccessLogLine(t *testing.T) {
 		t.Error("the log carries the key")
 	}
 }
+
+func TestHeadBackendFailureNotAudited(t *testing.T) {
+	hn := newHarness(t)
+	hn.put("docs/a.txt", "x")
+	hn.mem.Fail("Head", &backend.Error{Op: "Head", Kind: backend.ErrUnavailable, Cause: "timeout"})
+	hn.audit.Reset()
+	if r := hn.obj(http.MethodHead, objBase+"docs/a.txt", nil); r.Status != 503 {
+		t.Fatalf("HEAD = %d", r.Status)
+	}
+	hn.onlyAudit(0)
+}

@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -304,4 +305,29 @@ func TestShutdownAbortsInFlightUpload(t *testing.T) {
 		t.Fatalf("shutdown took %v, want well inside ShutdownTimeout+closeWait", elapsed)
 	}
 	_ = pw.CloseWithError(io.ErrClosedPipe)
+}
+
+func TestServeShowsBackendCreateError(t *testing.T) {
+	var out, errOut syncBuf
+	env := []string{
+		"RUMBU_DEV=true", "RUMBU_SERVER__ADDR=127.0.0.1:0",
+		"RUMBU_STORES__FILES__BUCKET=bkt", "RUMBU_STORES__FILES__REGION=eu-west-1",
+		"RUMBU_STORES__FILES__ACCESS_KEY_ID=AKIDEXAMPLEVALUE", "RUMBU_STORES__FILES__SECRET_ACCESS_KEY=SECRETEXAMPLEVALUE",
+	}
+	hooks := serveHooks{newBackend: func(string, config.Store) (backend.Backend, error) {
+		return nil, errors.New("s3: endpoint must be an http or https URL")
+	}}
+	code := dispatch(context.Background(), []string{"serve"}, env, &out, &errOut, hooks)
+	if code != 1 {
+		t.Fatalf("exit %d", code)
+	}
+	got := errOut.String()
+	if !strings.Contains(got, "s3: endpoint must be an http or https URL") {
+		t.Fatalf("driver error missing: %q", got)
+	}
+	for _, secret := range []string{"AKIDEXAMPLEVALUE", "SECRETEXAMPLEVALUE"} {
+		if strings.Contains(got, secret) {
+			t.Fatal("stderr leaks a credential")
+		}
+	}
 }

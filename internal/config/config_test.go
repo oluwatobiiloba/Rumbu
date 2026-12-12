@@ -488,16 +488,16 @@ func TestDefaults(t *testing.T) {
 
 func TestScalars(t *testing.T) {
 	c, _ := mustLoad(t, with(devEnv(), "RUMBU_SERVER__DRAIN_DELAY=5s", "RUMBU_SERVER__SHUTDOWN_TIMEOUT=0s", "RUMBU_LOG__LEVEL=debug",
-		"RUMBU_AUDIT__REPLICA=r9", "RUMBU_AUDIT__RAW_IP=true", "RUMBU_TRANSFER__BUFFER_BUDGET_MIB=8",
+		"RUMBU_AUDIT__REPLICA=r9", "RUMBU_AUDIT__RAW_IP=true", "RUMBU_TRANSFER__BUFFER_BUDGET_MIB=16",
 		"RUMBU_TRANSFER__MAX_CONCURRENT_UPLOADS=2", "RUMBU_TRANSFER__PART_READ_TIMEOUT=1m")...)
 	if c.Server.DrainDelay != 5*time.Second || c.Server.ShutdownTimeout != 0 || c.Log.Level != slog.LevelDebug ||
-		c.Audit.Replica != "r9" || !c.Audit.RawIP || c.Transfer.BufferBudgetMiB != 8 ||
+		c.Audit.Replica != "r9" || !c.Audit.RawIP || c.Transfer.BufferBudgetMiB != 16 ||
 		c.Transfer.MaxConcurrentUploads != 2 || c.Transfer.PartReadTimeout != time.Minute {
 		t.Fatalf("scalars wrong: %+v", c)
 	}
 	for _, kv := range []string{
 		"RUMBU_SERVER__DRAIN_DELAY=-1s", "RUMBU_SERVER__DRAIN_DELAY=5", "RUMBU_LOG__LEVEL=INFO", "RUMBU_LOG__LEVEL=warning",
-		"RUMBU_TRANSFER__BUFFER_BUDGET_MIB=0", "RUMBU_TRANSFER__BUFFER_BUDGET_MIB=-1", "RUMBU_TRANSFER__BUFFER_BUDGET_MIB=+4",
+		"RUMBU_TRANSFER__BUFFER_BUDGET_MIB=0", "RUMBU_TRANSFER__BUFFER_BUDGET_MIB=-1", "RUMBU_TRANSFER__BUFFER_BUDGET_MIB=8", "RUMBU_TRANSFER__BUFFER_BUDGET_MIB=15", "RUMBU_TRANSFER__BUFFER_BUDGET_MIB=+4",
 		"RUMBU_TRANSFER__MAX_CONCURRENT_UPLOADS=0x10", "RUMBU_TRANSFER__MAX_CONCURRENT_UPLOADS=1.5", "RUMBU_AUDIT__RAW_IP=yes",
 		"RUMBU_AUDIT__REPLICA=",
 	} {
@@ -542,5 +542,16 @@ func TestReservedPrefixes(t *testing.T) {
 	}
 	for _, ok := range []string{".rumbux/", ".config/", "a/.rumbu/"} {
 		mustLoad(t, env(ok)...)
+	}
+}
+
+func TestBufferBudgetFloor(t *testing.T) {
+	_, _, err := load(t, with(devEnv(), "RUMBU_TRANSFER__BUFFER_BUDGET_MIB=15")...)
+	if err == nil || !strings.Contains(err.Error(), "RUMBU_TRANSFER__BUFFER_BUDGET_MIB") || !strings.Contains(err.Error(), "minimum is 16") {
+		t.Fatalf("want an error naming the variable and the minimum, got %v", err)
+	}
+	c, _ := mustLoad(t, with(devEnv(), "RUMBU_TRANSFER__BUFFER_BUDGET_MIB=16")...)
+	if c.Transfer.BufferBudgetMiB != 16 {
+		t.Fatal("16 must be accepted")
 	}
 }

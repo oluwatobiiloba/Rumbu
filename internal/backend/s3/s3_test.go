@@ -3,6 +3,8 @@ package s3
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -297,5 +299,36 @@ func TestGetRangeFillsContentRange(t *testing.T) {
 	}
 	if o.Info.Size != 100 {
 		t.Errorf("Info.Size = %d, want the whole size 100", o.Info.Size)
+	}
+}
+
+func TestEmptyEndpointMeansAWS(t *testing.T) {
+	d, err := New(Config{Region: "eu-west-1", Bucket: "bkt", AccessKeyID: "AKIDEXAMPLEVALUE", SecretAccessKey: "SECRETEXAMPLEVALUE"})
+	if err != nil || d == nil {
+		t.Fatalf("empty endpoint must construct: %v", err)
+	}
+	if _, err := New(Config{Endpoint: "ftp://x", Region: "r", Bucket: "b", AccessKeyID: "a", SecretAccessKey: "s"}); err == nil {
+		t.Fatal("a non-http endpoint must still be refused")
+	}
+	if _, err := New(Config{Region: "", Bucket: "b", AccessKeyID: "a", SecretAccessKey: "s"}); err == nil {
+		t.Fatal("region is still required")
+	}
+}
+
+func TestConfigNeverPrintsCredentials(t *testing.T) {
+	c := Config{Endpoint: "https://s3.example.com", Region: "r", Bucket: "b", AccessKeyID: "SENTINEL-AKID", SecretAccessKey: "SENTINEL-SECRET"}
+	var sb strings.Builder
+	lg := slog.New(slog.NewJSONHandler(&sb, nil))
+	lg.Info("cfg", "config", c, "ptr", &c)
+	outs := []string{
+		fmt.Sprintf("%v", c), fmt.Sprintf("%+v", c), fmt.Sprintf("%#v", c), fmt.Sprintf("%s", c), fmt.Sprintf("%v", &c), fmt.Sprintf("%+v", &c), fmt.Sprintf("%#v", &c), sb.String(),
+	}
+	for i, o := range outs {
+		if strings.Contains(o, "SENTINEL") {
+			t.Errorf("output %d leaks a credential: %s", i, o)
+		}
+	}
+	if !strings.Contains(outs[0], "s3.example.com") {
+		t.Errorf("redacted form should keep the non-secret fields: %s", outs[0])
 	}
 }

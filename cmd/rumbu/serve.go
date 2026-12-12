@@ -103,7 +103,7 @@ func serve(ctx context.Context, environ []string, stdout, stderr io.Writer, hook
 	for name, sc := range cfg.Stores {
 		b, err := newBackend(name, sc)
 		if err != nil {
-			_, _ = fmt.Fprintf(stderr, "rumbu: store %q: cannot create the backend\n", name)
+			_, _ = fmt.Fprintf(stderr, "rumbu: store %q: cannot create the backend: %v\n", name, err)
 			return exitFailure
 		}
 		b = backend.Instrument(b, func(op string, err error, _ time.Duration) {

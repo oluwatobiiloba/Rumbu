@@ -2,7 +2,9 @@ package httpapi
 
 import (
 	"errors"
+	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -153,13 +155,34 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, o *objReq, event s
 	case code == CodeVisibilityAboveCeiling || code == CodeClassCannotBeLowered:
 		s.deny(w, r, s.objRecord(r, o, "", "", ""), code, detail)
 		return
+	case status >= 500 && r.Method == http.MethodHead:
+		// HEAD is never audited (plan C8).
 	case status >= 500, event == audit.EventObjectWrite && (code == CodeClientTimeout || code == CodePayloadTooLarge):
 		s.audit.Emit(s.objRecord(r, o, event, audit.OutcomeError, string(code)))
+	}
+	if status >= 500 {
+		s.logFailure(r, code, err)
 	}
 	if code == CodeClientTimeout {
 		w.Header().Set("Connection", "close")
 	}
 	writeProblem(w, r, code, detail)
+}
+
+// logFailure writes one ERROR line for a 5xx answer. A backend error carries
+// driver-sanitised fields; any other error logs its type only.
+func (s *server) logFailure(r *http.Request, code Code, err error) {
+	attrs := []slog.Attr{
+		slog.String("request_id", requestIDFrom(r.Context())),
+		slog.String("code", string(code)),
+	}
+	var be *backend.Error
+	if errors.As(err, &be) {
+		attrs = append(attrs, slog.String("op", be.Op), slog.String("kind", be.Kind.Error()), slog.String("cause", be.Cause))
+	} else {
+		attrs = append(attrs, slog.String("err_type", fmt.Sprintf("%T", err)))
+	}
+	s.log.LogAttrs(r.Context(), slog.LevelError, "request failed", attrs...)
 }
 
 // notModified answers a 304 when err is one, with the ETag the backend gave.

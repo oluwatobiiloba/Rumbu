@@ -48,7 +48,20 @@ example.com {
 ## Memory
 
 - Give the container at least the transfer buffer budget plus 64 MiB. The budget defaults to 64 MiB (`RUMBU_TRANSFER__BUFFER_BUDGET_MIB`), so the default floor is 128 MiB.
+- The budget cannot be set below 16 MiB: the largest part is 16 MiB, and a part larger than the budget could never be acquired. Rumbu refuses to start with a smaller value.
 - Set `GOMEMLIMIT` to about 80% of the container limit, for example `GOMEMLIMIT=100MiB` for a 128 MiB limit.
+
+## Orphaned multipart uploads
+
+A hard kill (SIGKILL or the out-of-memory killer) or a failed abort can leave incomplete multipart uploads in the bucket. They hold storage and are billed until removed. Add a bucket lifecycle rule with `AbortIncompleteMultipartUpload` set to 1 to 7 days.
+
+## API key prefixes
+
+`PREFIXES` entries are byte prefixes. `tenant1` also matches `tenant10/...`. End each prefix with `/`, for example `tenant1/`.
+
+## Slow readers
+
+In alpha.1 GET has no write deadline. A client that stops reading holds its connection until it disconnects. Set idle and send timeouts on the reverse proxy. Per-route timeouts arrive in alpha.2.
 
 ## Secrets and replicas
 

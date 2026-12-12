@@ -5,7 +5,9 @@ package s3
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -30,6 +32,21 @@ type Config struct {
 	SecretAccessKey          string
 }
 
+// String omits the credentials so a Config never prints them.
+func (c Config) String() string {
+	return fmt.Sprintf("s3.Config{Endpoint:%q Region:%q Bucket:%q PathStyle:%t AccessKeyID:[redacted] SecretAccessKey:[redacted]}",
+		c.Endpoint, c.Region, c.Bucket, c.PathStyle)
+}
+
+// GoString is the %#v form; it redacts like String.
+func (c Config) GoString() string { return c.String() }
+
+// Format makes every verb, %v %+v %#v %s, print the redacted form.
+func (c Config) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, c.String()) }
+
+// LogValue redacts the credentials for slog.
+func (c Config) LogValue() slog.Value { return slog.StringValue(c.String()) }
+
 // Driver is a backend.Backend over one bucket. It is safe for concurrent use.
 type Driver struct {
 	client *awss3.Client
@@ -43,12 +60,16 @@ func New(c Config) (*Driver, error) { return newDriver(c) }
 
 // newDriver applies optFns last; tests use it to limit retries.
 func newDriver(c Config, optFns ...func(*awss3.Options)) (*Driver, error) {
-	if c.Endpoint == "" || c.Region == "" || c.Bucket == "" || c.AccessKeyID == "" || c.SecretAccessKey == "" {
-		return nil, errors.New("s3: endpoint, region, bucket and credentials are required")
+	if c.Region == "" || c.Bucket == "" || c.AccessKeyID == "" || c.SecretAccessKey == "" {
+		return nil, errors.New("s3: region, bucket and credentials are required")
 	}
-	u, err := url.Parse(c.Endpoint)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return nil, errors.New("s3: endpoint must be an http or https URL")
+	var baseEndpoint *string
+	if c.Endpoint != "" { // empty means AWS: the SDK resolves the regional endpoint
+		u, err := url.Parse(c.Endpoint)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return nil, errors.New("s3: endpoint must be an http or https URL")
+		}
+		baseEndpoint = aws.String(c.Endpoint)
 	}
 	tr := &http.Transport{
 		DialContext:           (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
@@ -59,7 +80,7 @@ func newDriver(c Config, optFns ...func(*awss3.Options)) (*Driver, error) {
 		ForceAttemptHTTP2:     true,
 	}
 	client := awss3.New(awss3.Options{
-		BaseEndpoint:               aws.String(c.Endpoint),
+		BaseEndpoint:               baseEndpoint,
 		Region:                     c.Region,
 		Credentials:                credentials.NewStaticCredentialsProvider(c.AccessKeyID, c.SecretAccessKey, ""),
 		UsePathStyle:               c.PathStyle,

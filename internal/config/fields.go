@@ -43,7 +43,15 @@ var fieldList = []*field{
 		return nil
 	}},
 	{"AUDIT__RAW_IP", false, func(l *loader, _, v string) error { return setBool(&l.cfg.Audit.RawIP, v) }},
-	{"TRANSFER__BUFFER_BUDGET_MIB", false, func(l *loader, _, v string) error { return setInt(&l.cfg.Transfer.BufferBudgetMiB, v) }},
+	{"TRANSFER__BUFFER_BUDGET_MIB", false, func(l *loader, _, v string) error {
+		if err := setInt(&l.cfg.Transfer.BufferBudgetMiB, v); err != nil {
+			return err
+		}
+		if l.cfg.Transfer.BufferBudgetMiB < minBufferBudgetMiB {
+			return fmt.Errorf("the minimum is %d (the largest part is 16 MiB and must fit in the budget), got %q", minBufferBudgetMiB, v)
+		}
+		return nil
+	}},
 	{"TRANSFER__MAX_CONCURRENT_UPLOADS", false, func(l *loader, _, v string) error { return setInt(&l.cfg.Transfer.MaxConcurrentUploads, v) }},
 	{"TRANSFER__PART_READ_TIMEOUT", false, func(l *loader, _, v string) error { return setDuration(&l.cfg.Transfer.PartReadTimeout, v) }},
 
@@ -159,6 +167,10 @@ func setBool(dst *bool, v string) error {
 	}
 	return nil
 }
+
+// minBufferBudgetMiB is the largest part size (ADR 0013): a part weight above
+// the budget can never be acquired.
+const minBufferBudgetMiB = 16
 
 func setInt(dst *int, v string) error {
 	if v == "" || strings.Trim(v, "0123456789") != "" {

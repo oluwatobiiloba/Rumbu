@@ -24,6 +24,10 @@ var (
 	ErrClientTimeout = errors.New("client timed out sending the body")
 	// ErrBodyBroken means the body ended early or failed (not a clean EOF).
 	ErrBodyBroken = errors.New("request body broken")
+
+	// errWorkerPanic is what a panic in a part-upload goroutine becomes; the
+	// handler maps it to 500 internal.
+	errWorkerPanic = errors.New("part upload worker panicked")
 )
 
 // Abort reasons passed to Hooks.Aborted.
@@ -250,6 +254,11 @@ func (u *upload) startHeld(ctx context.Context, n int32, p part) {
 	go func() {
 		defer u.wg.Done()
 		defer func() { p.free(); <-u.inflight }()
+		defer func() {
+			if recover() != nil {
+				u.setErr(errWorkerPanic)
+			}
+		}()
 		etag, err := u.be.UploadPart(ctx, u.k, u.uploadID, n, bytes.NewReader(p.data), int64(len(p.data)))
 		if err != nil {
 			u.setErr(err)
