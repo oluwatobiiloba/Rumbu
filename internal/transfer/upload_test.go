@@ -7,9 +7,12 @@ import (
 	"errors"
 	"io"
 	"math/rand/v2"
+	"net"
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"testing/iotest"
 	"time"
@@ -501,7 +504,7 @@ func TestBrokenBodyAborts(t *testing.T) {
 	var reasons []string
 	s, b := newSvc(testLimits(), Hooks{Aborted: func(r string) { reasons = append(reasons, r) }})
 	data, _ := patterned(9 * mib)
-	_, err := s.Put(context.Background(), fake, mustKey(t, "broken"), &failAfter{r: data, err: io.ErrUnexpectedEOF}, -1, "", access.WriteRequest{}, nil)
+	_, err := s.Put(context.Background(), fake, mustKey(t, "broken"), &failAfter{r: data, err: errors.New("malformed chunk")}, -1, "", access.WriteRequest{}, nil)
 	if !errors.Is(err, ErrBodyBroken) {
 		t.Fatalf("err = %v", err)
 	}
@@ -892,5 +895,167 @@ func TestUploadPartPanicBecomesError(t *testing.T) {
 	}
 	if fake.OpenUploads() != 0 || b.InUse() != 0 {
 		t.Errorf("open=%d inuse=%d", fake.OpenUploads(), b.InUse())
+	}
+}
+
+func TestPutGeneratedSkipsHead(t *testing.T) {
+	fake := memfake.New()
+	s, _ := newSvc(testLimits(), Hooks{})
+	res, err := s.Put(context.Background(), fake, mustKey(t, "gen"), strings.NewReader("hi"), 2, "", access.WriteRequest{Generated: true}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if contains(fake.Calls(), "Head") {
+		t.Errorf("Head called: %v", fake.Calls())
+	}
+	if !res.Meta.KeyGenerated {
+		t.Error("KeyGenerated not set")
+	}
+	_, meta, _ := fake.Object("gen")
+	if meta["rumbu-key"] != "generated" {
+		t.Errorf("metadata = %v", meta)
+	}
+}
+
+func TestClientGoneMidBody(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		want error
+	}{
+		{"unexpected eof", io.ErrUnexpectedEOF, ErrClientGone},
+		{"reset", syscall.ECONNRESET, ErrClientGone},
+		{"closed", net.ErrClosed, ErrClientGone},
+		{"malformed chunk", errors.New("malformed chunked encoding"), ErrBodyBroken},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := memfake.New()
+			s, _ := newSvc(testLimits(), Hooks{})
+			data, _ := patterned(1 * mib)
+			_, err := s.Put(context.Background(), fake, mustKey(t, "gone"), &failAfter{r: data, err: tc.err}, -1, "", access.WriteRequest{}, nil)
+			if !errors.Is(err, tc.want) || (errors.Is(tc.want, ErrClientGone) && errors.Is(err, ErrBodyBroken)) {
+				t.Fatalf("err = %v, want %v", err, tc.want)
+			}
+			if _, _, ok := fake.Object("gone"); ok || fake.OpenUploads() != 0 {
+				t.Error("object or open upload left behind")
+			}
+		})
+	}
+}
+
+// signalBE reports every UploadPart call on ch before it runs.
+type signalBE struct {
+	backend.Backend
+	ch chan struct{}
+}
+
+func (b *signalBE) UploadPart(ctx context.Context, k key.Key, id string, n int32, body io.ReadSeeker, size int64) (string, error) {
+	b.ch <- struct{}{}
+	return b.Backend.UploadPart(ctx, k, id, n, body, size)
+}
+
+// gated yields first, then waits for gate before yielding rest.
+type gated struct {
+	first io.Reader
+	rest  io.Reader
+	gate  chan struct{}
+}
+
+func (g *gated) Read(p []byte) (int, error) {
+	n, err := g.first.Read(p)
+	if err == io.EOF {
+		<-g.gate
+		return g.rest.Read(p)
+	}
+	return n, err
+}
+
+func TestNoHoldAndWaitAtSaturation(t *testing.T) {
+	fake := memfake.New()
+	release := fake.Block("UploadPart")
+	be := &signalBE{Backend: fake, ch: make(chan struct{}, 16)}
+	l := testLimits()
+	l.BudgetBytes = 16 * mib
+	var exhausted atomic.Int32
+	s, b := newSvc(l, Hooks{Exhausted: func() { exhausted.Add(1) }})
+
+	gate := make(chan struct{})
+	var wg sync.WaitGroup
+	errs := make(chan error, 2)
+	for _, name := range []string{"a", "b"} {
+		first, _ := patterned(8 * mib)
+		rest, _ := patterned(16 * mib)
+		body := &gated{first: first, rest: rest, gate: gate}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, err := s.Put(context.Background(), be, mustKey(t, name), oneReader(body), -1, "", access.WriteRequest{}, nil)
+			errs <- err
+		}()
+	}
+	<-be.ch // both uploads hold one part, blocked in UploadPart
+	<-be.ch
+	close(gate)
+	release()
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := exhausted.Load(); n != 0 {
+		t.Errorf("Exhausted called %d times", n)
+	}
+	if b.InUse() != 0 {
+		t.Errorf("InUse = %d", b.InUse())
+	}
+}
+
+type failingDeadliner struct{}
+
+func (failingDeadliner) SetReadDeadline(time.Time) error { return errors.New("no deadlines") }
+
+func TestReadDeadlineErrorLoggedOnce(t *testing.T) {
+	var calls atomic.Int32
+	s, _ := newSvc(testLimits(), Hooks{ReadDeadlineFailed: func(error) { calls.Add(1) }})
+	for _, name := range []string{"x", "y"} {
+		if _, err := s.Put(context.Background(), memfake.New(), mustKey(t, name), strings.NewReader("data"), 4, "", access.WriteRequest{}, failingDeadliner{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := calls.Load(); n != 1 {
+		t.Fatalf("ReadDeadlineFailed called %d times, want 1", n)
+	}
+}
+
+func TestPutUnverifiedIsSuccess(t *testing.T) {
+	for _, tc := range []struct {
+		name, op string
+		size     int64
+	}{{"single put", "Put", 1024}, {"multipart complete", "CompleteMultipart", 9 * mib}} {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := memfake.New()
+			fake.Unverified(tc.op, true)
+			var ops []string
+			s, _ := newSvc(testLimits(), Hooks{PostWriteUnverified: func(op string) { ops = append(ops, op) }})
+			body, _ := patterned(tc.size)
+			res, err := s.Put(context.Background(), fake, mustKey(t, "unv"), oneReader(body), -1, "", access.WriteRequest{}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Info.Size != tc.size || res.Info.ETag == "" || res.Info.LastModified.IsZero() {
+				t.Errorf("info = %+v", res.Info)
+			}
+			if len(ops) != 1 || ops[0] != tc.op {
+				t.Errorf("hook ops = %v", ops)
+			}
+			if contains(fake.Calls(), "AbortMultipart") {
+				t.Error("AbortMultipart called")
+			}
+			if _, _, ok := fake.Object("unv"); !ok {
+				t.Error("object missing")
+			}
+		})
 	}
 }

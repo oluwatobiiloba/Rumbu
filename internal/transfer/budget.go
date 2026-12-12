@@ -80,6 +80,12 @@ type Hooks struct {
 	AbortFailed func(err error)
 	// InFlight gets the number of uploads that hold a slot, after every change.
 	InFlight func(n int)
+	// ReadDeadlineFailed runs with the error when setting the connection's
+	// read deadline failed, at most once per Service.
+	ReadDeadlineFailed func(err error)
+	// PostWriteUnverified runs when the backend accepted a write (op is Put or
+	// CompleteMultipart) but could not confirm its result.
+	PostWriteUnverified func(op string)
 }
 
 // Budget is the process-wide buffer budget and the cap on concurrent uploads.
@@ -134,13 +140,26 @@ func (b *Budget) acquire(ctx context.Context, n int64) error {
 	if err := b.take(ctx, b.bytes, n); err != nil {
 		return err
 	}
+	b.held(n)
+	return nil
+}
+
+// tryAcquire takes n bytes of buffer budget only if it is free right now.
+func (b *Budget) tryAcquire(n int64) bool {
+	if !b.bytes.TryAcquire(n) {
+		return false
+	}
+	b.held(n)
+	return true
+}
+
+func (b *Budget) held(n int64) {
 	b.mu.Lock()
 	b.used += n
 	if b.h.InUse != nil {
 		b.h.InUse(b.used)
 	}
 	b.mu.Unlock()
-	return nil
 }
 
 func (b *Budget) release(n int64) {

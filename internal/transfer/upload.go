@@ -9,9 +9,11 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"os"
 	"slices"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/oluwatobiiloba/rumbu/internal/access"
@@ -25,6 +27,11 @@ var (
 	// ErrBodyBroken means the body ended early or failed (not a clean EOF).
 	ErrBodyBroken = errors.New("request body broken")
 
+	// ErrClientGone means the client's connection ended mid-body (a reset, or
+	// the body ending short of its declared length). The HTTP layer maps it
+	// to 499.
+	ErrClientGone = errors.New("client went away mid-body")
+
 	// errWorkerPanic is what a panic in a part-upload goroutine becomes; the
 	// handler maps it to 500 internal.
 	errWorkerPanic = errors.New("part upload worker panicked")
@@ -34,6 +41,7 @@ var (
 const (
 	reasonTimeout  = "client_timeout"
 	reasonBroken   = "body_broken"
+	reasonGone     = "client_gone"
 	reasonTooLarge = "too_large"
 	reasonBudget   = "budget"
 	reasonBackend  = "backend"
@@ -60,6 +68,8 @@ type Service struct {
 	l     Limits
 	newID func() string
 
+	deadlineOnce sync.Once // ReadDeadlineFailed fires at most once
+
 	parts sync.Pool // *[]byte, part buffers
 	peeks sync.Pool // *[]byte, peekSize buffers
 }
@@ -79,7 +89,7 @@ func getBuf(p *sync.Pool, n int64) []byte {
 func putBuf(p *sync.Pool, b []byte) { p.Put(&b) }
 
 // Put stores body under k. size is the declared length, or -1 when unknown.
-// It HEADs the existing object, decides the stamped metadata (R42), then
+// It HEADs the existing object (unless req.Generated), decides the stamped metadata (R42), then
 // streams the body: a body that ends inside the first part goes out as one
 // Put, anything longer as a multipart upload with parts of PartSizeFor bytes.
 // rd may be nil, which leaves the body read without a time limit.
@@ -89,15 +99,18 @@ func (s *Service) Put(ctx context.Context, be backend.Backend, k key.Key, body i
 		return PutResult{}, err
 	}
 
+	// A generated key is fresh, so there is nothing to HEAD.
 	var existing *backend.Meta
-	info, err := be.Head(ctx, k, backend.Conditions{})
-	switch {
-	case err == nil:
-		m := backend.DecodeMeta(info.Metadata)
-		existing = &m
-	case errors.Is(err, backend.ErrNotFound):
-	default:
-		return PutResult{}, err
+	if !req.Generated {
+		info, err := be.Head(ctx, k, backend.Conditions{})
+		switch {
+		case err == nil:
+			m := backend.DecodeMeta(info.Metadata)
+			existing = &m
+		case errors.Is(err, backend.ErrNotFound):
+		default:
+			return PutResult{}, err
+		}
 	}
 	meta, err := access.DecideWrite(existing, req)
 	if err != nil {
@@ -184,7 +197,8 @@ func (u *upload) run(ctx context.Context) (out backend.ObjectInfo, err error) {
 	}
 	if ended {
 		defer p.free()
-		return u.be.Put(uctx, u.k, bytes.NewReader(p.data), int64(len(p.data)), u.opts)
+		out, err = u.be.Put(uctx, u.k, bytes.NewReader(p.data), int64(len(p.data)), u.opts)
+		return u.verified("Put", out, err, int64(len(p.data)))
 	}
 
 	u.uploadID, err = u.be.CreateMultipart(uctx, u.k, u.opts)
@@ -234,10 +248,29 @@ loop:
 	}
 	slices.SortFunc(u.parts, func(a, b backend.CompletedPart) int { return int(a.Number) - int(b.Number) })
 	out, err = u.be.CompleteMultipart(uctx, u.k, u.uploadID, u.parts)
+	out, err = u.verified("CompleteMultipart", out, err, u.consumed)
 	if err != nil {
 		return backend.ObjectInfo{}, err
 	}
-	completed = true
+	completed = true // an unverified complete is a success: never abort it
+	return out, nil
+}
+
+// verified turns a backend ErrUnverified from op into success: the write was
+// accepted, so the result carries the bytes sent and the ETag and
+// LastModified the error knows.
+func (u *upload) verified(op string, out backend.ObjectInfo, err error, sent int64) (backend.ObjectInfo, error) {
+	if !errors.Is(err, backend.ErrUnverified) {
+		return out, err
+	}
+	out = backend.ObjectInfo{Size: sent}
+	var be *backend.Error
+	if errors.As(err, &be) {
+		out.ETag, out.LastModified = be.ETag, be.LastModified
+	}
+	if h := u.s.b.h.PostWriteUnverified; h != nil {
+		h(op)
+	}
 	return out, nil
 }
 
@@ -287,7 +320,9 @@ func abortReason(reqCtx context.Context, err error) string {
 	switch {
 	case errors.Is(err, ErrClientTimeout):
 		return reasonTimeout
-	case errors.Is(err, ErrBodyBroken):
+	case errors.Is(err, ErrClientGone):
+		return reasonGone
+	case errors.Is(err, ErrBodyBroken), errors.Is(err, ErrFormFieldAfterFile), errors.Is(err, ErrMultipleFiles):
 		return reasonBroken
 	case errors.Is(err, ErrTooLarge):
 		return reasonTooLarge
@@ -312,7 +347,13 @@ func (u *upload) readPart(ctx context.Context, number int) (part, bool, error) {
 	// so a stale one cannot fire during the backend call.
 	arm := func() {
 		if u.rd != nil {
-			_ = u.rd.SetReadDeadline(time.Now().Add(u.s.l.PartReadTimeout))
+			if err := u.rd.SetReadDeadline(time.Now().Add(u.s.l.PartReadTimeout)); err != nil {
+				u.s.deadlineOnce.Do(func() {
+					if h := u.s.b.h.ReadDeadlineFailed; h != nil {
+						h(err)
+					}
+				})
+			}
 		}
 	}
 	if u.rd != nil {
@@ -351,7 +392,7 @@ func (u *upload) readPart(ctx context.Context, number int) (part, bool, error) {
 		return part{data: pk[:n], free: func() { putBuf(&u.s.peeks, pk) }}, ended, nil
 	}
 
-	if err := u.s.b.acquire(ctx, u.partSize); err != nil {
+	if err := u.acquireBuf(ctx, number); err != nil {
 		putBuf(&u.s.peeks, pk)
 		return part{}, false, err
 	}
@@ -380,6 +421,29 @@ func (u *upload) readPart(ctx context.Context, number int) (part, bool, error) {
 	return part{data: buf[:got], free: free}, ended, nil
 }
 
+// acquireBuf takes budget weight for a part buffer. The first part may wait.
+// A later part never waits while the upload holds a buffer (hold and wait
+// would starve other uploads): it tries without blocking, and on failure
+// waits for the other in-flight part to finish, which frees its buffer, and
+// then waits for the budget holding nothing.
+func (u *upload) acquireBuf(ctx context.Context, number int) error {
+	if number == 1 {
+		return u.s.b.acquire(ctx, u.partSize)
+	}
+	if u.s.b.tryAcquire(u.partSize) {
+		return nil
+	}
+	// The caller holds one in-flight token; taking the other means no other
+	// part is in flight.
+	select {
+	case u.inflight <- struct{}{}:
+		<-u.inflight
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	return u.s.b.acquire(ctx, u.partSize)
+}
+
 // ended says whether the body is finished once a part's reads are done. This
 // is the one place that checks a known length: EOF before size bytes, or more
 // than size bytes, is a broken body.
@@ -402,13 +466,27 @@ func (u *upload) readErr(err error, short bool) error {
 		return nil
 	case errors.Is(err, os.ErrDeadlineExceeded):
 		return ErrClientTimeout
+	case errors.Is(err, ErrClientTimeout), errors.Is(err, ErrClientGone),
+		errors.Is(err, ErrFormFieldAfterFile), errors.Is(err, ErrMultipleFiles),
+		errors.Is(err, ErrFormFieldsTooLarge), errors.Is(err, ErrFormInvalid):
+		return err
 	case errors.Is(err, io.EOF):
 		if u.known() && short {
 			return ErrBodyBroken
 		}
 		return io.EOF
+	case isGone(err):
+		return ErrClientGone
 	}
 	return ErrBodyBroken
+}
+
+func isTimeout(err error) bool { return errors.Is(err, os.ErrDeadlineExceeded) }
+
+// isGone reports a connection the client ended: net/http gives
+// io.ErrUnexpectedEOF when a Content-Length body stops early.
+func isGone(err error) bool {
+	return errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET) || errors.Is(err, net.ErrClosed)
 }
 
 // readFill reads until buf is full or the reader returns an error. Unlike

@@ -28,6 +28,16 @@ func (s *Service) Get(ctx context.Context, be backend.Backend, k key.Key, rr Rea
 		opts.Range = rr.Range.Header()
 	}
 	o, err := be.Get(ctx, k, opts)
+	if errors.Is(err, backend.ErrRangeNotSatisfiable) && rr.RangeSet && rr.IfRange != "" {
+		// A stale validator means the range was never asked of this object:
+		// serve it whole (C31). A matching one keeps the 416.
+		info, herr := be.Head(ctx, k, backend.Conditions{})
+		if herr != nil || ifRangeMatches(rr.IfRange, info) {
+			return nil, err
+		}
+		opts.Range = ""
+		return be.Get(ctx, k, opts)
+	}
 	if err != nil || !rr.RangeSet || rr.IfRange == "" || ifRangeMatches(rr.IfRange, o.Info) {
 		return o, err
 	}
@@ -73,4 +83,13 @@ func (s *Service) Delete(ctx context.Context, be backend.Backend, k key.Key) (*b
 		return existing, err
 	}
 	return existing, nil
+}
+
+// Size returns the object's size from a HEAD, for the Content-Range of a 416.
+func (s *Service) Size(ctx context.Context, be backend.Backend, k key.Key) (int64, error) {
+	info, err := be.Head(ctx, k, backend.Conditions{})
+	if err != nil {
+		return 0, err
+	}
+	return info.Size, nil
 }
