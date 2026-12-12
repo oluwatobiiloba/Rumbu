@@ -44,8 +44,8 @@ linters:
               desc: "use the standard library errors package"
   exclusions:
     rules:
-      # Key.Raw is allowed in the key package, the backends and the renderer.
-      - path: 'internal/(key|backend)/|internal/httpapi/render\.go'
+      # Key.Raw is allowed in the key package, the backends, listing and the renderer.
+      - path: 'internal/(key|backend|listing)/|internal/httpapi/render\.go'
         linters: [forbidigo]
         text: 'Key\.Raw'
       - path: 'internal/(key|backend|listing)/|internal/httpapi/render\.go'
