@@ -1,6 +1,7 @@
 # ADR 0016: Audit record
 
 - **Status:** Accepted, 2026-12-09.
+- **Amended 2026-12-12 (Phase 2, C29, C30):** the audit decisions for copy, move, batch delete, 501s, listings and a client that is gone (section 4, end).
 - **Related:** [ADR 0004](0004-compliance-readiness-and-audit-integrity.md) (zero-PII audit, hash chain) · [ADR 0001](0001-classification-defaults-and-public-pii.md) (keyed HMAC, classes) · [ADR 0003](0003-write-only-intake-and-redacted-copies.md) (intake) · [ADR 0017](0017-state-rule-and-errors.md) (error codes used in `reason`) · [Delivery plan](../delivery-plan.md) · [Architecture overview](../architecture/overview.md) (section 3 flows)
 
 ## Context
@@ -68,6 +69,15 @@ When a credential fails before its ID is known (an unparseable key or token), `i
 | `config.load` | The process starts with, or reloads, a valid config |
 
 Not audited: public-route 404s and every 429, which metrics count; requests that fail with a 400 code; reads of objects that do not exist; a config that refuses startup, which goes to stderr.
+
+**Amended 2026-12-12 (Phase 2, C29, C30).** alpha.2 operations are audited as follows.
+- **Copy and move:** a success writes `object.read` for the source, then `object.copy` or `object.move` for the destination, with the same `request_id`. On failure only the destination event is written, with `outcome: error` and the code as `reason`. A move whose source delete fails writes `object.move` with `outcome: error` and no `object.read`.
+- **Batch delete:** one `object.delete` per key. A key the backend could not confirm (the client left or the route timed out) is `outcome: error` with `reason: backend_unavailable`. A reserved key writes `policy.deny`. An invalid key gets a per-key error in the response and no audit record, like any other 400. A key outside the credential's prefixes rejects the whole request with `policy.deny` before any backend call.
+- **Metadata PATCH** writes `object.write` with the object's existing id.
+- **Uploads:** 408 and 413 stay `outcome: error` (settled earlier).
+- **501:** a `501 capability_not_supported` on copy, move or PATCH writes the operation's event with `outcome: error`. The record carries no `object_id`, because no backend call ran.
+- **Listings** write nothing, except denials (`policy.deny`, `auth.fail`).
+- **Client gone:** an upload body that ends early or a reset connection is status 499 with no body and no audit record. On GET, a failed write to the client counts as client gone; only a failed backend read is audited, as `backend_unavailable`.
 
 ### 5. Outcome and reason
 - **One refused request, one record.** A failed credential writes `auth.fail`; a refusal by scope, prefix or rule writes `policy.deny`. Both always have `outcome: deny`, and `reason` is the code returned to the caller:

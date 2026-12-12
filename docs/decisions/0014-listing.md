@@ -2,6 +2,7 @@
 
 - **Status:** Accepted, 2026-12-09.
 - **Amended 2026-12-09 (fix round 1):** reserved and invalid keys in listings (new section 4, R31); the cursor key is a ring (R30).
+- **Amended 2026-12-12 (Phase 2, C9 to C12, C14):** the page cap, hop limit and timeout are set (R92, open question 3 answered); the cursor payload gains `order`, sorted-mode `pt` becomes `[group, value, key]`, and there is no `exp` (R93, open question 4 answered); folders sort first (R94); `include=access` is `400 invalid_request` until alpha.3 (R95); no `EncodingType=url`, with a known limitation on Garage (R97, new section 5). Open question 1 waits for the alpha.2 compat run.
 - **Related:** [Delivery plan](../delivery-plan.md) (Phase 0 decisions, "Listing") · [S6 list cursors](../spikes/S6-list-cursors.md) · [ADR 0017](0017-state-rule-and-errors.md) (`cursor_invalid`, `sort_requires_index`, `requires_index`) · [ADR 0015](0015-config-health-capabilities.md) (the cursor key) · [ADR 0008](0008-key-grammar.md) (key and prefix grammar)
 
 ## Context
@@ -42,12 +43,13 @@ Wire form (design call, replaces the plan's bare base64url JSON):
 
 `base64url(payload) "." base64url(mac)`
 
-- `payload` is JSON `{"v":1,"store":…,"prefix":…,"delim":…,"sort":…,"pt":…}`.
+- `payload` is JSON `{"v":1,"store":…,"prefix":…,"delim":…,"sort":…,"order":…,"pt":…}`, in that member order (`order` added 2026-12-12, C10).
 - `mac` is HMAC-SHA256 over `"rumbu-cursor-v1\0" || payload bytes`, with the server's cursor key ring (`RUMBU_CURSOR_KEY`, ADR 0015). The ring has the same format as `RUMBU_SIGNING_KEYS` ([ADR 0012](0012-tokens-and-key-ring.md)): comma-separated `kid:base64(32 bytes)`. The first key signs; the MAC check tries each listed key, so any listed key verifies (design call, R30). The wire form carries no `kid`: the verifier tries each key, which fits checking the MAC before parsing the JSON. The `kid` namespace is separate from `RUMBU_SIGNING_KEYS`. A duplicate `kid` or a malformed entry refuses startup. All replicas must share the ring.
 - Maximum length 4 KiB (design call; S6 saw provider tokens of 29 to 134 characters); longer is rejected before decoding.
-- In default mode `pt` is the provider continuation token, never interpreted. In sorted mode `pt` is the keyset position `[sort value, key]` of the last entry returned (section 3).
+- In default mode `pt` is the provider continuation token, never interpreted. In sorted mode `pt` is the keyset position of the last entry returned (section 3).
+- **Amended 2026-12-12 (Phase 2, C10):** `order` (`asc` or `desc`) is bound to the request like `sort`, so a cursor made for one direction cannot be replayed in the other and skip entries. In sorted mode `pt` is `[group, value, key]`. `group` is `"folder"` or `"file"`. `value` is the key for `sort=name`, the size for `sort=size`, and the last-modified time in Unix nanoseconds for `sort=modified`. **The cursor has no `exp` and no lifetime:** a cursor stays valid as long as its signing key is in the ring (open question 4, answered).
 
-**Checking order (design call):** length, then split, then MAC with `hmac.Equal`, then JSON parse, then `v == 1`, then field binding: `store`, `prefix`, `delim` and `sort` must equal the request's values. The request, not the cursor, is what the API key's scope and prefix limits are checked against, on every page.
+**Checking order (design call):** length, then split, then MAC with `hmac.Equal`, then JSON parse, then `v == 1`, then field binding: `store`, `prefix`, `delim`, `sort` and `order` must equal the request's values. The request, not the cursor, is what the API key's scope and prefix limits are checked against, on every page.
 
 **Why authenticate rather than only compare fields (design call).** Comparing fields is enough for authorisation: Rumbu re-checks the request's store and prefix on each call, and the provider enforces `Prefix` itself. It is not enough for integrity:
 - A forged `pt` makes Rumbu send arbitrary client-chosen bytes to the provider as a `ContinuationToken`. S6 never tested how any provider answers a malformed token, so the error shape (4xx or 5xx, or a silent restart from the top) is unknown.
@@ -64,12 +66,14 @@ If a validly signed `pt` is refused by the provider (for example an expired toke
 
 - **Never send `StartAfter` together with a token** (SA+TOK-late: r2 and the others disagree about which wins).
 - **Loop guards are mandatory:** stop a walk on a repeated token and on a page cap, and every list call has a per-request timeout (r2 looped in LV2-1 and one prefix hung at `MaxKeys=5`, `r2-diagnosis.txt`; S6 conclusion 2). Values are Phase 2 settings. On a trip the request fails with the standard backend-failure response, never a silent end of listing.
+- **Amended 2026-12-12 (Phase 2, C9; open question 3, answered).** The default-mode walk makes at most **10 provider calls** per request. A sorted-mode walk makes at most **20**. The list route timeout is **30 s**. A repeated token (including the cursor's own), a truncated page that carries no token, or a tripped limit answers `503 backend_unavailable`. Each trip logs at WARN and counts in `rumbu_list_guard_trips_total{store,guard}`; no key, prefix or cursor is logged.
 - **Empty pages:** Rumbu tolerates a full truncated page followed by an empty page (EMPTY, r2), by returning the full page with a cursor and then an empty final page with none. If a truncated page has zero entries, Rumbu follows the token inside the same request up to a small hop limit; past it, the standard backend-failure response (design call). Rumbu never returns an empty page that carries a cursor.
 - **`limit` above the provider page size (1,000) is capped.** A cursor does not bind `limit`; all four accepted a changed `MaxKeys` (TOK-MAXKEYS).
 - **Folders:** CommonPrefixes and Contents are one list, counted together against `limit` (S6 MIX-7: pages held at most 7 entries counting both).
-- **Sorted mode** (`sort=name|size|modified`, either direction; default is the provider's order): Rumbu lists the whole folder, sorts, and pages by keyset on `[value, key]` with the byte-order key as tie-break. Folders sort first, by name, then files (design call; a folder has no size or date). The cap is **10,000 entries per folder level**; Rumbu stops collecting at 10,001 and returns `400 sort_requires_index`. This means each page of a sorted listing costs up to ten provider list calls (design call; stateless, no server-side session). `sort=name` is capped too, because it is the same collect-and-sort path.
+- **Sorted mode** (`sort=name|size|modified`, either direction; default is the provider's order): Rumbu lists the whole folder, sorts, and pages by keyset on `[value, key]` with the byte-order key as tie-break. Folders sort first, by name, then files (design call; a folder has no size or date). **Amended 2026-12-12 (Phase 2, C11):** this holds for every `sort` value, and `order=desc` reverses the order within each group, never the groups. The cap is **10,000 entries per folder level**; Rumbu stops collecting at 10,001 and returns `400 sort_requires_index`. This means each page of a sorted listing costs up to ten provider list calls (design call; stateless, no server-side session). `sort=name` is capped too, because it is the same collect-and-sort path.
 - **`StartAfter` cursor:** not used in v0.2. It stays a fallback for a provider with no continuation token. If ever used, a CommonPrefix is sent as prefix plus U+10FFFF, not the prefix itself (SA-CP, SA-CPMAX), and it is not an option on r2 (CUR-L3-1).
 - **Search:** `q` without an index returns `400 requires_index` (ADR 0017).
+- **Amended 2026-12-12 (Phase 2, C12):** `include=access` answers `400 invalid_request` until alpha.3, which owns it. A `visibility` filter is `400 requires_index`, like `q`.
 
 ### 4. Reserved and invalid keys in listings (R31)
 
@@ -78,6 +82,12 @@ If a validly signed `pt` is refused by the provider (for example an expired toke
 - **The `prefix` parameter must pass the 0008 grammar in prefix form** (a trailing `/` is allowed, and empty is allowed). Otherwise `400 invalid_key`.
 - **Keys that already break the grammar are omitted** and counted in a metric (design call; the name is a Phase 1 setting), because Rumbu cannot address them ([ADR 0008](0008-key-grammar.md), existing buckets).
 - **Omitting can leave a page shorter than `limit` while still truncated.** The empty and short page rules in section 3 already cover this, so a client must follow the cursor until it is absent. Omitted entries do not count toward the sorted-mode cap.
+### 5. Control bytes in keys (Phase 2, C14)
+
+**Amended 2026-12-12 (Phase 2, C14).** Listings do not send `EncodingType=url`, because S6 ran without it. A compat observation (`LC-CTRLKEY`) records how each provider lists a key that holds a control byte (0x1f or 0x7f), written outside Rumbu.
+
+**Known limitation on Garage.** One such key makes Garage's ListObjectsV2 XML unparseable, so the folder that holds it answers an error through Rumbu. SeaweedFS lists these keys, and Rumbu omits them (section 4). The fix is to send `EncodingType=url` and decode the keys. That reverses C14, so it needs the owner's decision. **Open, owned by the owner.** Until then, operators who share a Garage bucket with other writers should keep control bytes out of keys.
+
 ## Consequences
 
 - The plan's headline promise is gone. Clients that need byte order ask for `sort=name` and accept the 10,000 cap; everyone else gets "complete and once, in the provider's order".
@@ -95,7 +105,8 @@ If a validly signed `pt` is refused by the provider (for example an expired toke
 
 ## Open questions
 
-1. How do aws, r2, garage and seaweedfs respond to a malformed or expired continuation token? A Phase 2 compat case, since it decides the `cursor_invalid` mapping for provider errors.
+1. How do aws, r2, garage and seaweedfs respond to a malformed or expired continuation token? A Phase 2 compat case, since it decides the `cursor_invalid` mapping for provider errors. Placeholder: answered by the alpha.2 compat run (filled in after the first real-provider run). Provisional facts from the local run: Garage rejects a junk continuation token with 400 `InvalidRequest`, which the driver now maps to `ErrInvalidToken`, so Rumbu answers `cursor_invalid`. SeaweedFS accepts a junk token and serves a page. Rumbu cannot tell the difference there, but a signed cursor only ever holds a token that same store issued. AWS and R2 are not yet observed.
 2. Add an `ordered_listing` capability flag for r2 instead of a documented deviation?
-3. Phase 2 values for the page cap, hop limit and per-request timeout.
-4. Is a cursor lifetime (an `exp` field) wanted? S6 only replayed tokens seconds to minutes apart.
+3. ~~Phase 2 values for the page cap, hop limit and per-request timeout.~~ Answered 2026-12-12 (C9, section 3): hop limit 10, sorted-mode limit 20 calls, timeout 30 s.
+4. ~~Is a cursor lifetime (an `exp` field) wanted?~~ Answered 2026-12-12 (C10, section 2): no. S6 only replayed tokens seconds to minutes apart, and a cursor holds nothing secret.
+5. Send `EncodingType=url` so a control-byte key cannot break a Garage listing (section 5)? Owner's decision.

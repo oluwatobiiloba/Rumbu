@@ -100,9 +100,8 @@ Where the ADRs are silent, the simplest option was chosen. These are the choices
    `201` too. Deleting a missing key is `204` (S3 semantics).
 10. **Listing parameters.** `delimiter` is a single character with no default (absent means flat); `order` is `asc` or
     `desc`; `limit` defaults to and is capped at 1,000. `next_cursor` is absent on the last page. Folder entries have
-    `kind: folder`. `include=access` is offered on list only; one object's access state is read with `GET /v1/stores/{store}/access/{key}` (R36). The result is a nested `access` object ({`visibility`, `classification`, `classification_source`}); ADR 0001 lists only the last two, so the nesting and `visibility` are design calls. A `visibility` list filter and `max_downloads` are declared only to answer `400 requires_index` (ADR 0017 section 1).
-11. **Copy semantics.** The destination's visibility is its rule default, else `private`, as for a PUT with none; an
-    existing destination is replaced. The ADRs are silent on both.
+    `kind: folder`. `include=access` is offered on list only, and answers `400 invalid_request` until alpha.3; one object's access state is read with `GET /v1/stores/{store}/access/{key}` (R36). The result is a nested `access` object ({`visibility`, `classification`, `classification_source`}); ADR 0001 lists only the last two, so the nesting and `visibility` are design calls. A `visibility` list filter and `max_downloads` are declared only to answer `400 requires_index` (ADR 0017 section 1).
+11. **Copy semantics.** An existing destination is replaced. The ADRs are silent on this. The destination's visibility was first proposed as its rule default; alpha.2 fixes it as `private` (R98, ADR 0011 section 7). The same source and destination key is `400 invalid_request`, for copy and for move.
 12. **Batch delete.** Up to 1,000 keys (the S3 limit); partial failures are reported per key and the request still
     returns 200.
 13. **Public route.** `GET` only (no `HEAD`). The `412` and `416` bodies are empty (the ADRs give none).
@@ -114,11 +113,22 @@ Where the ADRs are silent, the simplest option was chosen. These are the choices
 18. **`BatchDeleteResult.errors[].code`** is limited to the codes a single-key delete can give (`ProblemCode`).
 
 19. **Request-side visibility and class (owner ruling R34).** On `putObject` and the generated-key `createObject` they travel as the headers `Rumbu-Visibility` and `Rumbu-Classification`, not query parameters, so they stay out of URLs and access logs. A form upload keeps form fields named `visibility` and `classification`. In the JSON bodies of the mints, presigns, multipart create and access PATCH the members keep the names `visibility` and `classification` (design call), with `ttl_seconds`, `types`, `max_bytes`, `disposition` and `bound_meta` also chosen here.
-20. **`Idempotency-Key`.** An optional request header, best effort, in memory, per replica in v0.1 (ADR 0017 section 1), durable with an index. Accepted on the API-key POSTs: `createObject`, `copyObject`, `moveObject`, `batchDeleteObjects`, `presignPut`, `presignGet`, `createMultipart`, `mintUploadToken`, `mintDownloadUrl`. The ADRs do not say which routes accept it.
+20. **`Idempotency-Key`.** An optional request header, best effort, in memory, per replica in v0.1 (ADR 0017 section 1), durable with an index. **In alpha.2 it has no effect (R82):** Rumbu accepts the header on these routes and ignores it, so a retried request runs again. A later phase owns the cache. Accepted on the API-key POSTs: `createObject`, `copyObject`, `moveObject`, `batchDeleteObjects`, `presignPut`, `presignGet`, `createMultipart`, `mintUploadToken`, `mintDownloadUrl`. The ADRs do not say which routes accept it.
 21. **One object's access state (owner ruling R36).** `GET /v1/stores/{store}/access/{key}` (`getObjectAccess`) needs `objects:read` and returns the same `access` object as `include=access`, without listing the folder. It obeys the key grammar and prefix limits of `getObject`. This decides what was an open item.
 22. **Other points the owner settled or left:** `/metrics` has no authentication (owner decision R38, 2026-12-09; call 14); abort, parts and `complete` share one upload token where ADR 0012 may mean separate part and `complete` tokens (call 4); `mintUploadToken` issues intake tokens only (R37; call 5). The overview names the presign scope "presign"; the contract maps it to `objects:write`.
 23. **Problem responses** declare `Cache-Control: no-store` (ADR 0017 section 2); `getObject` declares `Content-Type` and `Content-Length`.
 24. **`@redocly/cli`** is pinned at the top level only; npx fetches its transitive dependencies unpinned in CI. Accepted risk.
+
+## alpha.2 contract additions
+
+The owner approved these with the Phase 2 plan. Without them the handlers would answer statuses the contract does not declare.
+
+- `listObjects` gains `501` (`capability_not_supported`, when the store's `list_continuation` flag is false).
+- `copyObject` and `moveObject` gain `413` (user metadata over 2,048 bytes, or a body over 16 KiB) and `415` (a body that is not JSON).
+- `patchObjectMetadata` and `batchDeleteObjects` gain `415`.
+- `copyObject` and `moveObject` answer `400 invalid_request` when the source and destination key are the same.
+- `include=access` on `listObjects` answers `400 invalid_request` until alpha.3.
+- `Idempotency-Key` is accepted and ignored on every route that lists it (R82; call 20).
 
 ## Where the ADRs overrode the plan
 

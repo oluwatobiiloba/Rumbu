@@ -306,3 +306,25 @@ Section 10 is the earlier "My calls" list, so this section follows it. Each alph
 | B4-6 | `config.TestAPIKeyEntries` (a raw `rmb_` key is refused), `config.TestFileSecretRead`; the gitleaks `rumbu-api-key` rule |
 | B4-7 | `config.TestMissingSecretRefusedOutsideDev` |
 | U10 | `config.TestPlainHTTPListenerWarning`; `cmd.TestServeEndToEnd` (warning line) |
+
+## 12. alpha.2 evidence
+
+Section 11 covers alpha.1, so this section follows it. Each alpha.2 mitigation maps to the tests that prove it. Names are `package.TestName`; `cmd` is `cmd/rumbu`, `compat` is `test/compat` (a real-store run, build tag `compat`). A mitigation with no dedicated test says so.
+
+| ID | Test(s) |
+| --- | --- |
+| B1-6 | `listing.TestCursorTamper`, `listing.TestCursorLengthCheckedBeforeHMAC`, `listing.TestCursorBoundToRequest`, `listing.TestCursorRotation`, `listing.TestProviderInvalidTokenIsCursorInvalid`; `httpapi.TestListCursorInvalidIdentical` (every failure is one `400 cursor_invalid`) |
+| B1-10 | `httpapi.TestCopyNeedsReadOnSource`, `httpapi.TestMoveNeedsDeleteOnSource`; `transfer.TestCopyStampsDestination` (`rumbu-key` is not copied), `transfer.TestCopyClassIsHigher` |
+| B1-13 | `httpapi.TestBatchDelete1001Is413`, `httpapi.TestBatchDeleteBodyOver4MiB413`; `transfer.TestFormFieldsLimit`, `transfer.TestFormSecondFile`; `listing.TestCursorLengthCheckedBeforeHMAC` (the 4 KiB cursor cap). `bound_meta` is not built in alpha.2: no dedicated test |
+| B1-18 | The cursor part: `httpapi.TestListCursorRecheckedPerPage`, `listing.TestCursorBoundToRequest`. The path part is in section 11 |
+| B3-7 | The list part: `listing.TestRepeatedTokenTrips`, `listing.TestTruncatedWithoutToken`, `listing.TestSortedCallCap`, `listing.TestEmptyTruncatedPageHops`; `httpapi.TestListGuard503`. Route timeouts: `httpapi.TestRouteTimeoutIs503`, `httpapi.TestListRouteTimeout503`, `httpapi.TestGetWriteIdleDeadline` (R78 closed), `httpapi.TestBatchDeleteRouteTimeoutAuditsEveryKey`. Throttling: `httpapi.TestThrottledHasRetryAfter`, `httpapi.TestListThrottled503`. Patch backend failure: `httpapi.TestPatchBackendFailure503` |
+| B4-8 | `cmd.TestProbeAllMatch`, `cmd.TestProbeReportsDifference`, `cmd.TestProbeComparesAgainstEffectiveCaps`, `cmd.TestProbeOutputHasNoSecrets`; `backend.TestPresets`, `config.TestCapabilityOverride`; `httpapi.TestListCapability501`, `httpapi.TestCopyCapability501`, `httpapi.TestPatchCapability501` |
+| SP13 | `listing.TestRepeatedTokenTrips`, `listing.TestTruncatedWithoutToken`, `listing.TestEmptyTruncatedPageHops`, `listing.TestNeverEmptyPageWithCursor`, `listing.TestSortedCallCap`, `httpapi.TestListGuard503`. The backend contract has no `StartAfter` input, so the driver cannot send one: no dedicated test |
+| SP14 | No dedicated unit test: the promise is checked per store by the compat listing cases (`compat.TestListing`: `LC-WALK`, `LC-REPLAY`, `LC-MUT`), whose results are in the compat matrix. The R2 deviation is stated in the deployment notes (ADR 0014 s1) |
+| SP18 | `httpapi.TestCopyNeedsReadOnSource`, `httpapi.TestMoveNeedsDeleteOnSource`; `httpapi.TestCopyCreatesDestination` (the source side is written as `object.read`); `transfer.TestCopyClassIsHigher` (class never goes down) |
+
+**U6 (flip side effects on untested attributes).** Observed in the compat matrix. The `CP-ATTRS` case (`compat.TestCopyCases`) records, per provider, whether a header PATCH keeps storage class, SSE, tags, website redirect and checksum. The row stays Medium until each provider shows `kept`.
+
+**U8 (versioned buckets).** CP6 is not run unless a versioned bucket is configured; unsupported in the guide.
+
+**Known limitation (listing, Garage).** One key with a control byte (0x1f or 0x7f), written outside Rumbu, makes Garage's ListObjectsV2 XML unparseable, so that folder answers an error through Rumbu. SeaweedFS lists such keys and Rumbu omits them. Sending `EncodingType=url` would fix it and needs the owner's decision (ADR 0014 s5). Impact is availability of one folder, not disclosure.

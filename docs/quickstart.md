@@ -1,6 +1,6 @@
 # Quickstart
 
-This runs Rumbu 0.1.0-alpha.1 in front of one S3-compatible bucket, then stores, reads and deletes a file through it. You need Docker, `curl`, and a bucket with its endpoint and an access key.
+This runs Rumbu 0.1.0-alpha.2 in front of one S3-compatible bucket, then stores, reads and deletes a file through it. You need Docker, `curl`, and a bucket with its endpoint and an access key.
 
 Set these first. They describe your bucket:
 
@@ -20,7 +20,7 @@ Every store names a preset with `RUMBU_STORES__<NAME>__PRESET` (`aws`, `b2`, `cu
 
 <!-- quickstart:start -->
 ```sh
-eval "$(docker run --rm ghcr.io/oluwatobiiloba/rumbu:0.1.0-alpha.1 apikey new)"
+eval "$(docker run --rm ghcr.io/oluwatobiiloba/rumbu:0.1.0-alpha.2 apikey new)"
 
 docker run -d --name rumbu -p 127.0.0.1:8080:8080 \
   -e RUMBU_DEV=true \
@@ -34,7 +34,7 @@ docker run -d --name rumbu -p 127.0.0.1:8080:8080 \
   -e RUMBU_API_KEYS__QUICKSTART__HASH="$API_KEY_HASH" \
   -e RUMBU_API_KEYS__QUICKSTART__SCOPES=objects:read,objects:write,objects:delete \
   -e RUMBU_API_KEYS__QUICKSTART__PREFIXES='*' \
-  ghcr.io/oluwatobiiloba/rumbu:0.1.0-alpha.1
+  ghcr.io/oluwatobiiloba/rumbu:0.1.0-alpha.2
 ```
 <!-- quickstart:use -->
 

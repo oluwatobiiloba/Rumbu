@@ -3,6 +3,7 @@
 - **Status:** Accepted, 2026-12-09. The state rule table in section 1 was already approved with the delivery plan and is copied here unchanged.
 - **Amended 2026-12-09 (fix round 1):** the public route (section 4) now has a third fixed answer, `503`, and answers 404 only for private and missing objects (R25, design call); new codes appended to section 3 (R29); `upload_mismatch`, `sort_requires_index`, `token_invalid` and `not_found` wording adjusted.
 - **Amended 2026-12-11 (R41):** `invalid_request` (400) appended to section 3, for a malformed header, parameter or body that no more specific code covers.
+- **Amended 2026-12-12 (Phase 2, C26):** `Retry-After: 1` is also sent with a throttled `backend_unavailable` (section 2). The catalogue table in section 3 is unchanged.
 - **Related:** [Delivery plan](../delivery-plan.md) (change 9, the state rule, Phase 0 decisions) · [ADR 0001](0001-classification-defaults-and-public-pii.md) (the 409 rules, byte-identical public 404s) · [ADR 0004](0004-compliance-readiness-and-audit-integrity.md) · [ADR 0016](0016-audit-record.md) (audit `reason` uses these codes) · [Architecture overview](../architecture/overview.md) (section 3 flows)
 
 ## Context
@@ -47,7 +48,7 @@ v0.1 has no index (it arrives in v0.3), so every `requires_index` case applies t
 
 - **`instance` is never sent,** because it would echo the request path, and the path holds the key.
 - **No other members in v0.1.** Clients ignore unknown members, so later releases can add optional ones.
-- **`Retry-After`** is sent with `rate_limited` and with `budget_exhausted` (1 second, the streaming record).
+- **`Retry-After`** is sent with `rate_limited` and with `budget_exhausted` (1 second, the streaming record). **Amended 2026-12-12 (Phase 2, C26):** it is also sent, as 1 second, with a `backend_unavailable` caused by backend throttling: HTTP 429, or the codes `SlowDown`, `Throttling`, `ThrottlingException`, `RequestLimitExceeded`, `TooManyRequests` and `TooManyRequestsException`. Any other `backend_unavailable` has no `Retry-After`.
 
 ### 3. The v0.1 code catalogue
 
