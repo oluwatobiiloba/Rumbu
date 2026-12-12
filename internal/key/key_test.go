@@ -1,7 +1,11 @@
 package key
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
 	"strings"
 	"testing"
 )
@@ -86,8 +90,8 @@ func TestHasPrefix(t *testing.T) {
 func TestParsePrefix(t *testing.T) {
 	for _, s := range []string{"", "docs/", "a//"} {
 		got, err := ParsePrefix(s)
-		if err != nil || got != s {
-			t.Errorf("ParsePrefix(%q) = %q, %v", s, got, err)
+		if err != nil || got.Raw() != s {
+			t.Errorf("ParsePrefix(%q) = %q, %v", s, got.Raw(), err)
 		}
 	}
 	for _, s := range []string{"a/../", "a\x00"} {
@@ -95,5 +99,66 @@ func TestParsePrefix(t *testing.T) {
 		if !errors.Is(err, ErrInvalid) {
 			t.Errorf("ParsePrefix(%q) err = %v, want ErrInvalid", s, err)
 		}
+	}
+}
+
+func TestPrefixIsReserved(t *testing.T) {
+	for s, want := range map[string]bool{".rumbu/": true, ".rumbu/x/": true, ".rumbu": false, "": false, "a/.rumbu/": false} {
+		p, err := ParsePrefix(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := p.IsReserved(); got != want {
+			t.Errorf("Prefix(%q).IsReserved() = %v, want %v", s, got, want)
+		}
+		if got := p.IsEmpty(); got != (s == "") {
+			t.Errorf("Prefix(%q).IsEmpty() = %v", s, got)
+		}
+	}
+}
+
+func TestGenerated(t *testing.T) {
+	const id = "01938a3c-7d2e-7b1a-9c4d-2f6e8a0b1c3d"
+	p, _ := ParsePrefix("avatars/")
+	k, err := Generated(p, id)
+	if err != nil || k.Raw() != "avatars/"+id {
+		t.Fatalf("Generated = %q, %v", k.Raw(), err)
+	}
+	long, err := ParsePrefix(strings.Repeat("a", 989))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Generated(long, id); !errors.Is(err, ErrInvalid) {
+		t.Errorf("989-byte prefix err = %v, want ErrInvalid", err)
+	}
+	for _, bad := range []string{"ABC", strings.ToUpper(id), "", id + "x", "01938a3c-7d2e-4b1a-9c4d-2f6e8a0b1c3d"} {
+		if _, err := Generated(p, bad); !errors.Is(err, ErrInvalid) {
+			t.Errorf("Generated id %q err = %v, want ErrInvalid", bad, err)
+		}
+	}
+}
+
+func TestPrefixRedaction(t *testing.T) {
+	p, _ := ParsePrefix("secret/")
+	for _, got := range []string{fmt.Sprintf("%v", p), strings.TrimSuffix(strings.TrimPrefix(fmt.Sprintf("<%s>", p), "<"), ">"), fmt.Sprintf("%#v", p)} {
+		if got != "redacted" {
+			t.Errorf("fmt = %q", got)
+		}
+	}
+	var buf bytes.Buffer
+	slog.New(slog.NewTextHandler(&buf, nil)).Info("m", "p", p)
+	if strings.Contains(buf.String(), "secret") || !strings.Contains(buf.String(), "redacted") {
+		t.Errorf("slog = %q", buf.String())
+	}
+	b, err := json.Marshal(p)
+	if err != nil || string(b) != `"redacted"` {
+		t.Errorf("json = %s, %v", b, err)
+	}
+}
+
+func TestPrefixWithin(t *testing.T) {
+	p, _ := ParsePrefix("docs/a/")
+	if !PrefixWithin(p, "docs/") || !PrefixWithin(p, "") || PrefixWithin(p, "img/") || PrefixWithin(p, "docs/a/b/") {
+		t.Error("PrefixWithin wrong")
 	}
 }

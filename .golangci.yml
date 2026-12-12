@@ -29,6 +29,8 @@ linters:
       forbid:
         - pattern: '^key\.Key\.Raw$'
           msg: "Key.Raw is for internal/key, internal/backend and internal/httpapi/render.go only (ADR 0008)"
+        - pattern: '^key\.Prefix\.Raw$'
+          msg: "Prefix.Raw is for internal/key, internal/backend, internal/listing and internal/httpapi/render.go only (ADR 0008)"
         - pattern: '^io\.ReadAll$'
           msg: "stream bodies; use http.MaxBytesReader for small JSON (overview §7)"
         - pattern: '^ioutil\.'
@@ -46,6 +48,9 @@ linters:
       - path: 'internal/(key|backend)/|internal/httpapi/render\.go'
         linters: [forbidigo]
         text: 'Key\.Raw'
+      - path: 'internal/(key|backend|listing)/|internal/httpapi/render\.go'
+        linters: [forbidigo]
+        text: 'Prefix\.Raw'
       # Ruling R-a: tests may use io.ReadAll and Key.Raw.
       - path: '_test\.go'
         linters: [forbidigo]

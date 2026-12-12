@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -38,16 +39,55 @@ func Parse(s string) (Key, error) {
 	return Key{s: s}, nil
 }
 
-// ParsePrefix validates the prefix form of a key: the empty string and a
-// trailing "/" are allowed.
-func ParsePrefix(s string) (string, error) {
+// Prefix is a validated key prefix: the empty string and a trailing "/" are
+// allowed. It is redacted in logs and JSON like Key.
+type Prefix struct{ s string }
+
+// ParsePrefix validates the prefix form of a key.
+func ParsePrefix(s string) (Prefix, error) {
 	if s == "" {
-		return "", nil
+		return Prefix{}, nil
 	}
 	if err := validate(s); err != nil {
-		return "", err
+		return Prefix{}, err
 	}
-	return s, nil
+	return Prefix{s: s}, nil
+}
+
+// Raw returns the prefix text. Only the backend drivers, the listing code and
+// the response renderer may call it.
+func (p Prefix) Raw() string { return p.s }
+
+// IsReserved reports whether the prefix starts with ".rumbu/".
+func (p Prefix) IsReserved() bool { return strings.HasPrefix(p.s, reserved) }
+
+// IsEmpty reports whether the prefix is the empty string.
+func (p Prefix) IsEmpty() bool { return p.s == "" }
+
+// String returns "redacted".
+func (Prefix) String() string { return redacted }
+
+// GoString returns "redacted".
+func (Prefix) GoString() string { return redacted }
+
+// LogValue returns "redacted".
+func (Prefix) LogValue() slog.Value { return slog.StringValue(redacted) }
+
+// MarshalJSON returns the JSON string "redacted".
+func (Prefix) MarshalJSON() ([]byte, error) { return []byte(`"` + redacted + `"`), nil }
+
+// PrefixWithin is a byte-prefix test: it reports whether p starts with allowed.
+func PrefixWithin(p Prefix, allowed string) bool { return strings.HasPrefix(p.s, allowed) }
+
+var generatedID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+
+// Generated builds the key for a server-generated object: the prefix followed
+// by a lowercase UUIDv7 id. The result goes through Parse.
+func Generated(p Prefix, id string) (Key, error) {
+	if !generatedID.MatchString(id) {
+		return Key{}, invalid("generated id is not a lowercase UUIDv7")
+	}
+	return Parse(p.s + id)
 }
 
 func invalid(reason string) error {
