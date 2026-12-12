@@ -1,0 +1,14 @@
+{
+  "target": "garage",
+  "preset": "garage",
+  "rumbu_version": "v0.1.0-alpha.2-3-gabc1234",
+  "started": "2026-12-12T10:00:00Z",
+  "cases": [
+    {"id": "BE-Multipart", "capability": "", "status": "pass", "detail": ""},
+    {"id": "BE-CopyNewKey", "capability": "server_side_copy", "status": "pass", "detail": ""},
+    {"id": "LC-WALK", "capability": "list_continuation", "status": "fail", "detail": ""},
+    {"id": "LC-BADTOKEN", "capability": "list_continuation", "status": "observed", "detail": "junk: store error=kind=backend_error | rumbu cursor_invalid"},
+    {"id": "KEYLIM", "capability": "", "status": "observed", "detail": "max_segment=463 max_total=479"},
+    {"id": "HTTP-LIST", "capability": "list_continuation", "status": "pass", "detail": ""}
+  ]
+}

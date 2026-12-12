@@ -22,7 +22,7 @@ func TestS5HTTPUnseekableGuard(t *testing.T) {
 			}
 			_, err := sdkClient(t, target).PutObject(context.Background(), &s3.PutObjectInput{
 				Bucket: aws.String(env(t, target, "BUCKET")),
-				Key:    aws.String("s5-unseekable/" + newUUID(t)),
+				Key:    aws.String(testKey(t, "s5-unseekable/"+newUUID(t))),
 				Body:   struct{ io.Reader }{strings.NewReader("opaque")},
 			})
 			if err == nil {
