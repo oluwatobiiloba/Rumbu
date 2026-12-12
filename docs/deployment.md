@@ -155,6 +155,8 @@ Each route has a deadline. A route that runs past it answers `503 backend_unavai
 | `BATCH_DELETE` | `2m` | batch delete |
 | `WRITE_IDLE` | `60s` | GET: the longest one write to the client may wait |
 
+How uploads and downloads use these settings is in [Uploads and downloads](uploads-and-downloads.md).
+
 **R78 closed.** A GET has no total deadline, so a large download is not cut off. A client that stops reading is: each write to it must finish within `WRITE_IDLE`. You no longer need proxy idle or send timeouts to cover slow readers. PUT and the form `createObject` keep the per-part read deadline (`RUMBU_TRANSFER__PART_READ_TIMEOUT`, 60 s by default).
 
 ## Secrets and replicas

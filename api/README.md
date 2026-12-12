@@ -52,6 +52,7 @@ token in the path; "none" means no credential. Paths use `{key}` as a greedy par
 
 Notes on the table:
 
+- How `putObject`, `createObject`, `getObject` and `headObject` move bytes, with the deadlines and failure answers, is in [Uploads and downloads](../docs/uploads-and-downloads.md).
 - `putObject` and `createObject` also need `access:write` when they ask for `public` above the rule default (ADR 0010
   section 6, R26). A security requirement cannot express a condition, so the operation text states it.
 - `getPublicObject` answers exactly 200, 206, 304, 404, 412, 416, 429, 503 and has no `default` (ADR 0017 section 4).
