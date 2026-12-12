@@ -42,8 +42,9 @@ fi
 				continue
 			fi
 			export "$dst=${!src}"
-			# The regions are public words ("auto", "us-east-1"): not leak-checked.
-			[ "$f" = REGION ] || mapped+=("$dst")
+			# Regions are public words and bucket names are not credentials
+			# (the R2 bucket name equals the project name): not leak-checked.
+			case "$f" in REGION | BUCKET) ;; *) mapped+=("$dst") ;; esac
 		done
 	done
 	for v in $(compgen -v SPIKE_ || true); do unset "$v"; done

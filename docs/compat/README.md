@@ -57,7 +57,9 @@ It prints the run prefix (`rp/<UTC date>-<8 hex>/`, not secret) and then:
 2. Run 2 (C3): `TestHTTP` again with `RUMBU_COMPAT_CHECKSUMS=when_supported`, which sets `checksums: when_supported` on each store. Log: `out/run2.log`. Reports: `out/<target>-when_supported.json` (the matrix tool refuses dots in a target name). The report's `preset` stays the plain target, and the plain reports are never overwritten.
 3. The sweep, always, even after a failed run: `TestSweepRunPrefix` first aborts the in-progress multipart uploads under the run prefix, then lists everything under it, deletes it, lists again and fails if anything remains. It logs counts, never keys, and records no case. Log: `out/sweep.log`.
 4. The matrix: `go run ./test/compat/matrix -in test/compat/out -out docs/compat`, which also merges the `garage.json` and `seaweedfs.json` reports already in `out/`.
-5. The leak check: the eight mapped values (`ENDPOINT`, `BUCKET`, `ACCESS_KEY` and `SECRET_KEY` of both targets; the regions are public words and are not checked) is searched for in `out/` and the matrix directory. It prints `leak check: <VARIABLE> clean` or `FOUND in <n> files`, never the value. The log tails are shown only when the check finds nothing.
+5. The leak check: the six mapped values (`ENDPOINT`, `ACCESS_KEY` and `SECRET_KEY` of both targets; regions are public words and bucket names are not credentials, so neither is checked) is searched for in `out/` and the matrix directory. It prints `leak check: <VARIABLE> clean` or `FOUND in <n> files`, never the value. The log tails are shown only when the check finds nothing.
+
+On r2, `LC-MUT` failing is the documented listing deviation (ADR 0014 §1), not a regression.
 
 The exit status is non-zero if run 1, run 2, the sweep, the matrix or the leak check failed. CP6 is not run: no versioned bucket is configured.
 

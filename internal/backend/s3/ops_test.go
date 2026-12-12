@@ -91,6 +91,31 @@ func TestListInvalidTokenMapped(t *testing.T) {
 		}
 		srv.Close()
 	}
+	// R2 answers InvalidContinuation; any 4xx maps, a 5xx does not.
+	for _, tc := range []struct {
+		status int
+		want   error
+	}{{400, backend.ErrInvalidToken}, {422, backend.ErrInvalidToken}, {500, backend.ErrUnavailable}} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(tc.status)
+			_, _ = io.WriteString(w, xmlErr("InvalidContinuation"))
+		}))
+		d := newTestDriver(t, srv.URL)
+		_, err := d.List(context.Background(), backend.ListOptions{Token: "bad"})
+		if tc.status < 500 && !errors.Is(err, tc.want) {
+			t.Errorf("InvalidContinuation %d with token: %v, want %v", tc.status, err, tc.want)
+		}
+		if tc.status >= 500 && errors.Is(err, backend.ErrInvalidToken) {
+			t.Errorf("InvalidContinuation %d with token: %v, must not map", tc.status, err)
+		}
+		if tc.status < 500 {
+			_, err = d.List(context.Background(), backend.ListOptions{})
+			if !errors.Is(err, backend.ErrBackend) {
+				t.Errorf("InvalidContinuation %d without token: %v, want ErrBackend", tc.status, err)
+			}
+		}
+		srv.Close()
+	}
 }
 
 func headHandler(w http.ResponseWriter) {

@@ -29,8 +29,14 @@ func (d *Driver) List(ctx context.Context, o backend.ListOptions) (backend.ListP
 		me := mapError("List", err)
 		if o.Token != "" && errors.Is(me, backend.ErrBackend) {
 			var re *smithyhttp.ResponseError
-			if errors.As(err, &re) && re.HTTPStatusCode() == http.StatusBadRequest && (me.Cause == "InvalidArgument" || me.Cause == "InvalidToken" || me.Cause == "InvalidRequest") {
-				me.Kind = backend.ErrInvalidToken
+			if errors.As(err, &re) {
+				status := re.HTTPStatusCode()
+				switch {
+				case status == http.StatusBadRequest && (me.Cause == "InvalidArgument" || me.Cause == "InvalidToken" || me.Cause == "InvalidRequest"):
+					me.Kind = backend.ErrInvalidToken
+				case status >= 400 && status < 500 && me.Cause == "InvalidContinuation": // R2; the status is unconfirmed, so any 4xx
+					me.Kind = backend.ErrInvalidToken
+				}
 			}
 		}
 		return backend.ListPage{}, me

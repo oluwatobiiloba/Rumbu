@@ -300,8 +300,20 @@ func lcReplay(t *testing.T, tr *lcTree) {
 		t.Fatalf("replay: %v / %v", errKind(errA), errKind(errB))
 	}
 	sameStrings(t, "replayed page", names(a.Entries), names(b.Entries))
-	if a.NextCursor != b.NextCursor {
-		t.Errorf("replayed pages carry different cursors")
+	// The cursors' bytes may differ (AWS mints a fresh token per response);
+	// each must lead to the same next page.
+	if (a.NextCursor == "") != (b.NextCursor == "") {
+		t.Fatalf("replayed pages: only one has a next cursor")
+	}
+	if a.NextCursor != "" {
+		r.Cursor = a.NextCursor
+		na, errA := tr.svc.List(ctx, tr.d, r)
+		r.Cursor = b.NextCursor
+		nb, errB := tr.svc.List(ctx, tr.d, r)
+		if errA != nil || errB != nil {
+			t.Fatalf("follow the cursors: %v / %v", errKind(errA), errKind(errB))
+		}
+		sameStrings(t, "pages after the replayed cursors", names(na.Entries), names(nb.Entries))
 	}
 }
 

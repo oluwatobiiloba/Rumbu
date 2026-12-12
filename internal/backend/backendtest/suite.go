@@ -451,6 +451,11 @@ func testListDelimiter(t *testing.T, e *Env) {
 	wantStrings(t, "folders", page.Prefixes, []string{sub + "b/"})
 }
 
+// pageEntries renders what a page holds, without its NextToken.
+func pageEntries(p backend.ListPage) string {
+	return fmt.Sprintf("%+v %q %v", p.Objects, p.Prefixes, p.Truncated)
+}
+
 func testListPaging(t *testing.T, e *Env) {
 	sub := e.prefix + "paging/"
 	for _, n := range []string{"f1", "f2", "f3", "f4", "d1/x", "d1/y", "d2/x", "d3/x"} {
@@ -475,9 +480,21 @@ func testListPaging(t *testing.T, e *Env) {
 		case "":
 			firstToken = page.NextToken
 		case firstToken:
-			// Replaying the token returns an identical page.
-			if again := fmt.Sprintf("%+v", e.list(t, sub, "/", token, 2)); again != fmt.Sprintf("%+v", page) {
-				t.Fatalf("replayed page differs: %s vs %+v", again, page)
+			// Replaying the token returns the same entries. The next token's
+			// bytes may differ (AWS mints a fresh one per response), so the
+			// two tokens must each lead to the same next page instead.
+			again := e.list(t, sub, "/", token, 2)
+			if a, b := pageEntries(page), pageEntries(again); a != b {
+				t.Fatalf("replayed page differs: %s vs %s", b, a)
+			}
+			if page.Truncated {
+				if page.NextToken == "" || again.NextToken == "" {
+					t.Fatal("truncated page without a token")
+				}
+				na, nb := e.list(t, sub, "/", page.NextToken, 2), e.list(t, sub, "/", again.NextToken, 2)
+				if pageEntries(na) != pageEntries(nb) {
+					t.Fatalf("tokens of a replayed page lead to different pages: %s vs %s", pageEntries(na), pageEntries(nb))
+				}
 			}
 		}
 		if !page.Truncated {
