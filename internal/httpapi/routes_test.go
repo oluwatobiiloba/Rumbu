@@ -167,7 +167,7 @@ func TestUnknownRoutes404(t *testing.T) {
 	}{
 		{http.MethodGet, "/nope", false},
 		{http.MethodPatch, "/v1/stores/files/objects/a", true},
-		{http.MethodPost, "/v1/stores/files/copy", true},
+		{http.MethodPost, "/v1/stores/files/presign/put", true},
 		{http.MethodPost, "/health", false},
 		{http.MethodGet, "/health/", false},
 		{http.MethodGet, "//v1//stores", false},
@@ -213,9 +213,6 @@ func TestAuthenticatedObjectRouteReachesHandler(t *testing.T) {
 var notYetImplemented = map[string]string{
 	"patchObjectMetadata":  "0.1.0-alpha.2",
 	"createObject":         "0.1.0-alpha.3",
-	"copyObject":           "0.1.0-alpha.2",
-	"moveObject":           "0.1.0-alpha.2",
-	"batchDeleteObjects":   "0.1.0-alpha.2",
 	"getObjectAccess":      "0.1.0-alpha.3",
 	"patchObjectAccess":    "0.1.0-alpha.3",
 	"getPublicObject":      "0.1.0-alpha.3",
@@ -263,8 +260,8 @@ func TestRoutesMatchSpec(t *testing.T) {
 	if !registered["headObject"] {
 		t.Error("HEAD is not matched to headObject")
 	}
-	if len(notYetImplemented) != 18 {
-		t.Fatalf("notYetImplemented has %d entries, want 18", len(notYetImplemented))
+	if len(notYetImplemented) != 15 {
+		t.Fatalf("notYetImplemented has %d entries, want 15", len(notYetImplemented))
 	}
 	specIDs := map[string]bool{}
 	for _, id := range specOps {

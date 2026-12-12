@@ -49,9 +49,14 @@ func (s *server) objRecord(r *http.Request, o *objReq, event, outcome, reason st
 	return rec
 }
 
-func (s *server) deny(w http.ResponseWriter, r *http.Request, rec audit.Record, c Code, detail string) {
+// denyRecord turns rec into the policy.deny record for c.
+func (s *server) denyRecord(rec audit.Record, c Code) audit.Record {
 	rec.Event, rec.Outcome, rec.Reason = audit.EventPolicyDeny, audit.OutcomeDeny, string(c)
-	s.audit.Emit(rec)
+	return rec
+}
+
+func (s *server) deny(w http.ResponseWriter, r *http.Request, rec audit.Record, c Code, detail string) {
+	s.audit.Emit(s.denyRecord(rec, c))
 	writeProblem(w, r, c, detail)
 }
 
@@ -490,12 +495,6 @@ func (s *server) deleteObject(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, o, audit.EventObjectDelete, err)
 		return
 	}
-	rec := s.objRecord(r, o, audit.EventObjectDelete, audit.OutcomeAllow, "")
-	if existing != nil {
-		meta := backend.DecodeMeta(existing.Metadata)
-		vis, class, _ := access.Resolve(meta)
-		rec.ObjectID, rec.Class, rec.Visibility = meta.ID, class.String(), vis.String()
-	}
-	s.audit.Emit(rec)
+	s.auditDelete(r, o, o.k, existing)
 	w.WriteHeader(http.StatusNoContent)
 }

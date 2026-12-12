@@ -68,3 +68,29 @@ func listPageJSON(p listing.Page) ([]byte, error) {
 		NextCursor string `json:"next_cursor,omitempty"`
 	}{entries, p.NextCursor})
 }
+
+// batchResultJSON renders a BatchDeleteResult. Items keep the order of the
+// request; those without a code are deleted. A key that did not parse is
+// echoed as the caller wrote it. Both lists are never null.
+func batchResultJSON(items []batchItem) ([]byte, error) {
+	type failure struct {
+		Key  string `json:"key"`
+		Code Code   `json:"code"`
+	}
+	deleted, failed := []string{}, []failure{}
+	for _, it := range items {
+		name := it.orig
+		if it.code != CodeInvalidKey {
+			name = it.k.Raw()
+		}
+		if it.code == "" {
+			deleted = append(deleted, name)
+		} else {
+			failed = append(failed, failure{name, it.code})
+		}
+	}
+	return json.Marshal(struct {
+		Deleted []string  `json:"deleted"`
+		Errors  []failure `json:"errors"`
+	}{deleted, failed})
+}

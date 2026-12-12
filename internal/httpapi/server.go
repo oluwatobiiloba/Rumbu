@@ -89,6 +89,9 @@ func New(d Deps) http.Handler {
 		r.With(s.withTimeout("listObjects", s.timeouts.List)).Get("/v1/stores/{store}/objects", s.listObjects)
 		r.With(s.withTimeout("headObject", s.timeouts.Object)).Head(objects, s.headObject)
 		r.With(s.withTimeout("deleteObject", s.timeouts.Object)).Delete(objects, s.deleteObject)
+		r.With(s.withTimeout("copyObject", s.timeouts.Copy)).Post("/v1/stores/{store}/copy", s.copyObject)
+		r.With(s.withTimeout("moveObject", s.timeouts.Copy)).Post("/v1/stores/{store}/move", s.moveObject)
+		r.With(s.withTimeout("batchDeleteObjects", s.timeouts.BatchDelete)).Post("/v1/stores/{store}/batch-delete", s.batchDeleteObjects)
 	})
 	return r
 }

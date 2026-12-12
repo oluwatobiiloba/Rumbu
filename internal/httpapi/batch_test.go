@@ -1,0 +1,147 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/oluwatobiiloba/rumbu/internal/audit"
+	"github.com/oluwatobiiloba/rumbu/internal/auth"
+	"github.com/oluwatobiiloba/rumbu/internal/backend"
+	"github.com/oluwatobiiloba/rumbu/internal/backend/memfake"
+	"github.com/oluwatobiiloba/rumbu/internal/key"
+)
+
+func (hn *harness) batch(keys []string, hdr ...string) resp {
+	hn.t.Helper()
+	b, _ := json.Marshal(map[string][]string{"keys": keys})
+	return hn.post("batch-delete", string(b), hdr...)
+}
+
+func TestBatchDeleteMixed(t *testing.T) {
+	hn := newHarness(t)
+	hn.put("docs/a", "x")
+	hn.audit.Reset()
+	r := hn.batch([]string{"docs/a", "docs/missing", "a/../b", ".rumbu/x", "docs/a"}, "Idempotency-Key", "k")
+	want := `{"deleted":["docs/a","docs/missing"],"errors":[{"key":"a/../b","code":"invalid_key"},{"key":".rumbu/x","code":"reserved_prefix"}]}`
+	if r.Status != 200 || string(r.Body) != want {
+		t.Fatalf("batch = %d %s, want %s", r.Status, r.Body, want)
+	}
+	if _, _, ok := hn.mem.Object("docs/a"); ok {
+		t.Error("docs/a still exists")
+	}
+	var deletes, denies int
+	for _, l := range hn.onlyAudit(3) {
+		switch {
+		case l["event"] == audit.EventObjectDelete && l["outcome"] == "allow":
+			deletes++
+		case l["event"] == audit.EventPolicyDeny && l["reason"] == "reserved_prefix":
+			denies++
+		}
+	}
+	if deletes != 2 || denies != 1 {
+		t.Errorf("audit: %d deletes, %d denies: %s", deletes, denies, hn.audit.String())
+	}
+	if strings.Contains(hn.audit.String(), "docs/") {
+		t.Errorf("audit carries a raw key: %s", hn.audit.String())
+	}
+}
+
+func TestBatchDeleteOutsidePrefix403(t *testing.T) {
+	hn := newHarness(t)
+	hn.put("docs/a", "x")
+	hn.put("other/b", "x")
+	docs := hn.addKey([]auth.Scope{auth.ObjectsDelete}, "docs/")
+	before := len(hn.mem.Calls())
+	hn.audit.Reset()
+	hn.wantProblem(hn.batch([]string{"docs/a", "nope/..", "other/b"}, "Authorization", docs), 403, "prefix_not_allowed")
+	if n := len(hn.mem.Calls()); n != before {
+		t.Errorf("backend calls = %v", hn.mem.Calls()[before:])
+	}
+	if l := hn.onlyAudit(1)[0]; l["event"] != audit.EventPolicyDeny || l["reason"] != "prefix_not_allowed" {
+		t.Errorf("audit = %v", l)
+	}
+	if _, _, ok := hn.mem.Object("docs/a"); !ok {
+		t.Error("docs/a was deleted")
+	}
+}
+
+func TestBatchDeleteNeedsDeleteScope(t *testing.T) {
+	hn := newHarness(t)
+	rw := hn.addKey([]auth.Scope{auth.ObjectsRead, auth.ObjectsWrite})
+	hn.wantProblem(hn.batch([]string{"a"}, "Authorization", rw), 403, "scope_missing")
+}
+
+func TestBatchDelete1001Is413(t *testing.T) {
+	hn := newHarness(t)
+	mk := func(n int) []string {
+		keys := make([]string, n)
+		for i := range keys {
+			keys[i] = fmt.Sprintf("k/%d", i)
+		}
+		return keys
+	}
+	hn.wantProblem(hn.batch(mk(1001)), 413, "payload_too_large")
+	if r := hn.batch(mk(1000)); r.Status != 200 {
+		t.Errorf("1000 keys = %d %s", r.Status, r.Body)
+	}
+}
+
+func TestBatchDeleteEmpty400(t *testing.T) {
+	hn := newHarness(t)
+	hn.wantProblem(hn.batch([]string{}), 400, "invalid_request")
+	hn.wantProblem(hn.post("batch-delete", `{}`), 400, "invalid_request")
+}
+
+func TestBatchDeleteBodyOver4MiB413(t *testing.T) {
+	hn := newHarness(t)
+	hn.wantProblem(hn.post("batch-delete", `{"keys":["`+strings.Repeat("a", 4<<20)+`"]}`), 413, "payload_too_large")
+}
+
+// failDelete is a backend that cannot delete one key.
+type failDelete struct {
+	*memfake.Fake
+	bad string
+}
+
+func (f failDelete) Delete(ctx context.Context, k key.Key) error {
+	if k.Raw() == f.bad {
+		return &backend.Error{Op: "Delete", Kind: backend.ErrUnavailable, Cause: "boom"}
+	}
+	return f.Fake.Delete(ctx, k)
+}
+
+func TestBatchDeletePerKeyBackendError(t *testing.T) {
+	hn := newHarness(t)
+	hn.put("a", "x")
+	hn.put("b", "x")
+	hn.put("c", "x")
+	hn.deps.Stores["files"] = failDelete{hn.mem, "b"}
+	hn.h = New(hn.deps)
+	hn.audit.Reset()
+	r := hn.batch([]string{"a", "b", "c"})
+	want := `{"deleted":["a","c"],"errors":[{"key":"b","code":"backend_unavailable"}]}`
+	if r.Status != 200 || string(r.Body) != want {
+		t.Fatalf("batch = %d %s, want %s", r.Status, r.Body, want)
+	}
+	var errs int
+	for _, l := range hn.onlyAudit(3) {
+		if l["event"] != audit.EventObjectDelete {
+			t.Errorf("audit = %v", l)
+		}
+		if l["outcome"] == "error" {
+			errs++
+			if l["reason"] != "backend_unavailable" || l["key_hmac"] != hmacOf(t, "b") {
+				t.Errorf("error line = %v", l)
+			}
+		}
+	}
+	if errs != 1 {
+		t.Errorf("%d error lines", errs)
+	}
+	if _, _, ok := hn.mem.Object("b"); !ok {
+		t.Error("b was deleted")
+	}
+}
