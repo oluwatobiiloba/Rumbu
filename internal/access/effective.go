@@ -58,9 +58,7 @@ func (p *Policy) Effective(k key.Key, m backend.Meta) Effective {
 		if cls == backend.ClassUnset {
 			cls = p.def.classFor(backend.Public)
 		}
-		legal := (!ev.MaxVisibility.Set || ev.MaxVisibility.Value == backend.Public) &&
-			cls != backend.ClassSensitive &&
-			(cls != backend.ClassPII || m.KeyGenerated)
+		legal := publicBlock(ev, cls, m.KeyGenerated) == nil
 		if legal {
 			return Effective{Visibility: backend.Public, Class: cls, Source: src}
 		}

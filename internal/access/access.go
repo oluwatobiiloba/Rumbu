@@ -5,8 +5,6 @@ package access
 
 import (
 	"errors"
-	"mime"
-	"strings"
 	"unicode/utf8"
 
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
@@ -49,6 +47,8 @@ func filenameKept(m backend.Meta, name string) string {
 // the destination is empty): private, the higher of the two explicit classes,
 // no generated-key mark, and the source file name when the destination's
 // effective class allows it. The ID is left empty for the caller.
+//
+// Deprecated: removed in Task 5; use (*Policy).DecideCopy.
 func DecideCopy(src backend.Meta, dst *backend.Meta) backend.Meta {
 	m := backend.Meta{Visibility: backend.Private, Class: src.Class}
 	if dst != nil {
@@ -61,6 +61,8 @@ func DecideCopy(src backend.Meta, dst *backend.Meta) backend.Meta {
 // DecideWrite applies the write rules (R42) and returns the Meta to stamp
 // (without an ID). existing is nil when the key holds no object. Visibility is
 // always Private in alpha.1; asking for public is refused.
+//
+// Deprecated: removed in Task 5; use (*Policy).DecideWrite.
 func DecideWrite(existing *backend.Meta, req WriteRequest) (backend.Meta, error) {
 	if req.Visibility == backend.Public {
 		return backend.Meta{}, ErrVisibilityAboveCeiling
@@ -92,6 +94,8 @@ const (
 
 // Resolve returns the effective visibility and class of an object. Without an
 // explicit class (auto), a private object derives pii and a public one none.
+//
+// Deprecated: removed in Task 5; use (*Policy).Effective.
 func Resolve(m backend.Meta) (backend.Visibility, backend.Class, ClassSource) {
 	if m.Class != backend.ClassUnset {
 		return m.Visibility, m.Class, SourceExplicit
@@ -103,32 +107,4 @@ func Resolve(m backend.Meta) (backend.Visibility, backend.Class, ClassSource) {
 		return m.Visibility, backend.ClassPII, SourceDerived
 	}
 	return m.Visibility, backend.ClassPII, SourceDerived
-}
-
-// ServeHeaders returns Content-Disposition and Cache-Control for an object
-// response (C6). Disposition is inline only for class none and a PNG, JPEG,
-// WebP or GIF content type; everything else is an attachment. A stored
-// filename is added as an RFC 8187 filename* parameter only while the class is
-// none or internal (C23).
-func ServeHeaders(c backend.Class, contentType, filename string) (disposition, cacheControl string) {
-	disposition = "attachment"
-	if c == backend.ClassNone && inlineSafe(contentType) {
-		disposition = "inline"
-	}
-	if filename != "" && (c == backend.ClassNone || c == backend.ClassInternal) {
-		disposition += "; filename*=UTF-8''" + backend.EncodeFilename(filename)
-	}
-	return disposition, "private, no-store"
-}
-
-func inlineSafe(contentType string) bool {
-	mt, _, err := mime.ParseMediaType(contentType)
-	if err != nil {
-		return false
-	}
-	switch strings.ToLower(mt) {
-	case "image/png", "image/jpeg", "image/webp", "image/gif":
-		return true
-	}
-	return false
 }

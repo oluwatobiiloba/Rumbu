@@ -10,7 +10,7 @@ import (
 
 func meta(c backend.Class) *backend.Meta { return &backend.Meta{Class: c} }
 
-func TestDecideWrite(t *testing.T) {
+func TestDecideWriteAlpha1(t *testing.T) {
 	malformed := backend.DecodeMeta(map[string]string{"rumbu-classification": "PII"})
 	cases := []struct {
 		name     string
@@ -126,7 +126,7 @@ func TestServeHeadersFilename(t *testing.T) {
 	}
 }
 
-func TestDecideCopy(t *testing.T) {
+func TestDecideCopyAlpha1(t *testing.T) {
 	cases := []struct {
 		name     string
 		src      backend.Meta
