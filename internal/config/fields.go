@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oluwatobiiloba/rumbu/internal/access"
 	"github.com/oluwatobiiloba/rumbu/internal/auth"
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
 	"github.com/oluwatobiiloba/rumbu/internal/key"
@@ -137,6 +138,15 @@ var baseFields = []*field{
 			return fmt.Errorf("must be when_required or when_supported, got %q", v)
 		}
 		l.store(n, "CHECKSUMS").Checksums = v
+		return nil
+	}),
+	scalar("STORES__<NAME>__DEFAULT_CLASSIFICATION", func(l *loader, n, v string) error {
+		d, ok := access.ParseDefaultClass(v)
+		if !ok {
+			return fmt.Errorf("must be one of auto, none, internal, pii, sensitive, got %q", v)
+		}
+		l.store(n, "DEFAULT_CLASSIFICATION")
+		l.stores[n].def = d
 		return nil
 	}),
 	scalar("STORES__<NAME>__MAX_CONNECTIONS", func(l *loader, n, v string) error {
