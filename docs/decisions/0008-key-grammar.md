@@ -2,6 +2,7 @@
 
 - **Status:** Accepted, 2026-12-09.
 - **Amended 2026-12-09 (fix round 1):** NFC/NFD evidence hedged and corrected against S6; listing behaviour for reserved and invalid keys now decided in ADR 0014 (R31); `prefix` form added; wire form of the literal `a%2Fb` stated.
+- **Amended 2026-12-12 (R68, owner):** observation only, grammar unchanged: the Phase 1 compat run found lower key limits on the CI backends (see "Backend key limits" below).
 - **Related:** [Spike S4](../spikes/S4-key-round-trip.md) · [Spike S6](../spikes/S6-list-cursors.md) · [ADR 0007](0007-url-shape.md) · [ADR 0014](0014-listing.md) (listing of reserved and invalid keys) · [ADR 0017](0017-state-rule-and-errors.md) (`invalid_key`, `reserved_prefix`) · [Delivery plan](../delivery-plan.md)
 
 ## Context
@@ -54,6 +55,15 @@ A bucket with objects written before Rumbu may hold keys that break this grammar
 - Clients that need NFC must normalise before sending. Rumbu never does it for them, so no request silently acts on a different spelling.
 - `?key=` is not required (ADR 0007), because the keys it would have rescued (`.`, `..`, empty) are invalid.
 - Test cases for Phase 1: S4-B1 to B3 per provider, plus: rejects of NUL, `0x1f`, `0x7f`, 1,025 bytes, `a/./b`, `a/..`, NFD `café`; accepts of `a//b`, `/a`, and the literal key `a%2Fb` (on the wire `a%252Fb`; `a%2Fb` on the wire is the key `a/b`, ADR 0007); trailing `/` accepted for HEAD, DELETE and list only.
+
+## Backend key limits (observed in Phase 1)
+
+The 1,024-byte limit stays: it is the AWS and R2 limit (S4-B3), and Rumbu cannot raise a backend's own limit. The Phase 1 compat run (`TestS4BKeyRoundTrip`, 2026-12-12) found two CI backends that refuse long keys Rumbu accepts:
+
+- Garage v2.6.0 answers `503` for keys of about 512 bytes or more, which Rumbu returns as `503 backend_unavailable`.
+- SeaweedFS 4.56 refuses any path segment over 255 bytes, which Rumbu returns as `500 internal`.
+
+These are logged as compat observations, not asserted. The [deployment notes](../deployment.md) tell operators to keep keys within their backend's limits. The alpha.2 compat matrix records each provider's limit.
 
 ## Not verified
 
