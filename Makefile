@@ -19,5 +19,6 @@ image:
 
 fuzz-short:
 	go test ./internal/key -run '^$$' -fuzz FuzzParse -fuzztime 30s
+	go test ./internal/transfer -run '^$$' -fuzz FuzzParseRange -fuzztime 30s
 
 check: lint test vuln
