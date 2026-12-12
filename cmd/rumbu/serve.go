@@ -23,6 +23,7 @@ import (
 	"github.com/oluwatobiiloba/rumbu/internal/config"
 	"github.com/oluwatobiiloba/rumbu/internal/httpapi"
 	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbu/internal/listing"
 	"github.com/oluwatobiiloba/rumbu/internal/netx"
 	"github.com/oluwatobiiloba/rumbu/internal/obs"
 	"github.com/oluwatobiiloba/rumbu/internal/transfer"
@@ -81,6 +82,30 @@ func postWriteUnverified(log *slog.Logger) func(string) {
 	return func(op string) {
 		log.Warn("write result unverified", slog.String("op", op))
 	}
+}
+
+// newListing builds the listing service from the cursor key ring, in ring
+// order: the first key signs. Config already refuses a key that is not 32
+// bytes; the check here is a backstop, and its message never shows a key.
+func newListing(ring config.Ring, m *obs.Metrics, log *slog.Logger) (*listing.Service, error) {
+	keys := make([][]byte, 0, len(ring))
+	for _, k := range ring {
+		keys = append(keys, k.Key.Bytes())
+	}
+	codec, err := listing.NewCodec(keys)
+	if err != nil {
+		return nil, errors.New("RUMBU_CURSOR_KEY must hold at least one key of exactly 32 bytes")
+	}
+	return listing.NewService(codec, listing.Limits{HopLimit: 10, SortedCalls: 20, SortCap: 10000}, listing.Hooks{
+		Omitted: func(store, reason string, n int) {
+			m.ListOmittedKeys.WithLabelValues(store, reason).Add(float64(n))
+		},
+		GuardTrip: func(store, guard string) {
+			m.ListGuardTrips.WithLabelValues(store, guard).Inc()
+			// Store and guard only: never the key, prefix or cursor.
+			log.Warn("list guard tripped", slog.String("store", store), slog.String("guard", guard))
+		},
+	}), nil
 }
 
 // inflight counts running handlers so shutdown can wait for them.
@@ -165,6 +190,12 @@ func serve(ctx context.Context, environ []string, configFile string, stdout, std
 	})
 	svc := transfer.NewService(budget, limits, func() string { return uuid.Must(uuid.NewV7()).String() })
 
+	listSvc, err := newListing(cfg.CursorKeys, m, log)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "rumbu: %v\n", err)
+		return exitFailure
+	}
+
 	aud := audit.NewLogger(lw, cfg.Audit.Replica, cfg.Audit.RawIP, time.Now)
 	aud.Emit(audit.Record{
 		Event: "config.load", Outcome: audit.OutcomeAllow,
@@ -194,7 +225,7 @@ func serve(ctx context.Context, environ []string, configFile string, stdout, std
 
 	handler := &inflight{h: httpapi.New(httpapi.Deps{
 		Stores: stores, Verifier: verifier, Transfer: svc, Audit: aud, Log: log,
-		Metrics: m, Readiness: ready, Version: version,
+		Metrics: m, Readiness: ready, Version: version, Listing: listSvc,
 		Timeouts: httpapi.Timeouts(cfg.Server.Timeouts),
 	})}
 	srv := &http.Server{

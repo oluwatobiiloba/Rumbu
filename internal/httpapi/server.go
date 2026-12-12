@@ -29,7 +29,7 @@ type Deps struct {
 	Version   string
 	// Timeouts are the route deadlines; a zero field takes its default.
 	Timeouts Timeouts
-	// Listing serves the list route (wired in Task 9).
+	// Listing serves the list route.
 	Listing *listing.Service
 	// NewID returns a fresh request id. Nil means a UUIDv7.
 	NewID func() string
@@ -86,6 +86,7 @@ func New(d Deps) http.Handler {
 		const objects = "/v1/stores/{store}/objects/*"
 		r.Put(objects, s.putObject)
 		r.Get(objects, s.getObject)
+		r.With(s.withTimeout("listObjects", s.timeouts.List)).Get("/v1/stores/{store}/objects", s.listObjects)
 		r.With(s.withTimeout("headObject", s.timeouts.Object)).Head(objects, s.headObject)
 		r.With(s.withTimeout("deleteObject", s.timeouts.Object)).Delete(objects, s.deleteObject)
 	})

@@ -5,11 +5,14 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,6 +25,7 @@ import (
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
 	"github.com/oluwatobiiloba/rumbu/internal/backend/memfake"
 	"github.com/oluwatobiiloba/rumbu/internal/config"
+	"github.com/oluwatobiiloba/rumbu/internal/obs"
 )
 
 type syncBuf struct {
@@ -475,5 +479,71 @@ func TestReadDeadlineFailedHookLogsTypeOnly(t *testing.T) {
 	}
 	if strings.Contains(buf.String(), "SENTINEL-DETAIL") {
 		t.Error("the error text was logged")
+	}
+}
+
+func TestServeListsWithSignedCursor(t *testing.T) {
+	n := startNode(t)
+	for _, k := range []string{"a", "b", "c"} {
+		n.fake.PutRaw(k, []byte("x"), nil)
+	}
+	get := func(q string) (int, map[string]any) {
+		resp := n.req(t, http.MethodGet, "/v1/stores/files/objects?"+q, nil)
+		defer func() { _ = resp.Body.Close() }()
+		var m map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&m)
+		return resp.StatusCode, m
+	}
+	st, page := get("limit=2")
+	cur, _ := page["next_cursor"].(string)
+	if st != 200 || cur == "" {
+		t.Fatalf("page 1 = %d %v", st, page)
+	}
+	if st, page = get("limit=2&cursor=" + url.QueryEscape(cur)); st != 200 || page["next_cursor"] != nil {
+		t.Fatalf("page 2 = %d %v", st, page)
+	}
+	if st, page = get("limit=2&cursor=" + url.QueryEscape(cur+"x")); st != 400 || page["code"] != "cursor_invalid" {
+		t.Fatalf("bad cursor = %d %v", st, page)
+	}
+}
+
+func TestNewListingRefusesBadKeyWithoutShowingIt(t *testing.T) {
+	ring := config.Ring{{ID: "k", Key: config.Secret{}}}
+	_, err := newListing(ring, obs.NewMetrics(), slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	if err == nil || !strings.Contains(err.Error(), "RUMBU_CURSOR_KEY") {
+		t.Fatalf("a bad key was accepted or the message lacks the variable: %v", err)
+	}
+}
+
+func TestServeListGuardCountsAndWarns(t *testing.T) {
+	n := startNode(t)
+	n.fake.PutRaw("secret-prefix/a", []byte("x"), nil)
+	calls := 0
+	n.fake.SetListHook(func(backend.ListOptions, backend.ListPage) backend.ListPage {
+		calls++
+		return backend.ListPage{Truncated: true, NextToken: base64.RawURLEncoding.EncodeToString([]byte(fmt.Sprintf("!%03d", calls)))}
+	})
+	lr := n.req(t, http.MethodGet, "/v1/stores/files/objects?prefix=secret-prefix/", nil)
+	_ = lr.Body.Close()
+	if lr.StatusCode != 503 {
+		t.Fatalf("status = %d", lr.StatusCode)
+	}
+	var found map[string]any
+	for _, l := range n.out.lines(t) {
+		if l["msg"] == "list guard tripped" {
+			found = l
+		}
+	}
+	if found == nil || found["level"] != "WARN" || found["guard"] != "hop_limit" || found["store"] != "files" {
+		t.Fatalf("no WARN line for the guard trip: %s", n.out.String())
+	}
+	if strings.Contains(n.out.String(), "secret-prefix") {
+		t.Error("a log line carries the prefix")
+	}
+	resp := n.req(t, http.MethodGet, "/metrics", nil)
+	defer func() { _ = resp.Body.Close() }()
+	b, _ := io.ReadAll(resp.Body)
+	if !strings.Contains(string(b), `rumbu_list_guard_trips_total{guard="hop_limit",store="files"} 1`) {
+		t.Error("the guard metric was not counted")
 	}
 }

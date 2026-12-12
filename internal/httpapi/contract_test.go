@@ -27,6 +27,7 @@ import (
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
 	"github.com/oluwatobiiloba/rumbu/internal/backend/memfake"
 	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbu/internal/listing"
 	"github.com/oluwatobiiloba/rumbu/internal/obs"
 	"github.com/oluwatobiiloba/rumbu/internal/transfer"
 )
@@ -116,7 +117,21 @@ func (hn *harness) rebuild() {
 	hooks := transfer.Hooks{
 		PostWriteUnverified: func(op string) { log.Warn("write result unverified", slog.String("op", op)) },
 	}
+	codec, err := listing.NewCodec([][]byte{[]byte("0123456789abcdef0123456789abcdef")})
+	if err != nil {
+		hn.t.Fatal(err)
+	}
+	lsvc := listing.NewService(codec, listing.Limits{HopLimit: 10, SortedCalls: 20, SortCap: 10000}, listing.Hooks{
+		Omitted: func(store, reason string, n int) {
+			hn.metrics.ListOmittedKeys.WithLabelValues(store, reason).Add(float64(n))
+		},
+		GuardTrip: func(store, guard string) {
+			hn.metrics.ListGuardTrips.WithLabelValues(store, guard).Inc()
+			log.Warn("list guard tripped", slog.String("store", store), slog.String("guard", guard))
+		},
+	})
 	hn.deps = Deps{
+		Listing:   lsvc,
 		Stores:    map[string]backend.Backend{"files": hn.mem, "other": hn.other},
 		Verifier:  v,
 		Transfer:  transfer.NewService(transfer.NewBudget(hn.limits, hooks), hn.limits, newV7),
