@@ -134,7 +134,7 @@ func TestYAMLStrict(t *testing.T) {
 		{"bad store name", "stores:\n  Docs:\n    bucket: b\n", []string{"stores.Docs", "not a valid name"}},
 		{"entry scalar", "stores:\n  docs: x\n", []string{"stores.docs", "must be a mapping"}},
 		{"bad yaml", "a: [\n", []string{"not valid YAML"}},
-		{"unknown capability", store("    capabilities:\n      bogus: true\n"), []string{"stores.docs.capabilities.bogus", "conditional_copy, copy_replace_metadata, list_continuation, server_side_copy"}},
+		{"unknown capability", store("    capabilities:\n      bogus: true\n"), []string{"stores.docs.capabilities.bogus", "conditional_copy, conditional_put, copy_replace_metadata, list_continuation, server_side_copy"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -249,7 +249,7 @@ func TestCapabilityOverride(t *testing.T) {
 	if c.Stores["docs"].Caps != g {
 		t.Fatalf("caps = %+v, want %+v", c.Stores["docs"].Caps, g)
 	}
-	wantErr(t, "CONDITIONAL_COPY, COPY_REPLACE_METADATA", with(devEnv(), "RUMBU_STORES__FILES__CAPABILITIES__BOGUS=true")...)
+	wantErr(t, "CONDITIONAL_COPY, CONDITIONAL_PUT, COPY_REPLACE_METADATA", with(devEnv(), "RUMBU_STORES__FILES__CAPABILITIES__BOGUS=true")...)
 	wantErr(t, "RUMBU_STORES__FILES__CAPABILITIES__CONDITIONAL_COPY", with(devEnv(), "RUMBU_STORES__FILES__CAPABILITIES__CONDITIONAL_COPY=1")...)
 }
 

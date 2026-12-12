@@ -59,19 +59,20 @@ type Fake struct {
 	failsN  map[string]*countedFail
 	blocks  map[string]chan struct{}
 
-	caps       backend.Capabilities
-	listHook   func(backend.ListOptions, backend.ListPage) backend.ListPage
-	unverified map[string]bool
-	ignoreIfM  bool
-	running    map[string]int
-	peak       map[string]int
+	caps          backend.Capabilities
+	listHook      func(backend.ListOptions, backend.ListPage) backend.ListPage
+	unverified    map[string]bool
+	ignoreIfM     bool
+	ignorePutCond bool
+	running       map[string]int
+	peak          map[string]int
 }
 
 var _ backend.Backend = (*Fake)(nil)
 
 // New returns an empty fake with every capability flag true.
 func New() *Fake {
-	return NewWithCaps(backend.Capabilities{ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true})
+	return NewWithCaps(backend.Capabilities{ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true, ConditionalPut: true})
 }
 
 // NewWithCaps returns an empty fake that reports caps. The fake behaves the
@@ -384,8 +385,35 @@ func (f *Fake) Put(ctx context.Context, k key.Key, body io.ReadSeeker, size int6
 	obj := newObject(data, quote(sum[:]), o)
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if err := f.checkWrite("Put", k, o.Cond); err != nil {
+		return backend.ObjectInfo{}, err
+	}
 	f.objects[k.Raw()] = obj
 	return f.result("Put", obj)
+}
+
+// checkWrite evaluates a write condition against the stored object. The caller
+// holds f.mu. A fake told to ignore conditions accepts every write.
+func (f *Fake) checkWrite(op string, k key.Key, c backend.WriteCondition) error {
+	if c.IsZero() || f.ignorePutCond {
+		return nil
+	}
+	o, ok := f.objects[k.Raw()]
+	if c.IfNoneMatch && ok {
+		return fail(op, backend.ErrPreconditionFailed, "")
+	}
+	if c.IfMatch != "" && (!ok || !etagMatch(c.IfMatch, o.etag, false)) {
+		return fail(op, backend.ErrPreconditionFailed, "")
+	}
+	return nil
+}
+
+// IgnorePutConditions makes Put and CompleteMultipart skip the condition, as
+// a store without the ConditionalPut capability does.
+func (f *Fake) IgnorePutConditions(on bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.ignorePutCond = on
 }
 
 // Delete removes an object; a missing key is not an error.
@@ -455,7 +483,7 @@ func (f *Fake) UploadPart(ctx context.Context, k key.Key, uploadID string, n int
 }
 
 // CompleteMultipart assembles the parts, in the order given, into an object.
-func (f *Fake) CompleteMultipart(ctx context.Context, k key.Key, uploadID string, parts []backend.CompletedPart) (backend.ObjectInfo, error) {
+func (f *Fake) CompleteMultipart(ctx context.Context, k key.Key, uploadID string, parts []backend.CompletedPart, cond backend.WriteCondition) (backend.ObjectInfo, error) {
 	leave, err := f.enter(ctx, "CompleteMultipart")
 	defer leave()
 	if err != nil {
@@ -480,6 +508,9 @@ func (f *Fake) CompleteMultipart(ctx context.Context, k key.Key, uploadID string
 		prev = cp.Number
 		data = append(data, p.data...)
 		sums = append(sums, p.sum[:]...)
+	}
+	if err := f.checkWrite("CompleteMultipart", k, cond); err != nil {
+		return backend.ObjectInfo{}, err
 	}
 	total := md5Sum(sums)
 	etag := `"` + hex.EncodeToString(total[:]) + "-" + strconv.Itoa(len(parts)) + `"`

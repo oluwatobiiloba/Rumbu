@@ -53,7 +53,7 @@ func TestETags(t *testing.T) {
 	id, _ := f.CreateMultipart(ctx, k, backend.PutOptions{})
 	e1, _ := f.UploadPart(ctx, k, id, 1, bytes.NewReader([]byte("ab")), 2)
 	e2, _ := f.UploadPart(ctx, k, id, 2, bytes.NewReader([]byte("c")), 1)
-	info, err := f.CompleteMultipart(ctx, k, id, []backend.CompletedPart{{Number: 1, ETag: e1}, {Number: 2, ETag: e2}})
+	info, err := f.CompleteMultipart(ctx, k, id, []backend.CompletedPart{{Number: 1, ETag: e1}, {Number: 2, ETag: e2}}, backend.WriteCondition{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,11 +65,11 @@ func TestETags(t *testing.T) {
 	if f.OpenUploads() != 0 {
 		t.Fatal("completed upload still open")
 	}
-	_, err = f.CompleteMultipart(ctx, k, id, nil)
+	_, err = f.CompleteMultipart(ctx, k, id, nil, backend.WriteCondition{})
 	if !errors.Is(err, backend.ErrNotFound) {
 		t.Fatalf("second complete: %v", err)
 	}
-	_, err = f.CompleteMultipart(ctx, k, "nope", nil)
+	_, err = f.CompleteMultipart(ctx, k, "nope", nil, backend.WriteCondition{})
 	if !errors.Is(err, backend.ErrNotFound) {
 		t.Fatalf("unknown upload: %v", err)
 	}
@@ -244,7 +244,7 @@ func TestCallsReturnsCopyAndNames(t *testing.T) {
 	if f.OpenUploads() != 0 {
 		t.Fatal("aborted upload still open")
 	}
-	_, _ = f.CompleteMultipart(ctx, k, id, nil)
+	_, _ = f.CompleteMultipart(ctx, k, id, nil, backend.WriteCondition{})
 	got := f.Calls()
 	want := []string{"Head", "Get", "Delete", "CheckBucket", "CreateMultipart", "UploadPart", "AbortMultipart", "CompleteMultipart"}
 	if !slices.Equal(got, want) {

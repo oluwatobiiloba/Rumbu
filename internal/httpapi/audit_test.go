@@ -169,3 +169,20 @@ func TestHeadBackendFailureNotAudited(t *testing.T) {
 	}
 	hn.onlyAudit(0)
 }
+
+func TestPutWriteConflict409(t *testing.T) {
+	hn := newHarness(t)
+	hn.put("a", "first")
+	// The store refuses the conditional write; the HEAD that follows shows an
+	// object this write did not stamp.
+	hn.mem.Fail("Put", &backend.Error{Op: "Put", Kind: backend.ErrPreconditionFailed})
+	hn.audit.Reset()
+	hn.wantProblem(hn.put("a", "second"), 409, "write_conflict")
+	l := hn.onlyAudit(1)[0]
+	if l["event"] != audit.EventObjectWrite || l["outcome"] != "error" || l["reason"] != "write_conflict" {
+		t.Errorf("record = %v", l)
+	}
+	if got, _, _ := hn.mem.Object("a"); string(got) != "first" {
+		t.Errorf("object = %q, want the first", got)
+	}
+}

@@ -14,16 +14,19 @@ type Capabilities struct {
 	CopyReplaceMetadata bool
 	// ConditionalCopy: Copy honours the source If-Match precondition.
 	ConditionalCopy bool
+	// ConditionalPut: Put and CompleteMultipart honour If-Match and
+	// If-None-Match (R159).
+	ConditionalPut bool
 }
 
 var presets = map[string]Capabilities{
-	"aws":       {ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true},
+	"aws":       {ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true, ConditionalPut: true},
 	"b2":        {},
 	"custom":    {},
 	"garage":    {ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true},
 	"gcs":       {},
-	"r2":        {ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true},
-	"seaweedfs": {ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true},
+	"r2":        {ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true, ConditionalPut: true},
+	"seaweedfs": {ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true, ConditionalPut: true},
 }
 
 // Preset returns the capabilities of a named provider.
@@ -44,13 +47,15 @@ func PresetNames() []string {
 
 // FlagNames lists the capability flag names, sorted.
 func FlagNames() []string {
-	return []string{"conditional_copy", "copy_replace_metadata", "list_continuation", "server_side_copy"}
+	return []string{"conditional_copy", "conditional_put", "copy_replace_metadata", "list_continuation", "server_side_copy"}
 }
 
 func (c *Capabilities) field(name string) *bool {
 	switch name {
 	case "conditional_copy":
 		return &c.ConditionalCopy
+	case "conditional_put":
+		return &c.ConditionalPut
 	case "copy_replace_metadata":
 		return &c.CopyReplaceMetadata
 	case "list_continuation":

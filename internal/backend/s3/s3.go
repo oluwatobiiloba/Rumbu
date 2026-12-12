@@ -249,11 +249,21 @@ func (d *Driver) Put(ctx context.Context, k key.Key, body io.ReadSeeker, size in
 		ContentLength: aws.Int64(size),
 		ContentType:   optStr(o.ContentType),
 		Metadata:      o.Metadata,
+		IfMatch:       optStr(o.Cond.IfMatch),
+		IfNoneMatch:   noneMatch(o.Cond),
 	})
 	if err != nil {
 		return backend.ObjectInfo{}, mapError("Put", err)
 	}
 	return d.headAfter(ctx, "Put", k, aws.ToString(out.ETag), out.ResultMetadata)
+}
+
+// noneMatch is the If-None-Match value of a write condition: "*" or absent.
+func noneMatch(c backend.WriteCondition) *string {
+	if c.IfNoneMatch {
+		return aws.String("*")
+	}
+	return nil
 }
 
 // headAfter HEADs a key the store has just accepted a write for. When the
@@ -325,7 +335,7 @@ func (d *Driver) UploadPart(ctx context.Context, k key.Key, uploadID string, n i
 }
 
 // CompleteMultipart implements backend.Backend and HEADs the key afterwards.
-func (d *Driver) CompleteMultipart(ctx context.Context, k key.Key, uploadID string, parts []backend.CompletedPart) (backend.ObjectInfo, error) {
+func (d *Driver) CompleteMultipart(ctx context.Context, k key.Key, uploadID string, parts []backend.CompletedPart, cond backend.WriteCondition) (backend.ObjectInfo, error) {
 	cp := make([]types.CompletedPart, len(parts))
 	for i, p := range parts {
 		cp[i] = types.CompletedPart{PartNumber: aws.Int32(p.Number), ETag: aws.String(p.ETag)}
@@ -335,6 +345,8 @@ func (d *Driver) CompleteMultipart(ctx context.Context, k key.Key, uploadID stri
 		Key:             aws.String(k.Raw()),
 		UploadId:        aws.String(uploadID),
 		MultipartUpload: &types.CompletedMultipartUpload{Parts: cp},
+		IfMatch:         optStr(cond.IfMatch),
+		IfNoneMatch:     noneMatch(cond),
 	})
 	if err != nil {
 		return backend.ObjectInfo{}, mapError("CompleteMultipart", err)

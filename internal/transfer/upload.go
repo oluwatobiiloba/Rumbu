@@ -36,6 +36,10 @@ var (
 	// errWorkerPanic is what a panic in a part-upload goroutine becomes; the
 	// handler maps it to 500 internal.
 	errWorkerPanic = errors.New("part upload worker panicked")
+
+	// ErrWriteConflict means a conditional write lost a race (R159): the
+	// object changed between Rumbu's HEAD and its write. Nothing was stored.
+	ErrWriteConflict = errors.New("object changed during the write")
 )
 
 // Abort reasons passed to Hooks.Aborted.
@@ -114,14 +118,20 @@ func (s *Service) Put(ctx context.Context, be backend.Backend, pol *access.Polic
 	}
 
 	// A generated key is fresh, so there is nothing to HEAD.
+	// A caller-chosen key that was HEADed also carries the write condition
+	// (R159) when the store honours it: If-Match the HEAD's ETag, or
+	// If-None-Match: * when the HEAD found nothing.
 	var existing *backend.Meta
+	var cond backend.WriteCondition
 	if !req.Generated {
 		info, err := be.Head(ctx, k, backend.Conditions{})
 		switch {
 		case err == nil:
 			m := backend.DecodeMeta(info.Metadata)
 			existing = &m
+			cond.IfMatch = info.ETag
 		case errors.Is(err, backend.ErrNotFound):
+			cond.IfNoneMatch = true
 		default:
 			return PutResult{}, err
 		}
@@ -131,6 +141,9 @@ func (s *Service) Put(ctx context.Context, be backend.Backend, pol *access.Polic
 		return PutResult{}, err
 	}
 	meta.ID = s.newID()
+	if !be.Capabilities().ConditionalPut || (cond.IfMatch == "" && !cond.IfNoneMatch) {
+		cond = backend.WriteCondition{}
+	}
 
 	if rd != nil {
 		defer func() { _ = rd.SetReadDeadline(time.Time{}) }()
@@ -139,7 +152,8 @@ func (s *Service) Put(ctx context.Context, be backend.Backend, pol *access.Polic
 	u := &upload{
 		s: s, be: be, k: k, body: body, rd: rd,
 		size: size, partSize: partSize, maxBytes: maxBytes,
-		opts:     backend.PutOptions{ContentType: contentType, Metadata: meta.Encode()},
+		opts:     backend.PutOptions{ContentType: contentType, Metadata: meta.Encode(), Cond: cond},
+		id:       meta.ID,
 		inflight: make(chan struct{}, partsInFlight),
 	}
 	out, err := u.run(ctx)
@@ -163,8 +177,9 @@ type upload struct {
 	rd       ReadDeadliner
 	size     int64 // -1 when unknown
 	partSize int64
-	maxBytes int64 // the body may not exceed it
-	opts     backend.PutOptions
+	maxBytes int64              // the body may not exceed it
+	opts     backend.PutOptions // opts.Cond applies to a single Put only
+	id       string             // the rumbu-id this write stamped
 
 	consumed int64
 	slotHeld bool
@@ -212,9 +227,13 @@ func (u *upload) run(ctx context.Context) (out backend.ObjectInfo, err error) {
 	if ended {
 		defer p.free()
 		out, err = u.be.Put(uctx, u.k, bytes.NewReader(p.data), int64(len(p.data)), u.opts)
+		out, err = u.resolveCond(uctx, u.opts.Cond, out, err)
 		return u.verified(uctx, "Put", out, err, int64(len(p.data)))
 	}
 
+	// The condition goes on CompleteMultipart, not on the upload's creation.
+	cond := u.opts.Cond
+	u.opts.Cond = backend.WriteCondition{}
 	u.uploadID, err = u.be.CreateMultipart(uctx, u.k, u.opts)
 	if err != nil {
 		p.free()
@@ -261,13 +280,36 @@ loop:
 		return backend.ObjectInfo{}, u.err
 	}
 	slices.SortFunc(u.parts, func(a, b backend.CompletedPart) int { return int(a.Number) - int(b.Number) })
-	out, err = u.be.CompleteMultipart(uctx, u.k, u.uploadID, u.parts)
+	out, err = u.be.CompleteMultipart(uctx, u.k, u.uploadID, u.parts, cond)
+	out, err = u.resolveCond(uctx, cond, out, err)
 	out, err = u.verified(uctx, "CompleteMultipart", out, err, u.consumed)
 	if err != nil {
 		return backend.ObjectInfo{}, err
 	}
 	completed = true // an unverified complete is a success: never abort it
 	return out, nil
+}
+
+// resolveCond settles a conditional write the store refused with a failed
+// precondition. The SDK retries writes, so a write that landed but lost its
+// response comes back as a failed precondition on the retry: when the stored
+// rumbu-id is the one this write stamped, the write is ours and succeeded.
+// Any other object means the write lost a race (ErrWriteConflict). A write
+// without a condition passes through unchanged.
+func (u *upload) resolveCond(ctx context.Context, cond backend.WriteCondition, out backend.ObjectInfo, err error) (backend.ObjectInfo, error) {
+	if err == nil || cond.IsZero() || !errors.Is(err, backend.ErrPreconditionFailed) {
+		return out, err
+	}
+	hctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), u.s.l.AbortTimeout)
+	defer cancel()
+	info, herr := u.be.Head(hctx, u.k, backend.Conditions{})
+	switch {
+	case herr == nil && backend.DecodeMeta(info.Metadata).ID == u.id:
+		return info, nil
+	case herr == nil, errors.Is(herr, backend.ErrNotFound):
+		return backend.ObjectInfo{}, ErrWriteConflict
+	}
+	return backend.ObjectInfo{}, herr
 }
 
 // verified turns a backend ErrUnverified from op into success: the write was

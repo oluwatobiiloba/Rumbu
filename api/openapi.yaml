@@ -97,6 +97,11 @@ paths:
         A key ending in `/` is `400 invalid_key` here. Client-sent `x-amz-meta-*` headers are not forwarded.
         A part that does not arrive within the per-part read deadline is `408 client_timeout`. A full upload buffer
         budget is `503 budget_exhausted` with `Retry-After: 1`.
+
+        Where the store honours conditional writes (`conditional_put`, R159), the write is conditional on what Rumbu
+        read first: `If-Match` the ETag it saw, or `If-None-Match: *` when the key was absent. If the object changed
+        in between, nothing is stored and the answer is `409 write_conflict` (audited as an `error` on
+        `object.write`, not as `policy.deny`). Where the store does not honour them, the last writer wins.
       security:
         - apiKey: [objects:write]
       parameters:
@@ -388,7 +393,8 @@ paths:
         The store's rules apply as for `putObject`: `403 scope_missing` for `public` without `access:write`,
         `409 visibility_above_ceiling`, `409 sensitive_cannot_be_public`, `413 payload_too_large` and
         `415 unsupported_media_type` (for a form, from the file part's own `Content-Type`), each audited as
-        `policy.deny`. `409 public_pii_needs_opaque_key` cannot occur, as the key is generated.
+        `policy.deny`. `409 public_pii_needs_opaque_key` cannot occur, as the key is generated, and neither can
+        `409 write_conflict`: a generated key is fresh, so the write carries no condition (R159).
       security:
         - apiKey: [objects:write]
       parameters:
@@ -1301,6 +1307,7 @@ components:
             - visibility_above_ceiling
             - presign_not_allowed
             - invalid_request
+            - write_conflict
         detail:
           type: string
           description: |
@@ -1344,6 +1351,7 @@ components:
         visibility_above_ceiling: {status: [409], title: Visibility above ceiling}
         presign_not_allowed: {status: [409], title: Presign not allowed}
         invalid_request: {status: [400], title: Invalid request}
+        write_conflict: {status: [409], title: Write conflict}
       example:
         type: urn:rumbu:problem:scope_missing
         title: Scope missing
@@ -1774,7 +1782,7 @@ components:
     Conflict:
       description: |
         A 409 problem: `public_pii_needs_opaque_key`, `sensitive_cannot_be_public`, `class_cannot_be_lowered`,
-        `visibility_above_ceiling`, `copy_conflict` or `presign_not_allowed`.
+        `visibility_above_ceiling`, `copy_conflict`, `write_conflict` or `presign_not_allowed`.
       headers:
         Cache-Control: {$ref: '#/components/headers/NoStore'}
       content:

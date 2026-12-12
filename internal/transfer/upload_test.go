@@ -701,9 +701,9 @@ func (o *opHook) Put(ctx context.Context, k key.Key, body io.ReadSeeker, size in
 	return o.Backend.Put(ctx, k, body, size, p)
 }
 
-func (o *opHook) CompleteMultipart(ctx context.Context, k key.Key, id string, parts []backend.CompletedPart) (backend.ObjectInfo, error) {
+func (o *opHook) CompleteMultipart(ctx context.Context, k key.Key, id string, parts []backend.CompletedPart, cond backend.WriteCondition) (backend.ObjectInfo, error) {
 	o.armed = append(o.armed, o.d.armed())
-	return o.Backend.CompleteMultipart(ctx, k, id, parts)
+	return o.Backend.CompleteMultipart(ctx, k, id, parts, cond)
 }
 
 func TestDeadlineDisarmedBeforeFinalBackendCall(t *testing.T) {
@@ -1137,5 +1137,224 @@ func TestPutMaxBytesAbortsOpenMultipart(t *testing.T) {
 	}
 	if _, _, ok := be.Object("big"); ok {
 		t.Error("an object was stored")
+	}
+}
+
+// condRec wraps a backend. After Head it runs race (if set), which writes the
+// key as a competing writer would. It records the conditions it was sent.
+type condRec struct {
+	backend.Backend
+	mu       sync.Mutex
+	race     func()
+	putConds []backend.WriteCondition
+	cmpConds []backend.WriteCondition
+	// lostResponse makes Put and CompleteMultipart store the object, then
+	// report a failed precondition, as a retried write does.
+	lostResponse bool
+}
+
+func (c *condRec) Head(ctx context.Context, k key.Key, cd backend.Conditions) (backend.ObjectInfo, error) {
+	info, err := c.Backend.Head(ctx, k, cd)
+	if c.race != nil {
+		c.race()
+	}
+	return info, err
+}
+
+func (c *condRec) Put(ctx context.Context, k key.Key, body io.ReadSeeker, size int64, o backend.PutOptions) (backend.ObjectInfo, error) {
+	c.mu.Lock()
+	c.putConds = append(c.putConds, o.Cond)
+	c.mu.Unlock()
+	if c.lostResponse {
+		oo := o
+		oo.Cond = backend.WriteCondition{}
+		if _, err := c.Backend.Put(ctx, k, body, size, oo); err != nil {
+			return backend.ObjectInfo{}, err
+		}
+		return backend.ObjectInfo{}, &backend.Error{Op: "Put", Kind: backend.ErrPreconditionFailed}
+	}
+	return c.Backend.Put(ctx, k, body, size, o)
+}
+
+func (c *condRec) CompleteMultipart(ctx context.Context, k key.Key, id string, parts []backend.CompletedPart, cond backend.WriteCondition) (backend.ObjectInfo, error) {
+	c.mu.Lock()
+	c.cmpConds = append(c.cmpConds, cond)
+	c.mu.Unlock()
+	if c.lostResponse {
+		if _, err := c.Backend.CompleteMultipart(ctx, k, id, parts, backend.WriteCondition{}); err != nil {
+			return backend.ObjectInfo{}, err
+		}
+		return backend.ObjectInfo{}, &backend.Error{Op: "CompleteMultipart", Kind: backend.ErrPreconditionFailed}
+	}
+	return c.Backend.CompleteMultipart(ctx, k, id, parts, cond)
+}
+
+func racer(t *testing.T, fake *memfake.Fake, name, body string) func() {
+	return func() {
+		_, err := fake.Put(context.Background(), mustKey(t, name), strings.NewReader(body), int64(len(body)), backend.PutOptions{})
+		if err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+func TestPutConditionalSinglePart(t *testing.T) {
+	// The key is absent at HEAD, so the Put sends If-None-Match: *. A racer
+	// creates it in between.
+	fake := memfake.New()
+	cr := &condRec{Backend: fake}
+	cr.race = racer(t, fake, "race1", "racer")
+	s, _ := newSvc(testLimits(), Hooks{})
+	_, err := s.Put(context.Background(), cr, access.DefaultPolicy(), mustKey(t, "race1"), strings.NewReader("mine"), 4, "", access.WriteRequest{}, nil)
+	if !errors.Is(err, ErrWriteConflict) {
+		t.Fatalf("err = %v, want ErrWriteConflict", err)
+	}
+	if got, _, _ := fake.Object("race1"); string(got) != "racer" {
+		t.Errorf("object = %q, want the racer's", got)
+	}
+	if len(cr.putConds) != 1 || !cr.putConds[0].IfNoneMatch {
+		t.Errorf("conds = %+v", cr.putConds)
+	}
+
+	// The key exists at HEAD, so the Put sends If-Match with its ETag.
+	fake.PutRaw("race2", []byte("old"), nil)
+	cr2 := &condRec{Backend: fake}
+	cr2.race = racer(t, fake, "race2", "newer")
+	_, err = s.Put(context.Background(), cr2, access.DefaultPolicy(), mustKey(t, "race2"), strings.NewReader("mine"), 4, "", access.WriteRequest{}, nil)
+	if !errors.Is(err, ErrWriteConflict) {
+		t.Fatalf("err = %v, want ErrWriteConflict", err)
+	}
+	if got, _, _ := fake.Object("race2"); string(got) != "newer" {
+		t.Errorf("object = %q", got)
+	}
+	if len(cr2.putConds) != 1 || cr2.putConds[0].IfMatch == "" || cr2.putConds[0].IfNoneMatch {
+		t.Errorf("conds = %+v", cr2.putConds)
+	}
+}
+
+func TestPutConditionalNoRaceSucceeds(t *testing.T) {
+	fake := memfake.New()
+	cr := &condRec{Backend: fake}
+	s, _ := newSvc(testLimits(), Hooks{})
+	for i := 0; i < 2; i++ { // create, then overwrite
+		if _, err := s.Put(context.Background(), cr, access.DefaultPolicy(), mustKey(t, "plain"), strings.NewReader("v"), 1, "", access.WriteRequest{}, nil); err != nil {
+			t.Fatalf("put %d: %v", i, err)
+		}
+	}
+	if !cr.putConds[0].IfNoneMatch || cr.putConds[1].IfMatch == "" {
+		t.Errorf("conds = %+v", cr.putConds)
+	}
+}
+
+func TestConditionalCompleteAbortsOnConflict(t *testing.T) {
+	fake := memfake.New()
+	cr := &condRec{Backend: fake}
+	cr.race = racer(t, fake, "mp", "racer")
+	s, _ := newSvc(testLimits(), Hooks{})
+	body, _ := patterned(9 * mib)
+	_, err := s.Put(context.Background(), cr, access.DefaultPolicy(), mustKey(t, "mp"), oneReader(body), -1, "", access.WriteRequest{}, nil)
+	if !errors.Is(err, ErrWriteConflict) {
+		t.Fatalf("err = %v", err)
+	}
+	if len(cr.cmpConds) != 1 || !cr.cmpConds[0].IfNoneMatch {
+		t.Errorf("complete conds = %+v", cr.cmpConds)
+	}
+	var ops []string
+	for _, c := range fake.Calls() {
+		switch c {
+		case "CreateMultipart", "UploadPart", "AbortMultipart":
+			if len(ops) == 0 || ops[len(ops)-1] != c {
+				ops = append(ops, c)
+			}
+		}
+	}
+	if strings.Join(ops, ",") != "CreateMultipart,UploadPart,AbortMultipart" {
+		t.Errorf("calls = %v", fake.Calls())
+	}
+	if fake.OpenUploads() != 0 {
+		t.Errorf("open uploads = %d", fake.OpenUploads())
+	}
+	if got, _, _ := fake.Object("mp"); string(got) != "racer" {
+		t.Errorf("object = %q", got)
+	}
+}
+
+func TestPutNoConditionWithoutFlag(t *testing.T) {
+	fake := memfake.NewWithCaps(backend.Capabilities{ListContinuation: true})
+	cr := &condRec{Backend: fake}
+	cr.race = racer(t, fake, "nf", "racer")
+	s, _ := newSvc(testLimits(), Hooks{})
+	if _, err := s.Put(context.Background(), cr, access.DefaultPolicy(), mustKey(t, "nf"), strings.NewReader("mine"), 4, "", access.WriteRequest{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, _ := fake.Object("nf"); string(got) != "mine" {
+		t.Errorf("last writer should win, got %q", got)
+	}
+	cr.race = nil
+	body, _ := patterned(9 * mib)
+	if _, err := s.Put(context.Background(), cr, access.DefaultPolicy(), mustKey(t, "nf2"), oneReader(body), -1, "", access.WriteRequest{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range append(cr.putConds, cr.cmpConds...) {
+		if !c.IsZero() {
+			t.Errorf("condition sent: %+v", c)
+		}
+	}
+	if len(cr.cmpConds) != 1 {
+		t.Errorf("complete calls = %d", len(cr.cmpConds))
+	}
+}
+
+func TestGeneratedKeySendsNoCondition(t *testing.T) {
+	fake := memfake.New()
+	cr := &condRec{Backend: fake}
+	s, _ := newSvc(testLimits(), Hooks{})
+	if _, err := s.Put(context.Background(), cr, access.DefaultPolicy(), mustKey(t, "g1"), strings.NewReader("hi"), 2, "", access.WriteRequest{Generated: true}, nil); err != nil {
+		t.Fatal(err)
+	}
+	body, _ := patterned(9 * mib)
+	if _, err := s.Put(context.Background(), cr, access.DefaultPolicy(), mustKey(t, "g2"), oneReader(body), -1, "", access.WriteRequest{Generated: true}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range append(cr.putConds, cr.cmpConds...) {
+		if !c.IsZero() {
+			t.Errorf("condition sent: %+v", c)
+		}
+	}
+}
+
+func TestRetriedConditionalWriteIsOurs(t *testing.T) {
+	for _, size := range []int64{4, 9 * mib} {
+		fake := memfake.New()
+		cr := &condRec{Backend: fake, lostResponse: true}
+		s, _ := newSvc(testLimits(), Hooks{})
+		var body io.Reader = strings.NewReader("mine")
+		if size > 4 {
+			body, _ = patterned(size)
+			body = oneReader(body)
+			size = -1
+		}
+		res, err := s.Put(context.Background(), cr, access.DefaultPolicy(), mustKey(t, "ours"), body, size, "", access.WriteRequest{}, nil)
+		if err != nil {
+			t.Fatalf("size %d: %v", size, err)
+		}
+		if res.Info.ETag == "" {
+			t.Errorf("size %d: no info from the HEAD", size)
+		}
+		if fake.OpenUploads() != 0 {
+			t.Errorf("open uploads = %d", fake.OpenUploads())
+		}
+	}
+}
+
+func TestPreconditionFailedWithForeignIDIsConflict(t *testing.T) {
+	fake := memfake.New()
+	fake.PutRaw("fx", []byte("theirs"), map[string]string{"rumbu-id": "someone-else"})
+	cr := &condRec{Backend: fake}
+	s, _ := newSvc(testLimits(), Hooks{})
+	cr.race = racer(t, fake, "fx", "x") // the racer's object has no rumbu-id
+	_, err := s.Put(context.Background(), cr, access.DefaultPolicy(), mustKey(t, "fx"), strings.NewReader("mine"), 4, "", access.WriteRequest{}, nil)
+	if !errors.Is(err, ErrWriteConflict) {
+		t.Fatalf("err = %v", err)
 	}
 }

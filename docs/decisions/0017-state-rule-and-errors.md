@@ -3,6 +3,7 @@
 - **Status:** Accepted, 2026-12-09. The state rule table in section 1 was already approved with the delivery plan and is copied here unchanged.
 - **Amended 2026-12-09 (fix round 1):** the public route (section 4) now has a third fixed answer, `503`, and answers 404 only for private and missing objects (R25, design call); new codes appended to section 3 (R29); `upload_mismatch`, `sort_requires_index`, `token_invalid` and `not_found` wording adjusted.
 - **Amended 2026-12-11 (R41):** `invalid_request` (400) appended to section 3, for a malformed header, parameter or body that no more specific code covers.
+- **Amended 2026-12-12 (R159):** `write_conflict` (409) appended to section 3, for a content write that lost a race on a store that honours conditional writes.
 - **Amended 2026-12-12 (Phase 2, C26):** `Retry-After: 1` is also sent with a throttled `backend_unavailable` (section 2). The catalogue table in section 3 is unchanged.
 - **Amended 2026-12-12 (Phase 2, final review):** the orphan sweeper in the state rule table is not in alpha.2; use a bucket lifecycle rule that aborts incomplete multipart uploads (see [deployment notes](../deployment.md), "Orphaned multipart uploads").
 - **Related:** [Delivery plan](../delivery-plan.md) (change 9, the state rule, Phase 0 decisions) · [ADR 0001](0001-classification-defaults-and-public-pii.md) (the 409 rules, byte-identical public 404s) · [ADR 0004](0004-compliance-readiness-and-audit-integrity.md) · [ADR 0016](0016-audit-record.md) (audit `reason` uses these codes) · [Architecture overview](../architecture/overview.md) (section 3 flows)
@@ -88,6 +89,7 @@ v0.1 has no index (it arrives in v0.3), so every `requires_index` case applies t
 | `visibility_above_ceiling` | 409 | Visibility above ceiling | A request asks for a visibility above the matching rules' `max_visibility`, or `complete` finds it so (the rule record) |
 | `presign_not_allowed` | 409 | Presign not allowed | A rule or class refuses a provider presign: `sensitive` in either direction, a matching rule with `presign_direct: false`, or a presign GET of `pii` (explicit or derived). A provider preset that lacks presign is `capability_not_supported` (R33, owner) |
 | `invalid_request` | 400 | Invalid request | A header, parameter or body is malformed and no more specific code applies (R41, owner) |
+| `write_conflict` | 409 | Write conflict | A content write lost a race: the object changed between Rumbu's read and its write, on a store that honours conditional writes. Nothing was stored (R159, owner) |
 
 - Rows from `copy_conflict` down were appended in fix round 1 (R29, N4); `presign_not_allowed` was appended by owner ruling R33. Missing signing or cursor keys outside development mode are a startup error, not an HTTP code (the config record).
 

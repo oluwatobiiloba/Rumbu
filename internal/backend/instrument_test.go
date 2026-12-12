@@ -39,7 +39,7 @@ func TestInstrument(t *testing.T) {
 	_, _ = b.Put(ctx, k, bytes.NewReader([]byte("x")), 1, backend.PutOptions{})
 	id, _ := b.CreateMultipart(ctx, k, backend.PutOptions{})
 	etag, _ := b.UploadPart(ctx, k, id, 1, bytes.NewReader([]byte("y")), 1)
-	_, _ = b.CompleteMultipart(ctx, k, id, []backend.CompletedPart{{Number: 1, ETag: etag}})
+	_, _ = b.CompleteMultipart(ctx, k, id, []backend.CompletedPart{{Number: 1, ETag: etag}}, backend.WriteCondition{})
 	id2, _ := b.CreateMultipart(ctx, k, backend.PutOptions{})
 	_ = b.AbortMultipart(ctx, k, id2)
 	_ = b.CheckBucket(ctx)

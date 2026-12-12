@@ -53,7 +53,8 @@ func mapError(op string, err error) *backend.Error {
 			e.Cause = ""
 		case status == http.StatusTooManyRequests || isThrottleCode(code):
 			e.Kind = backend.ErrThrottled
-		case status == http.StatusPreconditionFailed:
+		case status == http.StatusPreconditionFailed,
+			status == http.StatusConflict && code == "ConditionalRequestConflict":
 			e.Kind = backend.ErrPreconditionFailed
 		case status == http.StatusRequestedRangeNotSatisfiable || code == "InvalidRange":
 			e.Kind = backend.ErrRangeNotSatisfiable

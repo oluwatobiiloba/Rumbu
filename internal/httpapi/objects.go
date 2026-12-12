@@ -202,6 +202,8 @@ func problemFor(err error) (Code, string) {
 		return CodePayloadTooLarge, "The form fields are too large."
 	case errors.Is(err, transfer.ErrFormInvalid):
 		return CodeInvalidRequest, "The upload form is not valid."
+	case errors.Is(err, transfer.ErrWriteConflict):
+		return CodeWriteConflict, "The object changed during the write. Nothing was stored."
 	case errors.Is(err, backend.ErrNotFound):
 		return CodeNotFound, "No such object."
 	case errors.Is(err, backend.ErrPreconditionFailed):
@@ -245,7 +247,7 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, o *objReq, event s
 		return
 	case status >= 500 && r.Method == http.MethodHead:
 		// HEAD is never audited (plan C8).
-	case status >= 500, event == audit.EventObjectWrite && (code == CodeClientTimeout || code == CodePayloadTooLarge):
+	case status >= 500, event == audit.EventObjectWrite && (code == CodeClientTimeout || code == CodePayloadTooLarge || code == CodeWriteConflict):
 		s.audit.Emit(s.objRecord(r, o, event, audit.OutcomeError, string(code)))
 	}
 	switch {
