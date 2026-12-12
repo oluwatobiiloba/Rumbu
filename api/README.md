@@ -26,12 +26,12 @@ token in the path; "none" means no credential. Paths use `{key}` as a greedy par
 | `getObject` | GET | `/v1/stores/{store}/objects/{key}` | apiKey: objects:read | 200, 206, 304 | 400, 401, 403, 404, 412, 416, 429, 500, 503 |
 | `headObject` | HEAD | `/v1/stores/{store}/objects/{key}` | apiKey: objects:read | 200, 304 | 400, 401, 403, 404, 412, 429, 500, 503 |
 | `deleteObject` | DELETE | `/v1/stores/{store}/objects/{key}` | apiKey: objects:delete | 204 | 400, 401, 403, 404, 429, 500, 503 |
-| `patchObjectMetadata` | PATCH | `/v1/stores/{store}/objects/{key}` | apiKey: objects:write | 200 | 400, 401, 403, 404, 409, 413, 429, 500, 501, 503 |
+| `patchObjectMetadata` | PATCH | `/v1/stores/{store}/objects/{key}` | apiKey: objects:write | 200 | 400, 401, 403, 404, 409, 413, 415, 429, 500, 501, 503 |
 | `listObjects` | GET | `/v1/stores/{store}/objects` | apiKey: objects:read | 200 | 400, 401, 403, 404, 429, 500, 503 |
 | `createObject` | POST | `/v1/stores/{store}/objects` | apiKey: objects:write | 201 | 400, 401, 403, 404, 408, 409, 413, 415, 429, 500, 501, 503 |
-| `copyObject` | POST | `/v1/stores/{store}/copy` | apiKey: objects:read + objects:write | 201 | 400, 401, 403, 404, 409, 429, 500, 501, 503 |
-| `moveObject` | POST | `/v1/stores/{store}/move` | apiKey: objects:read + objects:write + objects:delete | 200 | 400, 401, 403, 404, 409, 429, 500, 501, 503 |
-| `batchDeleteObjects` | POST | `/v1/stores/{store}/batch-delete` | apiKey: objects:delete | 200 | 400, 401, 403, 404, 413, 429, 500, 503 |
+| `copyObject` | POST | `/v1/stores/{store}/copy` | apiKey: objects:read + objects:write | 201 | 400, 401, 403, 404, 409, 413, 415, 429, 500, 501, 503 |
+| `moveObject` | POST | `/v1/stores/{store}/move` | apiKey: objects:read + objects:write + objects:delete | 200 | 400, 401, 403, 404, 409, 413, 415, 429, 500, 501, 503 |
+| `batchDeleteObjects` | POST | `/v1/stores/{store}/batch-delete` | apiKey: objects:delete | 200 | 400, 401, 403, 404, 413, 415, 429, 500, 503 |
 | `getObjectAccess` | GET | `/v1/stores/{store}/access/{key}` | apiKey: objects:read | 200 | 400, 401, 403, 404, 429, 500, 503 |
 | `patchObjectAccess` | PATCH | `/v1/stores/{store}/access/{key}` | apiKey: access:write | 200 | 400, 401, 403, 404, 409, 429, 500, 501, 503 |
 | `presignPut` | POST | `/v1/stores/{store}/presign/put` | apiKey: objects:write | 200 | 400, 401, 403, 404, 409, 413, 429, 500, 501, 503 |

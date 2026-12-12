@@ -205,3 +205,16 @@ func TestSize(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// A delete that races a 416 leaves the HEAD that follows without an object:
+// the caller must see not-found, not the stale 416 (C31).
+func TestGetStaleIfRange416ThenNotFound(t *testing.T) {
+	fk := memfake.New()
+	fk.FailN("Get", &backend.Error{Op: "Get", Kind: backend.ErrRangeNotSatisfiable}, 1)
+	s, _ := newSvc(testLimits(), Hooks{})
+	rng, _ := ParseRange("bytes=20-")
+	_, err := s.Get(context.Background(), fk, mustKey(t, "gone"), ReadRequest{Range: rng, RangeSet: true, IfRange: `"stale"`})
+	if !errors.Is(err, backend.ErrNotFound) {
+		t.Fatalf("err = %v, want not found", err)
+	}
+}

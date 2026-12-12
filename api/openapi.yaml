@@ -268,6 +268,7 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
         '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
         '501': {$ref: '#/components/responses/NotImplemented'}
@@ -443,6 +444,8 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
         '501': {$ref: '#/components/responses/NotImplemented'}
@@ -478,6 +481,8 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
         '501': {$ref: '#/components/responses/NotImplemented'}
@@ -514,6 +519,7 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
         '503': {$ref: '#/components/responses/Unavailable'}
@@ -1779,9 +1785,10 @@ components:
         application/problem+json:
           schema: {$ref: '#/components/schemas/Problem'}
     RangeNotSatisfiable:
-      description: '`416 range_not_satisfiable`.'
+      description: '`416 range_not_satisfiable`, with `Content-Range: bytes */<size>`.'
       headers:
         Cache-Control: {$ref: '#/components/headers/NoStore'}
+        Content-Range: {$ref: '#/components/headers/ContentRange'}
       content:
         application/problem+json:
           schema: {$ref: '#/components/schemas/Problem'}
@@ -1817,7 +1824,7 @@ components:
           schema: {$ref: '#/components/schemas/Problem'}
     Unavailable:
       description: |
-        A 503 problem: `backend_unavailable`, or `budget_exhausted` (the upload buffer budget is full; `Retry-After: 1`).
+        A 503 problem: `backend_unavailable` (also a route timeout, and a store that throttled the request, which carries `Retry-After: 1`), or `budget_exhausted` (the upload buffer budget is full; `Retry-After: 1`).
       headers:
         Cache-Control: {$ref: '#/components/headers/NoStore'}
         Retry-After: {$ref: '#/components/headers/RetryAfter'}

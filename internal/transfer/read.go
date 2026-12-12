@@ -32,6 +32,9 @@ func (s *Service) Get(ctx context.Context, be backend.Backend, k key.Key, rr Rea
 		// A stale validator means the range was never asked of this object:
 		// serve it whole (C31). A matching one keeps the 416.
 		info, herr := be.Head(ctx, k, backend.Conditions{})
+		if errors.Is(herr, backend.ErrNotFound) {
+			return nil, herr // deleted since: a missing object is a 404, not a 416.
+		}
 		if herr != nil || ifRangeMatches(rr.IfRange, info) {
 			return nil, err
 		}

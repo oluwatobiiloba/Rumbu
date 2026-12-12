@@ -12,6 +12,7 @@ import (
 	"github.com/oluwatobiiloba/rumbu/internal/audit"
 	"github.com/oluwatobiiloba/rumbu/internal/auth"
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
+	"github.com/oluwatobiiloba/rumbu/internal/listing"
 	"github.com/oluwatobiiloba/rumbu/internal/obs"
 	"github.com/oluwatobiiloba/rumbu/internal/transfer"
 )
@@ -26,6 +27,10 @@ type Deps struct {
 	Metrics   *obs.Metrics
 	Readiness *Readiness
 	Version   string
+	// Timeouts are the route deadlines; a zero field takes its default.
+	Timeouts Timeouts
+	// Listing serves the list route (wired in Task 9).
+	Listing *listing.Service
 	// NewID returns a fresh request id. Nil means a UUIDv7.
 	NewID func() string
 }
@@ -40,6 +45,8 @@ type server struct {
 	readiness *Readiness
 	version   string
 	newID     func() string
+	timeouts  Timeouts
+	listing   *listing.Service
 }
 
 func newV7() string { return uuid.Must(uuid.NewV7()).String() }
@@ -48,6 +55,7 @@ func newServer(d Deps) *server {
 	s := &server{
 		stores: d.Stores, verifier: d.Verifier, transfer: d.Transfer, audit: d.Audit, log: d.Log,
 		m: d.Metrics, readiness: d.Readiness, version: d.Version, newID: d.NewID,
+		timeouts: d.Timeouts.withDefaults(), listing: d.Listing,
 	}
 	if s.newID == nil {
 		s.newID = newV7
@@ -78,8 +86,8 @@ func New(d Deps) http.Handler {
 		const objects = "/v1/stores/{store}/objects/*"
 		r.Put(objects, s.putObject)
 		r.Get(objects, s.getObject)
-		r.Head(objects, s.headObject)
-		r.Delete(objects, s.deleteObject)
+		r.With(s.withTimeout("headObject", s.timeouts.Object)).Head(objects, s.headObject)
+		r.With(s.withTimeout("deleteObject", s.timeouts.Object)).Delete(objects, s.deleteObject)
 	})
 	return r
 }

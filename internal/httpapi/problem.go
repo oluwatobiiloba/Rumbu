@@ -106,10 +106,22 @@ func writeProblem(w http.ResponseWriter, r *http.Request, c Code, detail string)
 		c, e = CodeInternal, catalogue[CodeInternal]
 		detail = "An internal error occurred."
 	}
+	writeProblemStatus(w, r, c, e.Status, detail)
+}
+
+// writeProblemStatus is writeProblem for a code the catalogue lists with two
+// statuses: requires_index is a 400 for a listing and a 501 for a copy or
+// flip over 5 GB. status must be one the spec lists for the code.
+func writeProblemStatus(w http.ResponseWriter, r *http.Request, c Code, status int, detail string) {
+	e, ok := catalogue[c]
+	if !ok {
+		c, e, status = CodeInternal, catalogue[CodeInternal], http.StatusInternalServerError
+		detail = "An internal error occurred."
+	}
 	body, err := json.Marshal(problem{
 		Type:      "urn:rumbu:problem:" + string(c),
 		Title:     e.Title,
-		Status:    e.Status,
+		Status:    status,
 		Code:      c,
 		Detail:    detail,
 		RequestID: requestIDFrom(r.Context()),
@@ -124,6 +136,6 @@ func writeProblem(w http.ResponseWriter, r *http.Request, c Code, detail string)
 	if c == CodeBudgetExhausted {
 		h.Set("Retry-After", "1")
 	}
-	w.WriteHeader(e.Status)
+	w.WriteHeader(status)
 	_, _ = w.Write(body)
 }

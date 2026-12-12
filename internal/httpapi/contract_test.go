@@ -59,17 +59,19 @@ func (s *syncBuf) Reset() {
 
 // harness is a fully wired server over memfake for the tests in this package.
 type harness struct {
-	t       *testing.T
-	h       http.Handler
-	mem     *memfake.Fake
-	audit   *syncBuf
-	logs    *syncBuf
-	metrics *obs.Metrics
-	ready   *Readiness
-	apiKey  string
-	deps    Deps
-	entries []auth.Entry
-	limits  transfer.Limits
+	t        *testing.T
+	h        http.Handler
+	mem      *memfake.Fake
+	other    *memfake.Fake
+	timeouts Timeouts
+	audit    *syncBuf
+	logs     *syncBuf
+	metrics  *obs.Metrics
+	ready    *Readiness
+	apiKey   string
+	deps     Deps
+	entries  []auth.Entry
+	limits   transfer.Limits
 }
 
 func newHarness(t *testing.T) *harness {
@@ -84,10 +86,10 @@ func newHarness(t *testing.T) *harness {
 		t.Fatal(err)
 	}
 	hn := &harness{
-		t: t, mem: memfake.New(), audit: &syncBuf{}, logs: &syncBuf{}, metrics: obs.NewMetrics(), apiKey: apiKey,
+		t: t, mem: memfake.New(), other: memfake.New(), audit: &syncBuf{}, logs: &syncBuf{}, metrics: obs.NewMetrics(), apiKey: apiKey,
 		limits: transfer.DefaultLimits(),
 		entries: []auth.Entry{{
-			ID: id, Hash: hash, Scopes: []auth.Scope{auth.ObjectsRead, auth.ObjectsWrite, auth.ObjectsDelete}, All: true,
+			ID: id, Hash: hash, Scopes: []auth.Scope{auth.ObjectsRead, auth.ObjectsWrite, auth.ObjectsDelete}, All: true, AllStores: true,
 		}},
 	}
 	hn.limits.AcquireWait = 50 * time.Millisecond
@@ -109,12 +111,18 @@ func (hn *harness) rebuild() {
 	if err != nil {
 		hn.t.Fatal(err)
 	}
+	log := obs.NewLogger(hn.logs, slog.LevelDebug)
+	// The hooks mirror cmd/rumbu/serve.go, which owns them in production.
+	hooks := transfer.Hooks{
+		PostWriteUnverified: func(op string) { log.Warn("write result unverified", slog.String("op", op)) },
+	}
 	hn.deps = Deps{
-		Stores:    map[string]backend.Backend{"files": hn.mem},
+		Stores:    map[string]backend.Backend{"files": hn.mem, "other": hn.other},
 		Verifier:  v,
-		Transfer:  transfer.NewService(transfer.NewBudget(hn.limits, transfer.Hooks{}), hn.limits, newV7),
+		Transfer:  transfer.NewService(transfer.NewBudget(hn.limits, hooks), hn.limits, newV7),
 		Audit:     audit.NewLogger(hn.audit, "r1", false, time.Now),
-		Log:       obs.NewLogger(hn.logs, slog.LevelDebug),
+		Log:       log,
+		Timeouts:  hn.timeouts,
 		Metrics:   hn.metrics,
 		Readiness: hn.ready,
 		Version:   "0.0.0-test",
@@ -292,7 +300,8 @@ func checkProblemResponse(t *testing.T, resp reply, body []byte) {
 		t.Error("problem carries instance")
 	}
 	_, hasRetry := resp.Header["Retry-After"]
-	if want := m["code"] == "budget_exhausted"; hasRetry != want {
+	// backend_unavailable carries Retry-After only when the store throttled.
+	if want := m["code"] == "budget_exhausted"; hasRetry != want && (!hasRetry || m["code"] != "backend_unavailable") {
 		t.Errorf("Retry-After present = %v, want %v for code %v", hasRetry, want, m["code"])
 	}
 	if hasRetry && resp.Header.Get("Retry-After") != "1" {

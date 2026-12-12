@@ -18,6 +18,7 @@ type Metrics struct {
 	UploadsInFlight prometheus.Gauge
 	UploadsAborted  *prometheus.CounterVec
 
+	RouteTimeouts   *prometheus.CounterVec
 	ListGuardTrips  *prometheus.CounterVec
 	ListOmittedKeys *prometheus.CounterVec
 }
@@ -51,6 +52,9 @@ func NewMetrics() *Metrics {
 		UploadsAborted: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "rumbu_uploads_aborted_total", Help: "Uploads aborted, by reason.",
 		}, []string{"reason"}),
+		RouteTimeouts: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "rumbu_route_timeouts_total", Help: "Requests ended by their route timeout, by OpenAPI operationId.",
+		}, []string{"route"}),
 		ListGuardTrips: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "rumbu_list_guard_trips_total", Help: "Provider list walks stopped by a guard, by store and guard.",
 		}, []string{"store", "guard"}),
@@ -63,7 +67,7 @@ func NewMetrics() *Metrics {
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 		m.HTTPRequests, m.HTTPDuration, m.BackendRequests, m.StoreDegraded,
 		m.BufferInUse, m.BudgetExhausted, m.UploadsInFlight, m.UploadsAborted,
-		m.ListGuardTrips, m.ListOmittedKeys,
+		m.RouteTimeouts, m.ListGuardTrips, m.ListOmittedKeys,
 		prometheus.NewGaugeFunc(prometheus.GaugeOpts{
 			Name: "rumbu_process_max_rss_bytes", Help: "Peak resident set size of the process in bytes.",
 		}, func() float64 { return float64(MaxRSSBytes()) }),

@@ -33,6 +33,8 @@ type reqInfo struct {
 	store string
 	key   key.Key
 	isObj bool
+	// route is the operationId a withTimeout route set, for the timeout metric.
+	route string
 	// gone is set when the client closed the request before an answer: nothing
 	// is written, and the access log and metrics record status 499.
 	gone bool

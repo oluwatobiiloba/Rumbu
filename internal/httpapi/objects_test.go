@@ -53,7 +53,7 @@ func (hn *harness) addKey(scopes []auth.Scope, prefixes ...string) string {
 	if err != nil {
 		hn.t.Fatal(err)
 	}
-	hn.entries = append(hn.entries, auth.Entry{ID: id, Hash: hash, Scopes: scopes, Prefixes: prefixes, All: len(prefixes) == 0})
+	hn.entries = append(hn.entries, auth.Entry{ID: id, Hash: hash, Scopes: scopes, Prefixes: prefixes, All: len(prefixes) == 0, AllStores: true})
 	hn.rebuild()
 	return "Bearer " + apiKey
 }
@@ -252,10 +252,11 @@ func TestRangeAndConditions(t *testing.T) {
 		t.Errorf("Content-Range %q Content-Length %q", g.Header.Get("Content-Range"), g.Header.Get("Content-Length"))
 	}
 
-	before := len(hn.mem.Calls())
+	// bytes=-0 never reaches a Get: one HEAD gives the size for Content-Range.
+	before := hn.mem.Calls()
 	hn.wantProblem(hn.obj(http.MethodGet, objBase+"r", nil, "Range", "bytes=-0"), 416, "range_not_satisfiable")
-	if got := len(hn.mem.Calls()); got != before {
-		t.Errorf("bytes=-0 made %d backend calls", got-before)
+	if got := hn.mem.Calls()[len(before):]; len(got) != 1 || got[0] != "Head" {
+		t.Errorf("bytes=-0 made calls %v, want one Head", got)
 	}
 
 	if m := hn.obj(http.MethodGet, objBase+"r", nil, "Range", "bytes=0-1,3-4"); m.Status != 200 || string(m.Body) != data {

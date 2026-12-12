@@ -66,6 +66,23 @@ func backendResult(err error) string {
 	}
 }
 
+// readDeadlineFailed logs, at most once per Service (the transfer package
+// calls it once), that the connection refused a read deadline: slow uploads
+// are then not cut off. Only the error's type is logged, never its text.
+func readDeadlineFailed(log *slog.Logger) func(error) {
+	return func(err error) {
+		log.Warn("read deadline unsupported; slow uploads are not cut off", slog.String("error_type", fmt.Sprintf("%T", err)))
+	}
+}
+
+// postWriteUnverified logs a write the store accepted but could not confirm.
+// The client still gets its 201. The line carries the operation, never a key.
+func postWriteUnverified(log *slog.Logger) func(string) {
+	return func(op string) {
+		log.Warn("write result unverified", slog.String("op", op))
+	}
+}
+
 // inflight counts running handlers so shutdown can wait for them.
 type inflight struct {
 	wg sync.WaitGroup
@@ -142,7 +159,9 @@ func serve(ctx context.Context, environ []string, configFile string, stdout, std
 			// Only the error's type: the message could carry driver detail.
 			log.Warn("multipart abort failed", slog.String("error_type", fmt.Sprintf("%T", err)))
 		},
-		InFlight: func(n int) { m.UploadsInFlight.Set(float64(n)) },
+		InFlight:            func(n int) { m.UploadsInFlight.Set(float64(n)) },
+		ReadDeadlineFailed:  readDeadlineFailed(log),
+		PostWriteUnverified: postWriteUnverified(log),
 	})
 	svc := transfer.NewService(budget, limits, func() string { return uuid.Must(uuid.NewV7()).String() })
 
@@ -176,6 +195,7 @@ func serve(ctx context.Context, environ []string, configFile string, stdout, std
 	handler := &inflight{h: httpapi.New(httpapi.Deps{
 		Stores: stores, Verifier: verifier, Transfer: svc, Audit: aud, Log: log,
 		Metrics: m, Readiness: ready, Version: version,
+		Timeouts: httpapi.Timeouts(cfg.Server.Timeouts),
 	})}
 	srv := &http.Server{
 		Handler:           handler,

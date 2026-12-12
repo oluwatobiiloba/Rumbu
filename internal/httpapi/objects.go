@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -70,10 +71,11 @@ func objectKey(r *http.Request) (key.Key, error) {
 	return key.Parse(raw)
 }
 
-// prepare runs steps 2 to 6 of the check order: scope, store, key grammar,
-// reserved prefix and credential prefix. It answers the failure itself.
-// folderOK says whether a key that ends in "/" is acceptable.
-func (s *server) prepare(w http.ResponseWriter, r *http.Request, scope auth.Scope, folderOK bool) (*objReq, bool) {
+// prepareStore runs steps 1 to 3 of the check order for a route with no key:
+// the principal, the scopes (all of them) and the store. A store that does
+// not exist and one the key may not use answer the same 404 (C5), and neither
+// is audited. objReq.k is unset.
+func (s *server) prepareStore(w http.ResponseWriter, r *http.Request, scopes ...auth.Scope) (*objReq, bool) {
 	p, ok := principalFrom(r.Context())
 	if !ok {
 		writeProblem(w, r, CodeInternal, "An internal error occurred.")
@@ -81,16 +83,31 @@ func (s *server) prepare(w http.ResponseWriter, r *http.Request, scope auth.Scop
 	}
 	name := chi.URLParam(r, "store")
 	be, known := s.stores[name]
-	if !p.Has(scope) {
+	usable := known && p.AllowsStore(name)
+	for _, scope := range scopes {
+		if p.Has(scope) {
+			continue
+		}
 		store := ""
-		if known {
-			store = name // an unknown store name is client input; it stays out of the audit line.
+		if usable {
+			store = name // a store name is client input until it is known and allowed; it stays out of the audit line.
 		}
 		s.deny(w, r, s.record(r, p, "", "", "", store), CodeScopeMissing, "The API key lacks the "+string(scope)+" scope.")
 		return nil, false
 	}
-	if !known {
+	if !usable {
 		writeProblem(w, r, CodeNotFound, "No such store.")
+		return nil, false
+	}
+	return &objReq{p: p, store: name, be: be}, true
+}
+
+// prepare runs steps 2 to 6 of the check order: scope, store, key grammar,
+// reserved prefix and credential prefix. It answers the failure itself.
+// folderOK says whether a key that ends in "/" is acceptable.
+func (s *server) prepare(w http.ResponseWriter, r *http.Request, scope auth.Scope, folderOK bool) (*objReq, bool) {
+	o, ok := s.prepareStore(w, r, scope)
+	if !ok {
 		return nil, false
 	}
 	k, err := objectKey(r)
@@ -98,17 +115,46 @@ func (s *server) prepare(w http.ResponseWriter, r *http.Request, scope auth.Scop
 		writeProblem(w, r, CodeInvalidKey, "The object key is not valid.")
 		return nil, false
 	}
-	setObject(r, name, k)
-	o := &objReq{p: p, store: name, be: be, k: k}
+	setObject(r, o.store, k)
+	o.k = k
 	if k.IsReserved() {
 		s.deny(w, r, s.objRecord(r, o, "", "", ""), CodeReservedPrefix, "The key is in a reserved prefix.")
 		return nil, false
 	}
-	if !p.AllowsKey(k) {
+	if !o.p.AllowsKey(k) {
 		s.deny(w, r, s.objRecord(r, o, "", "", ""), CodePrefixNotAllowed, "The API key may not use this key.")
 		return nil, false
 	}
 	return o, true
+}
+
+// requireCap answers 501 capability_not_supported when the store lacks the
+// named capability (a field of backend.Capabilities). A non-empty event also
+// gets an outcome:error audit record, as the operation was refused after the
+// caller was entitled to it.
+func (s *server) requireCap(w http.ResponseWriter, r *http.Request, o *objReq, flag string, event string) bool {
+	if hasCap(o.be.Capabilities(), flag) {
+		return true
+	}
+	if event != "" {
+		s.audit.Emit(s.record(r, o.p, event, audit.OutcomeError, string(CodeCapabilityNotSupported), o.store))
+	}
+	writeProblem(w, r, CodeCapabilityNotSupported, "The store does not support this operation.")
+	return false
+}
+
+func hasCap(c backend.Capabilities, flag string) bool {
+	switch flag {
+	case "ListContinuation":
+		return c.ListContinuation
+	case "ServerSideCopy":
+		return c.ServerSideCopy
+	case "CopyReplaceMetadata":
+		return c.CopyReplaceMetadata
+	case "ConditionalCopy":
+		return c.ConditionalCopy
+	}
+	return false
 }
 
 // problemFor maps a service error to its problem code and a fixed detail.
@@ -132,7 +178,7 @@ func problemFor(err error) (Code, string) {
 		return CodePreconditionFailed, "A precondition failed."
 	case errors.Is(err, backend.ErrRangeNotSatisfiable):
 		return CodeRangeNotSatisfiable, "The range cannot be satisfied."
-	case errors.Is(err, backend.ErrUnavailable):
+	case errors.Is(err, backend.ErrUnavailable), errors.Is(err, backend.ErrThrottled):
 		return CodeBackendUnavailable, "The storage backend is unavailable."
 	}
 	return CodeInternal, "An internal error occurred."
@@ -145,11 +191,15 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, o *objReq, event s
 	// net/http cancels the request context on any failed body read, a timeout
 	// or a malformed chunk included, and those two still get their answer.
 	bodyErr := errors.Is(err, transfer.ErrClientTimeout) || errors.Is(err, transfer.ErrBodyBroken)
-	if r.Context().Err() != nil && !bodyErr {
+	timedOut := routeTimedOut(r.Context())
+	if errors.Is(err, transfer.ErrClientGone) || (r.Context().Err() != nil && !bodyErr && !timedOut) {
 		markGone(r)
 		return
 	}
 	code, detail := problemFor(err)
+	if timedOut {
+		code, detail = CodeBackendUnavailable, "The request took too long."
+	}
 	status := catalogue[code].Status
 	switch {
 	case code == CodeVisibilityAboveCeiling || code == CodeClassCannotBeLowered:
@@ -160,13 +210,31 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, o *objReq, event s
 	case status >= 500, event == audit.EventObjectWrite && (code == CodeClientTimeout || code == CodePayloadTooLarge):
 		s.audit.Emit(s.objRecord(r, o, event, audit.OutcomeError, string(code)))
 	}
-	if status >= 500 {
+	switch {
+	case timedOut:
+		s.routeTimeout(r)
+	case status >= 500:
 		s.logFailure(r, code, err)
 	}
 	if code == CodeClientTimeout {
 		w.Header().Set("Connection", "close")
 	}
+	if errors.Is(err, backend.ErrThrottled) {
+		w.Header().Set("Retry-After", "1")
+	}
 	writeProblem(w, r, code, detail)
+}
+
+// routeTimeout counts and logs a request that its route timeout ended. The
+// route is an operationId; the line carries no key.
+func (s *server) routeTimeout(r *http.Request) {
+	route := "unknown"
+	if i := infoFrom(r.Context()); i != nil && i.route != "" {
+		route = i.route
+	}
+	s.m.RouteTimeouts.WithLabelValues(route).Inc()
+	s.log.LogAttrs(r.Context(), slog.LevelWarn, "route timeout",
+		slog.String("request_id", requestIDFrom(r.Context())), slog.String("route", route))
 }
 
 // logFailure writes one ERROR line for a 5xx answer. A backend error carries
@@ -192,8 +260,13 @@ func notModified(w http.ResponseWriter, err error) bool {
 	}
 	h := w.Header()
 	var be *backend.Error
-	if errors.As(err, &be) && be.ETag != "" {
-		h.Set("ETag", be.ETag)
+	if errors.As(err, &be) {
+		if be.ETag != "" {
+			h.Set("ETag", be.ETag)
+		}
+		if !be.LastModified.IsZero() {
+			h.Set("Last-Modified", be.LastModified.UTC().Format(http.TimeFormat))
+		}
 	}
 	h.Set("Cache-Control", "private, no-store")
 	w.WriteHeader(http.StatusNotModified)
@@ -287,7 +360,7 @@ func (s *server) getObject(w http.ResponseWriter, r *http.Request) {
 	br, res := transfer.ParseRange(r.Header.Get("Range"))
 	switch res {
 	case transfer.RangeUnsatisfiable:
-		writeProblem(w, r, CodeRangeNotSatisfiable, "The range cannot be satisfied.")
+		s.rangeNotSatisfiable(w, r, o)
 		return
 	case transfer.RangeOK:
 		rr.Range, rr.RangeSet = br, true
@@ -296,6 +369,10 @@ func (s *server) getObject(w http.ResponseWriter, r *http.Request) {
 	obj, err := s.transfer.Get(r.Context(), o.be, o.k, rr)
 	if err != nil {
 		if notModified(w, err) {
+			return
+		}
+		if errors.Is(err, backend.ErrRangeNotSatisfiable) {
+			s.rangeNotSatisfiable(w, r, o)
 			return
 		}
 		s.fail(w, r, o, audit.EventObjectRead, err)
@@ -312,12 +389,18 @@ func (s *server) getObject(w http.ResponseWriter, r *http.Request) {
 	}
 	h.Set("Content-Length", strconv.FormatInt(length, 10))
 	w.WriteHeader(status)
-	_, copyErr := io.Copy(w, obj.Body)
+	// Each write gets its own deadline, so a client that stops reading is
+	// cut off after WriteIdle however large the object is (C7).
+	rc := http.NewResponseController(w)
+	src := &trackReader{r: obj.Body}
+	_, copyErr := io.Copy(idleWriter{w: w, rc: rc, idle: s.timeouts.WriteIdle}, src)
+	_ = rc.SetWriteDeadline(time.Time{})
 
 	// Bytes have left the proxy, so a classified read is audited even if the
 	// client dropped part-way. A read of class none is audited only when the
-	// backend failed mid-stream.
-	gone := copyErr != nil && r.Context().Err() != nil
+	// backend failed mid-stream. A copy that failed while the backend body
+	// was still readable failed on the client's side (C30).
+	gone := copyErr != nil && (src.err == nil || r.Context().Err() != nil)
 	if gone {
 		markGone(r)
 	}
@@ -332,6 +415,48 @@ func (s *server) getObject(w http.ResponseWriter, r *http.Request) {
 		rec.Outcome, rec.Reason = audit.OutcomeError, string(CodeBackendUnavailable)
 	}
 	s.audit.Emit(rec)
+}
+
+// rangeNotSatisfiable answers 416 with Content-Range: bytes */<size>. The size
+// comes from a HEAD; a missing object is a 404 and any other failure is the
+// HEAD's own.
+func (s *server) rangeNotSatisfiable(w http.ResponseWriter, r *http.Request, o *objReq) {
+	size, err := s.transfer.Size(r.Context(), o.be, o.k)
+	if err != nil {
+		s.fail(w, r, o, audit.EventObjectRead, err)
+		return
+	}
+	w.Header().Set("Content-Range", "bytes */"+strconv.FormatInt(size, 10))
+	writeProblem(w, r, CodeRangeNotSatisfiable, "The range cannot be satisfied.")
+}
+
+// idleWriter sets a fresh write deadline before every write. A deadline that
+// cannot be set (a writer without the feature) is not an error: the copy
+// then runs as it did without one.
+type idleWriter struct {
+	w    io.Writer
+	rc   *http.ResponseController
+	idle time.Duration
+}
+
+func (iw idleWriter) Write(p []byte) (int, error) {
+	_ = iw.rc.SetWriteDeadline(time.Now().Add(iw.idle))
+	return iw.w.Write(p)
+}
+
+// trackReader remembers the first read error that is not io.EOF, to tell a
+// failing backend from a failing client write.
+type trackReader struct {
+	r   io.Reader
+	err error
+}
+
+func (t *trackReader) Read(p []byte) (int, error) {
+	n, err := t.r.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) && t.err == nil {
+		t.err = err
+	}
+	return n, err
 }
 
 // headObject is HEAD /v1/stores/{store}/objects/{key}. It is not audited.

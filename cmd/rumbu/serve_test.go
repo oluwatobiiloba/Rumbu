@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -437,5 +438,42 @@ func TestShutdownClosesDrivers(t *testing.T) {
 	}
 	if got := closed.Load(); got != 1 {
 		t.Fatalf("Close called %d times, want 1", got)
+	}
+}
+
+// An accepted-but-unverified write still answers 201, and the production
+// hooks log the WARN (controller ruling 1).
+func TestServeWarnsOnUnverifiedWrite(t *testing.T) {
+	n := startNode(t)
+	n.fake.Unverified("Put", true)
+	resp := n.req(t, http.MethodPut, "/v1/stores/files/objects/u.txt", strings.NewReader("hello"))
+	_ = resp.Body.Close()
+	if resp.StatusCode != 201 {
+		t.Fatalf("PUT = %d", resp.StatusCode)
+	}
+	var found map[string]any
+	for _, l := range n.out.lines(t) {
+		if l["msg"] == "write result unverified" {
+			found = l
+		}
+	}
+	if found == nil || found["level"] != "WARN" || found["op"] != "Put" {
+		t.Fatalf("no WARN line for the unverified write: %s", n.out.String())
+	}
+	if strings.Contains(n.out.String(), "u.txt") {
+		t.Error("a log line carries the raw key")
+	}
+}
+
+func TestReadDeadlineFailedHookLogsTypeOnly(t *testing.T) {
+	var buf syncBuf
+	log := slog.New(slog.NewJSONHandler(&buf, nil))
+	readDeadlineFailed(log)(errors.New("SENTINEL-DETAIL"))
+	l := buf.lines(t)
+	if len(l) != 1 || l[0]["level"] != "WARN" || l[0]["error_type"] != "*errors.errorString" {
+		t.Fatalf("lines = %v", l)
+	}
+	if strings.Contains(buf.String(), "SENTINEL-DETAIL") {
+		t.Error("the error text was logged")
 	}
 }
