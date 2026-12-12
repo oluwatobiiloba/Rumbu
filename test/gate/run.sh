@@ -62,26 +62,62 @@ for _ in $(seq 1 60); do
 done
 [ -n "$ready" ] || { echo "rumbu did not become ready" >&2; exit 1; }
 
+# The report is written even when a step fails, so each step records its own result.
+set +e
 go test -tags gate -count=1 -v -timeout 45m ./test/gate/
+GATE_RC=$?
 go run -tags bench ./test/bench
+BENCH_RC=$?
+set -e
+
+ok() { [ "$1" = 0 ] && echo true || echo false; }
+FAIL=0
+check() { [ "$1" = true ] || FAIL=1; }
 
 OOM=$(docker inspect -f '{{.State.OOMKilled}}' "$NAME")
 RUNNING=$(docker inspect -f '{{.State.Running}}' "$NAME")
-[ "$OOM" = false ] || { echo "container was OOM killed" >&2; exit 1; }
-[ "$RUNNING" = true ] || { echo "container is not running" >&2; exit 1; }
+MEM=$(docker inspect -f '{{.HostConfig.Memory}}' "$NAME")
+SWAP=$(docker inspect -f '{{.HostConfig.MemorySwap}}' "$NAME")
+OOM_OK=false; [ "$OOM" = false ] && OOM_OK=true
+RUN_OK=false; [ "$RUNNING" = true ] && RUN_OK=true
+LIMITS_OK=false; { [ "$MEM" = "$LIMIT" ] && [ "$SWAP" = "$LIMIT" ]; } && LIMITS_OK=true
 
-RSS=$(curl -fs "$RUMBU_GATE_URL/metrics" | awk '$1=="rumbu_process_max_rss_bytes"{printf "%d", $2}')
+RSS=$(curl -fs "$RUMBU_GATE_URL/metrics" | awk '$1=="rumbu_process_max_rss_bytes"{printf "%d", $2}' || true)
+REQUIRE=${REQUIRE_MEMORY_PEAK:-0}
+RSS_OK=true
+if [ -z "$RSS" ]; then
+  echo "rumbu_process_max_rss_bytes could not be scraped"
+  RSS=null
+  [ "$REQUIRE" = 1 ] && RSS_OK=false
+fi
+
 PEAK=null
+PEAK_STATE=skipped
+PEAK_OK=true
 PEAKFILE=/sys/fs/cgroup/system.slice/docker-$ID.scope/memory.peak
 if [ -r "$PEAKFILE" ]; then
   PEAK=$(cat "$PEAKFILE")
   echo "cgroup memory.peak = $PEAK bytes (limit $LIMIT)"
-  [ "$PEAK" -lt "$LIMIT" ] || { echo "memory.peak $PEAK is not below $LIMIT" >&2; exit 1; }
+  if [ "$PEAK" -lt "$LIMIT" ]; then PEAK_STATE=pass; else PEAK_STATE=fail; PEAK_OK=false; fi
+elif [ "$REQUIRE" = 1 ]; then
+  echo "FAIL: $PEAKFILE not present and REQUIRE_MEMORY_PEAK=1" >&2
+  PEAK_STATE=missing; PEAK_OK=false
 else
   echo "skip: $PEAKFILE not present (not cgroup v2 with the systemd driver); memory.peak left null"
 fi
-echo "rumbu_process_max_rss_bytes = ${RSS:-unknown}"
+echo "rumbu_process_max_rss_bytes = $RSS"
 
-printf '{\n  "memory_limit_bytes": %s,\n  "oom_killed": %s,\n  "memory_peak_bytes": %s,\n  "rumbu_process_max_rss_bytes": %s,\n  "cases": %s\n}\n' \
-  "$LIMIT" "$OOM" "$PEAK" "${RSS:-null}" "$(cat "$OUT/gate-cases.json")" >"$OUT/gate-report.json"
-echo "gate ok; report in $OUT/gate-report.json"
+CASES=$(cat "$OUT/gate-cases.json" 2>/dev/null || true)
+[ -n "$CASES" ] || CASES='[]'
+echo "retries after 503 per case:"
+printf '%s' "$CASES" | grep -oE '"name":"[^"]+"|"retries_after_503":[0-9]+' | paste - - | sed 's/"name":"\([^"]*\)"[[:space:]]*"retries_after_503":/  \1: /' || true
+
+GATE_OK=$(ok "$GATE_RC"); BENCH_OK=$(ok "$BENCH_RC")
+printf '{\n  "memory_limit_bytes": %s,\n  "oom_killed": %s,\n  "memory_peak_bytes": %s,\n  "rumbu_process_max_rss_bytes": %s,\n  "checks": {\n    "gate_tests_passed": %s,\n    "bench_ran": %s,\n    "not_oom_killed": %s,\n    "still_running": %s,\n    "host_config_memory_and_swap_128m": %s,\n    "memory_peak_below_limit": "%s",\n    "rss_scraped_or_not_required": %s\n  },\n  "cases": %s\n}\n' \
+  "$LIMIT" "$OOM" "$PEAK" "$RSS" "$GATE_OK" "$BENCH_OK" "$OOM_OK" "$RUN_OK" "$LIMITS_OK" "$PEAK_STATE" "$RSS_OK" "$CASES" >"$OUT/gate-report.json"
+echo "report written to $OUT/gate-report.json"
+
+for v in "$GATE_OK" "$BENCH_OK" "$OOM_OK" "$RUN_OK" "$LIMITS_OK" "$PEAK_OK" "$RSS_OK"; do check "$v"; done
+[ "$LIMITS_OK" = true ] || echo "FAIL: HostConfig.Memory=$MEM MemorySwap=$SWAP, want $LIMIT for both" >&2
+[ "$FAIL" = 0 ] || { echo "gate FAILED (see $OUT/gate-report.json)" >&2; exit 1; }
+echo "gate ok"

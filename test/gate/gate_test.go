@@ -17,21 +17,26 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 )
 
-const (
-	mib = 1 << 20
-	// maxAttempts bounds retries of a whole upload after 503 budget_exhausted, which the
-	// contract answers with Retry-After: 1. Retries are recorded in the report.
-	maxAttempts = 6
-)
+const mib = 1 << 20
+
+// contendedAttempts bounds whole-upload retries after 503 budget_exhausted in the one case that
+// exceeds the 64 MiB budget (16 x 64 MiB, ADR 0013: uploads "share it by waiting"). Each retry
+// first waits for the server's Retry-After. Six attempts leave five waits of about 1 s each; the
+// 16 uploads need only 2 x 8 MiB each in flight over a 64 MiB budget, so contention clears in
+// seconds. Every other case allows exactly one attempt: any 503 there fails the gate.
+const contendedAttempts = 6
 
 type caseResult struct {
 	Name    string  `json:"name"`
@@ -117,10 +122,11 @@ func seedHash(seed byte, size int64) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// put streams size bytes with no Content-Length (chunked, so an unknown-length upload) and
-// retries the whole upload on 503. It returns the number of retries.
-func (c *client) put(ctx context.Context, k string, seed byte, size int64) (int, error) {
-	for attempt := 0; attempt < maxAttempts; attempt++ {
+// put streams size bytes with no Content-Length (chunked, so an unknown-length upload). On 503
+// it waits for Retry-After and retries the whole upload, up to attempts tries in total. It
+// returns the number of retries used.
+func (c *client) put(ctx context.Context, k string, seed byte, size int64, attempts int) (int, error) {
+	for attempt := 0; attempt < attempts; attempt++ {
 		req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.url(k), io.NopCloser(newPRNG(seed, size)))
 		if err != nil {
 			return attempt, err
@@ -138,12 +144,23 @@ func (c *client) put(ctx context.Context, k string, seed byte, size int64) (int,
 		case http.StatusOK, http.StatusCreated, http.StatusNoContent:
 			return attempt, nil
 		case http.StatusServiceUnavailable:
-			time.Sleep(time.Second)
+			if attempt == attempts-1 {
+				return attempt, fmt.Errorf("PUT 503 (attempt %d of %d), no retry left", attempt+1, attempts)
+			}
+			wait := time.Second
+			if secs, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && secs > 0 {
+				wait = time.Duration(secs) * time.Second
+			}
+			select {
+			case <-time.After(wait):
+			case <-ctx.Done():
+				return attempt, ctx.Err()
+			}
 		default:
 			return attempt, fmt.Errorf("PUT status %d", resp.StatusCode)
 		}
 	}
-	return maxAttempts, errors.New("PUT still 503 budget_exhausted after retries")
+	return attempts, errors.New("PUT failed")
 }
 
 // verify streams the object back and compares its SHA-256 and length.
@@ -203,7 +220,7 @@ func (c *client) status(ctx context.Context, k string) (int, error) {
 }
 
 // runUploads uploads n objects of size bytes concurrently, then verifies each one.
-func runUploads(t *testing.T, name string, n int, size int64) {
+func runUploads(t *testing.T, name string, n int, size int64, attempts int) {
 	t.Helper()
 	c := newClient(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Minute)
@@ -228,7 +245,7 @@ func runUploads(t *testing.T, name string, n int, size int64) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			r, err := c.put(ctx, keys[i], byte(i+1), size) //nolint:gosec // n <= 16
+			r, err := c.put(ctx, keys[i], byte(i+1), size, attempts) //nolint:gosec // n <= 16
 			retries[i] = r
 			errs[i] = err
 		}()
@@ -256,28 +273,30 @@ func runUploads(t *testing.T, name string, n int, size int64) {
 	t.Logf("%s: %d x %d MiB in %.1fs, %d retries after 503", name, n, size/mib, res.Seconds, total)
 }
 
-func TestS5MP1GiB(t *testing.T)     { runUploads(t, "TestS5MP1GiB", 1, 1024*mib) }
-func TestS5MP4x256MiB(t *testing.T) { runUploads(t, "TestS5MP4x256MiB", 4, 256*mib) }
-func TestS5MP16x64MiB(t *testing.T) { runUploads(t, "TestS5MP16x64MiB", 16, 64*mib) }
+func TestS5MP1GiB(t *testing.T)     { runUploads(t, "TestS5MP1GiB", 1, 1024*mib, 1) }
+func TestS5MP4x256MiB(t *testing.T) { runUploads(t, "TestS5MP4x256MiB", 4, 256*mib, 1) }
+func TestS5MP16x64MiB(t *testing.T) { runUploads(t, "TestS5MP16x64MiB", 16, 64*mib, contendedAttempts) }
 
-// cutReader yields size bytes of PRNG data, then cancels the request context, which is how a
-// client that drops mid-upload looks to the server.
+// cutReader yields size bytes of PRNG data, then blocks until ctx ends. The test cancels ctx once
+// it has seen the multipart upload open, which is how a client that drops mid-upload looks to the
+// server. left reports the bytes not yet delivered; 0 proves the cut point was reached.
 type cutReader struct {
-	src    io.Reader
-	cancel context.CancelFunc
-	left   int64
+	src  io.Reader
+	ctx  context.Context
+	left atomic.Int64
 }
 
 func (r *cutReader) Read(b []byte) (int, error) {
-	if r.left <= 0 {
-		r.cancel()
-		return 0, context.Canceled
+	left := r.left.Load()
+	if left <= 0 {
+		<-r.ctx.Done()
+		return 0, r.ctx.Err()
 	}
-	if int64(len(b)) > r.left {
-		b = b[:r.left]
+	if int64(len(b)) > left {
+		b = b[:left]
 	}
 	n, err := r.src.Read(b)
-	r.left -= int64(n)
+	r.left.Add(-int64(n))
 	return n, err
 }
 
@@ -294,8 +313,10 @@ func garageClient(t *testing.T) (*s3.Client, string) {
 	}), getenv(t, "RUMBU_COMPAT_GARAGE_BUCKET")
 }
 
-// TestS5Abort: the client drops at 300 MiB. Afterwards there is no object, and the bucket has no
-// multipart upload for the key.
+// TestS5Abort: the client drops at 300 MiB. It proves that (1) the cut point was reached, (2) the
+// client error is context.Canceled, (3) a multipart upload was open before the drop, and then that
+// (4) Garage holds no object (SDK HeadObject NotFound), (5) Rumbu answers GET 404 and (6) no
+// multipart upload is left for the key.
 func TestS5Abort(t *testing.T) {
 	c := newClient(t)
 	sdk, bucket := garageClient(t)
@@ -312,10 +333,20 @@ func TestS5Abort(t *testing.T) {
 		defer cancel()
 		c.delete(bg, k)
 	})
+	list := func() []types.MultipartUpload {
+		out, err := sdk.ListMultipartUploads(context.Background(), &s3.ListMultipartUploadsInput{
+			Bucket: aws.String(bucket), Prefix: aws.String(k),
+		})
+		if err != nil {
+			t.Fatalf("ListMultipartUploads: %v", err)
+		}
+		return out.Uploads
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	body := &cutReader{src: newPRNG(9, 1024*mib), cancel: cancel, left: 300 * mib}
+	body := &cutReader{src: newPRNG(9, 1024*mib), ctx: ctx}
+	body.left.Store(300 * mib)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.url(k), io.NopCloser(body))
 	if err != nil {
 		t.Fatal(err)
@@ -323,28 +354,50 @@ func TestS5Abort(t *testing.T) {
 	req.ContentLength = -1
 	req.Header.Set("Authorization", "Bearer "+c.key)
 	req.Header.Set("Content-Type", "application/octet-stream")
+
+	// Drop only once all 300 MiB went out and a multipart upload is open for the key.
+	seen := make(chan error, 1)
+	go func() {
+		deadline := time.Now().Add(2 * time.Minute)
+		for time.Now().Before(deadline) {
+			if body.left.Load() == 0 && len(list()) > 0 {
+				seen <- nil
+				cancel()
+				return
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+		seen <- errors.New("no open multipart upload seen after the 300 MiB cut")
+		cancel()
+	}()
+
 	resp, err := c.http.Do(req)
 	if err == nil {
 		_ = resp.Body.Close()
 		t.Fatalf("PUT unexpectedly completed with status %d", resp.StatusCode)
 	}
+	if serr := <-seen; serr != nil {
+		t.Fatal(serr)
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("PUT error is not context.Canceled: %v", err)
+	}
+	if left := body.left.Load(); left != 0 {
+		t.Fatalf("cut point not reached: %d bytes left of 300 MiB", left)
+	}
 
 	// The server aborts the multipart upload within its 30 s abort deadline; poll for it.
 	deadline := time.Now().Add(90 * time.Second)
-	for {
-		out, err := sdk.ListMultipartUploads(context.Background(), &s3.ListMultipartUploadsInput{
-			Bucket: aws.String(bucket), Prefix: aws.String(k),
-		})
-		if err != nil {
-			t.Fatalf("ListMultipartUploads: %v", err)
-		}
-		if len(out.Uploads) == 0 {
-			break
-		}
+	for n := len(list()); n > 0; n = len(list()) {
 		if time.Now().After(deadline) {
-			t.Fatalf("%d multipart upload(s) still open for the key after 90s", len(out.Uploads))
+			t.Fatalf("%d multipart upload(s) still open for the key after 90s", n)
 		}
 		time.Sleep(time.Second)
+	}
+	_, herr := sdk.HeadObject(context.Background(), &s3.HeadObjectInput{Bucket: aws.String(bucket), Key: aws.String(k)})
+	var nf *types.NotFound
+	if !errors.As(herr, &nf) {
+		t.Fatalf("Garage HeadObject after abort: want NotFound, got %v", herr)
 	}
 	code, err := c.status(context.Background(), k)
 	if err != nil {
@@ -353,5 +406,5 @@ func TestS5Abort(t *testing.T) {
 	if code != http.StatusNotFound {
 		t.Fatalf("GET after abort: status %d, want 404", code)
 	}
-	t.Logf("abort cleaned up in %.1fs", time.Since(start).Seconds())
+	t.Logf("abort proven in %.1fs", time.Since(start).Seconds())
 }

@@ -92,6 +92,8 @@ jobs:
       - name: Build the image
         run: docker buildx build --load -t rumbu:ci .
       - name: Memory gate, S5 cases and benchmark (128 MiB container)
+        env:
+          REQUIRE_MEMORY_PEAK: "1"
         run: bash test/gate/run.sh
       - name: Upload the gate and benchmark reports
         if: always()
@@ -101,6 +103,7 @@ jobs:
           path: |
             test/gate/out/gate-report.json
             test/gate/out/bench.json
+            test/gate/out/gate-cases.json
           if-no-files-found: warn
 
   compat:

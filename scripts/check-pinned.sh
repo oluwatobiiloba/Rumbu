@@ -15,7 +15,9 @@ for f in .github/workflows/*.yml .github/workflows/*.yaml; do
     [[ "$ref" =~ @[0-9a-f]{40}$ ]] || bad "$f" "$n" "uses not pinned to a 40-hex SHA: $ref"
   done < <(grep -nE '^[[:space:]-]*uses:' "$f")
   while IFS=: read -r n line; do
-    [[ "$line" == *@sha256:* ]] || bad "$f" "$n" "workflow image not pinned by @sha256: ${line}"
+    ref=$(printf '%s' "$line" | sed -E 's/^[[:space:]-]*image:[[:space:]]*//; s/[[:space:]]*#.*$//; s/^["'"'"']//; s/["'"'"']$//')
+    case "$ref" in '${{'*) continue ;; esac
+    [[ "$ref" =~ @sha256:[0-9a-f]{64}$ ]] || bad "$f" "$n" "workflow image not pinned by @sha256:<64 hex>: $ref"
   done < <(grep -nE '^[[:space:]-]*image:[[:space:]]*[^[:space:]#]' "$f")
 done
 
