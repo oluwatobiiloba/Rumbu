@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -88,13 +90,8 @@ func (s *server) batchDeleteObjects(w http.ResponseWriter, r *http.Request) {
 	}
 
 	outcomes := s.transfer.DeleteMany(r.Context(), o.be, todo)
-	if r.Context().Err() != nil {
-		if !routeTimedOut(r.Context()) {
-			markGone(r)
-			return
-		}
-		s.routeTimeout(r)
-	}
+	// Every outcome is audited whatever became of the request: a delete that
+	// happened always has its line (C29).
 	n := 0
 	for i, it := range items {
 		if it.code != "" {
@@ -103,16 +100,27 @@ func (s *server) batchDeleteObjects(w http.ResponseWriter, r *http.Request) {
 		out := outcomes[n]
 		n++
 		if out.Err != nil {
-			code, _ := problemFor(out.Err)
-			if code != CodeBackendUnavailable {
-				code = CodeInternal
+			code := CodeBackendUnavailable // also for a delete the context cut short: its state is unconfirmed.
+			if !errors.Is(out.Err, context.Canceled) && !errors.Is(out.Err, context.DeadlineExceeded) {
+				if c, _ := problemFor(out.Err); c != CodeBackendUnavailable {
+					code = CodeInternal
+				}
+				s.logFailure(r, code, out.Err)
 			}
 			items[i].code = code
-			s.logFailure(r, code, out.Err)
 			s.audit.Emit(s.keyRecordEvent(r, o, it.k, audit.EventObjectDelete, audit.OutcomeError, string(code)))
 			continue
 		}
 		s.auditDelete(r, o, it.k, out.Existing)
+	}
+	if r.Context().Err() != nil {
+		if !routeTimedOut(r.Context()) {
+			markGone(r)
+			return
+		}
+		s.routeTimeout(r)
+		writeProblem(w, r, CodeBackendUnavailable, "The request took too long.")
+		return
 	}
 
 	res, err := batchResultJSON(items)

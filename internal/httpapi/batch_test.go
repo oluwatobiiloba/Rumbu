@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/oluwatobiiloba/rumbu/internal/audit"
 	"github.com/oluwatobiiloba/rumbu/internal/auth"
@@ -144,4 +147,87 @@ func TestBatchDeletePerKeyBackendError(t *testing.T) {
 	if _, _, ok := hn.mem.Object("b"); !ok {
 		t.Error("b was deleted")
 	}
+}
+
+// cutShort is a backend whose Delete of "c" waits until "a" and "b" are
+// deleted, then runs onReady and waits for the request context to end.
+type cutShort struct {
+	*memfake.Fake
+	done    *sync.WaitGroup
+	onReady func()
+}
+
+func (f cutShort) Delete(ctx context.Context, k key.Key) error {
+	if k.Raw() != "c" {
+		err := f.Fake.Delete(ctx, k)
+		f.done.Done()
+		return err
+	}
+	f.done.Wait()
+	if f.onReady != nil {
+		f.onReady()
+	}
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+// checkCutShort checks one object.delete line per key: a and b allowed, c an
+// error with reason backend_unavailable.
+func checkCutShort(t *testing.T, hn *harness) {
+	t.Helper()
+	byKey := map[any]map[string]any{}
+	for _, l := range hn.onlyAudit(3) {
+		if l["event"] != audit.EventObjectDelete {
+			t.Errorf("audit = %v", l)
+		}
+		byKey[l["key_hmac"]] = l
+	}
+	for _, k := range []string{"a", "b"} {
+		if l := byKey[hmacOf(t, k)]; l == nil || l["outcome"] != "allow" {
+			t.Errorf("%s line = %v", k, l)
+		}
+	}
+	if l := byKey[hmacOf(t, "c")]; l == nil || l["outcome"] != "error" || l["reason"] != "backend_unavailable" {
+		t.Errorf("c line = %v", l)
+	}
+}
+
+func TestBatchDeleteClientGoneAuditsEveryKey(t *testing.T) {
+	hn := newHarness(t)
+	for _, k := range []string{"a", "b", "c"} {
+		hn.put(k, "x")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var wg sync.WaitGroup
+	wg.Add(2)
+	hn.deps.Stores["files"] = cutShort{hn.mem, &wg, cancel}
+	hn.h = New(hn.deps)
+	hn.audit.Reset()
+	hn.logs.Reset()
+	b, _ := json.Marshal(map[string][]string{"keys": {"a", "b", "c"}})
+	r := hn.objCtx(ctx, http.MethodPost, "/v1/stores/files/batch-delete", b, "Content-Type", "application/json")
+	if len(r.Body) != 0 {
+		t.Errorf("a response was written: %d %q", r.Status, r.Body)
+	}
+	if !strings.Contains(hn.logs.String(), `"status":499`) {
+		t.Errorf("access log has no 499: %s", hn.logs.String())
+	}
+	checkCutShort(t, hn)
+}
+
+func TestBatchDeleteRouteTimeoutAuditsEveryKey(t *testing.T) {
+	hn := newHarness(t)
+	hn.timeouts.BatchDelete = 100 * time.Millisecond
+	hn.rebuild()
+	for _, k := range []string{"a", "b", "c"} {
+		hn.put(k, "x")
+	}
+	var wg sync.WaitGroup
+	wg.Add(2)
+	hn.deps.Stores["files"] = cutShort{hn.mem, &wg, nil}
+	hn.h = New(hn.deps)
+	hn.audit.Reset()
+	hn.wantProblem(hn.batch([]string{"a", "b", "c"}), 503, "backend_unavailable")
+	checkCutShort(t, hn)
 }
