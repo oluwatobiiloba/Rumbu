@@ -2,10 +2,10 @@ package httpapi
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/netip"
-	"runtime/debug"
 	"strconv"
 	"time"
 
@@ -33,6 +33,9 @@ type reqInfo struct {
 	store string
 	key   key.Key
 	isObj bool
+	// gone is set when the client closed the request before an answer: nothing
+	// is written, and the access log and metrics record status 499.
+	gone bool
 }
 
 func infoFrom(ctx context.Context) *reqInfo {
@@ -67,7 +70,8 @@ func (s *server) requestID(next http.Handler) http.Handler {
 }
 
 // recoverer turns a handler panic into 500 internal. http.ErrAbortHandler is
-// passed through, as net/http expects.
+// passed through, as net/http expects. It logs only the type of the panic
+// value: the value and the stack can carry a key or a body fragment.
 func (s *server) recoverer(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
@@ -80,8 +84,7 @@ func (s *server) recoverer(next http.Handler) http.Handler {
 			}
 			s.log.ErrorContext(r.Context(), "handler panic",
 				slog.String("request_id", requestIDFrom(r.Context())),
-				slog.Any("panic", rec),
-				slog.String("stack", string(debug.Stack())))
+				slog.String("panic_type", fmt.Sprintf("%T", rec)))
 			if info := infoFrom(r.Context()); info != nil && info.ww.Status() == 0 {
 				writeProblem(w, r, CodeInternal, "An internal error occurred.")
 			}
@@ -100,7 +103,19 @@ func routePattern(r *http.Request) string {
 	return unmatched
 }
 
+// markGone records that the client closed the request.
+func markGone(r *http.Request) {
+	if i := infoFrom(r.Context()); i != nil {
+		i.gone = true
+	}
+}
+
+const statusClientClosed = 499
+
 func statusOf(info *reqInfo) int {
+	if info.gone {
+		return statusClientClosed
+	}
 	if st := info.ww.Status(); st != 0 {
 		return st
 	}

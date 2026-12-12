@@ -76,20 +76,10 @@ func New(d Deps) http.Handler {
 	r.Group(func(r chi.Router) {
 		r.Use(s.authn)
 		const objects = "/v1/stores/{store}/objects/*"
-		r.Put(objects, s.objectStub)
-		r.Get(objects, s.objectStub)
-		r.Head(objects, s.objectStub)
-		r.Delete(objects, s.objectStub)
+		r.Put(objects, s.putObject)
+		r.Get(objects, s.getObject)
+		r.Head(objects, s.headObject)
+		r.Delete(objects, s.deleteObject)
 	})
 	return r
-}
-
-// objectStub stands in for the Task 10 object handlers: an authenticated
-// request reaches it, and it answers 404 without touching a backend.
-func (s *server) objectStub(w http.ResponseWriter, r *http.Request) {
-	if _, ok := principalFrom(r.Context()); !ok {
-		writeProblem(w, r, CodeInternal, "An internal error occurred.")
-		return
-	}
-	writeProblem(w, r, CodeNotFound, "Object handlers are not wired yet.")
 }

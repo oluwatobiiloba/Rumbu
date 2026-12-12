@@ -205,9 +205,6 @@ func TestAuthenticatedObjectRouteReachesHandler(t *testing.T) {
 			t.Errorf("%s: valid key refused", m)
 		}
 	}
-	if len(hn.mem.Calls()) != 0 {
-		t.Error("core stub called the backend")
-	}
 }
 
 // notYetImplemented lists the spec operations the alpha.1 core does not
@@ -217,7 +214,7 @@ func TestAuthenticatedObjectRouteReachesHandler(t *testing.T) {
 var notYetImplemented = map[string]string{
 	"patchObjectMetadata":  "0.1.0-alpha.2",
 	"listObjects":          "0.1.0-alpha.2",
-	"createObject":         "0.1.0-alpha.2",
+	"createObject":         "0.1.0-alpha.3",
 	"copyObject":           "0.1.0-alpha.2",
 	"moveObject":           "0.1.0-alpha.2",
 	"batchDeleteObjects":   "0.1.0-alpha.2",
@@ -271,6 +268,15 @@ func TestRoutesMatchSpec(t *testing.T) {
 	if len(notYetImplemented) != 19 {
 		t.Fatalf("notYetImplemented has %d entries, want 19", len(notYetImplemented))
 	}
+	specIDs := map[string]bool{}
+	for _, id := range specOps {
+		specIDs[id] = true
+	}
+	for id := range notYetImplemented {
+		if !specIDs[id] {
+			t.Errorf("notYetImplemented lists %s, which is not a spec operationId", id)
+		}
+	}
 	for _, id := range specOps {
 		if _, nyi := notYetImplemented[id]; !registered[id] && !nyi {
 			t.Errorf("spec operation %s is neither registered nor listed as not yet implemented", id)
@@ -296,11 +302,14 @@ func TestAccessLog(t *testing.T) {
 		if _, ok := m["event"]; ok {
 			t.Error("application log line has a top-level event")
 		}
-		if _, ok := m["store"]; ok {
-			t.Errorf("store set without setObject: %s", ln)
-		}
-		if _, ok := m["key"]; ok {
-			t.Errorf("key set without setObject: %s", ln)
+		_, hasStore := m["store"]
+		k, hasKey := m["key"].(string)
+		if isObj := m["route"] == "/v1/stores/{store}/objects/*"; isObj {
+			if !hasStore || !strings.HasPrefix(k, "hmac:") {
+				t.Errorf("object line lacks store or key HMAC: %s", ln)
+			}
+		} else if hasStore || hasKey {
+			t.Errorf("store or key set off the object route: %s", ln)
 		}
 		for _, f := range []string{"request_id", "method", "route", "status", "bytes_out", "duration_ms", "client_ip"} {
 			if _, ok := m[f]; !ok {

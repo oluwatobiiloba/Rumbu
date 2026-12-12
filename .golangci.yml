@@ -23,7 +23,10 @@ linters:
     exhaustive:
       default-signifies-exhaustive: false
     forbidigo:
+      analyze-types: true
       forbid:
+        - pattern: '^key\.Key\.Raw$'
+          msg: "Key.Raw is for internal/key, internal/backend and internal/httpapi/render.go only (ADR 0008)"
         - pattern: '^io\.ReadAll$'
           msg: "stream bodies; use http.MaxBytesReader for small JSON (overview §7)"
         - pattern: '^ioutil\.'
@@ -35,3 +38,12 @@ linters:
               desc: "no unsafe, overview §8"
             - pkg: github.com/pkg/errors
               desc: "use the standard library errors package"
+  exclusions:
+    rules:
+      # Key.Raw is allowed in the key package, the backends and the renderer.
+      - path: 'internal/(key|backend)/|internal/httpapi/render\.go'
+        linters: [forbidigo]
+        text: 'Key\.Raw'
+      # Ruling R-a: tests may use io.ReadAll and Key.Raw.
+      - path: '_test\.go'
+        linters: [forbidigo]

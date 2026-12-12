@@ -128,4 +128,4 @@ Where the ADRs are silent, the simplest option was chosen. These are the choices
 - `?key=` is dropped; the key is in the path (ADR 0007). The generated-key and form upload is
   `POST /v1/stores/{store}/objects?prefix=`.
 - Store names use `^[a-z][a-z0-9]*(-[a-z0-9]+)*$` (ADR 0015).
-- No `libopenapi-validator`: the tests import only `github.com/pb33f/libopenapi`.
+- Contract tests use `libopenapi-validator` (tests only, C4): every handler-test response is validated against this spec.

@@ -28,6 +28,7 @@ import (
 	"github.com/oluwatobiiloba/rumbu/internal/backend/memfake"
 	"github.com/oluwatobiiloba/rumbu/internal/key"
 	"github.com/oluwatobiiloba/rumbu/internal/obs"
+	"github.com/oluwatobiiloba/rumbu/internal/transfer"
 )
 
 const specFile = "../../api/openapi.yaml"
@@ -67,6 +68,8 @@ type harness struct {
 	ready   *Readiness
 	apiKey  string
 	deps    Deps
+	entries []auth.Entry
+	limits  transfer.Limits
 }
 
 func newHarness(t *testing.T) *harness {
@@ -80,13 +83,14 @@ func newHarness(t *testing.T) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v, err := auth.NewVerifier([]auth.Entry{{
-		ID: id, Hash: hash, Scopes: []auth.Scope{auth.ObjectsRead, auth.ObjectsWrite, auth.ObjectsDelete}, All: true,
-	}})
-	if err != nil {
-		t.Fatal(err)
+	hn := &harness{
+		t: t, mem: memfake.New(), audit: &syncBuf{}, logs: &syncBuf{}, metrics: obs.NewMetrics(), apiKey: apiKey,
+		limits: transfer.DefaultLimits(),
+		entries: []auth.Entry{{
+			ID: id, Hash: hash, Scopes: []auth.Scope{auth.ObjectsRead, auth.ObjectsWrite, auth.ObjectsDelete}, All: true,
+		}},
 	}
-	hn := &harness{t: t, mem: memfake.New(), audit: &syncBuf{}, logs: &syncBuf{}, metrics: obs.NewMetrics(), apiKey: apiKey}
+	hn.limits.AcquireWait = 50 * time.Millisecond
 	hn.ready = NewReadiness(map[string]Checker{"files": hn.mem}, func(store string, degraded bool) {
 		val := 0.0
 		if degraded {
@@ -94,9 +98,21 @@ func newHarness(t *testing.T) *harness {
 		}
 		hn.metrics.StoreDegraded.WithLabelValues(store).Set(val)
 	})
+	hn.rebuild()
+	return hn
+}
+
+// rebuild wires the server from the harness fields: entries and limits.
+func (hn *harness) rebuild() {
+	hn.t.Helper()
+	v, err := auth.NewVerifier(hn.entries)
+	if err != nil {
+		hn.t.Fatal(err)
+	}
 	hn.deps = Deps{
 		Stores:    map[string]backend.Backend{"files": hn.mem},
 		Verifier:  v,
+		Transfer:  transfer.NewService(transfer.NewBudget(hn.limits, transfer.Hooks{}), hn.limits, newV7),
 		Audit:     audit.NewLogger(hn.audit, "r1", false, time.Now),
 		Log:       obs.NewLogger(hn.logs, slog.LevelDebug),
 		Metrics:   hn.metrics,
@@ -104,7 +120,6 @@ func newHarness(t *testing.T) *harness {
 		Version:   "0.0.0-test",
 	}
 	hn.h = New(hn.deps)
-	return hn
 }
 
 // do serves one request and returns the response and its body. checkContract
