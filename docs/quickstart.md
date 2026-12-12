@@ -16,12 +16,15 @@ export S3_SECRET_ACCESS_KEY=...
 
 `rumbu apikey new` prints a key and its stored hash. The key is shown once; Rumbu only ever holds the hash.
 
+Every store names a preset with `RUMBU_STORES__<NAME>__PRESET` (`aws`, `b2`, `custom`, `garage`, `gcs`, `r2` or `seaweedfs`). A store without one refuses startup. This guide uses `garage`.
+
 <!-- quickstart:start -->
 ```sh
 eval "$(docker run --rm ghcr.io/oluwatobiiloba/rumbu:0.1.0-alpha.1 apikey new)"
 
 docker run -d --name rumbu -p 127.0.0.1:8080:8080 \
   -e RUMBU_DEV=true \
+  -e RUMBU_STORES__FILES__PRESET=garage \
   -e RUMBU_STORES__FILES__ENDPOINT="$S3_ENDPOINT" \
   -e RUMBU_STORES__FILES__REGION="$S3_REGION" \
   -e RUMBU_STORES__FILES__BUCKET="$S3_BUCKET" \

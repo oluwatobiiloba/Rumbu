@@ -333,14 +333,16 @@ func TestS5Abort(t *testing.T) {
 		defer cancel()
 		c.delete(bg, k)
 	})
-	list := func() []types.MultipartUpload {
+	// list never touches t: the poller goroutine below calls it, and only the test goroutine may
+	// call t.Fatalf.
+	list := func() ([]types.MultipartUpload, error) {
 		out, err := sdk.ListMultipartUploads(context.Background(), &s3.ListMultipartUploadsInput{
 			Bucket: aws.String(bucket), Prefix: aws.String(k),
 		})
 		if err != nil {
-			t.Fatalf("ListMultipartUploads: %v", err)
+			return nil, fmt.Errorf("ListMultipartUploads: %w", err)
 		}
-		return out.Uploads
+		return out.Uploads, nil
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -355,15 +357,25 @@ func TestS5Abort(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer "+c.key)
 	req.Header.Set("Content-Type", "application/octet-stream")
 
-	// Drop only once all 300 MiB went out and a multipart upload is open for the key.
+	// Drop only once all 300 MiB went out and a multipart upload is open for the key. A list error
+	// is sent on the channel and cancels the request, so the test fails at once instead of
+	// waiting out the PUT.
 	seen := make(chan error, 1)
 	go func() {
 		deadline := time.Now().Add(2 * time.Minute)
 		for time.Now().Before(deadline) {
-			if body.left.Load() == 0 && len(list()) > 0 {
-				seen <- nil
-				cancel()
-				return
+			if body.left.Load() == 0 {
+				ups, err := list()
+				if err != nil {
+					seen <- err
+					cancel()
+					return
+				}
+				if len(ups) > 0 {
+					seen <- nil
+					cancel()
+					return
+				}
 			}
 			time.Sleep(200 * time.Millisecond)
 		}
@@ -388,9 +400,16 @@ func TestS5Abort(t *testing.T) {
 
 	// The server aborts the multipart upload within its 30 s abort deadline; poll for it.
 	deadline := time.Now().Add(90 * time.Second)
-	for n := len(list()); n > 0; n = len(list()) {
+	for {
+		ups, err := list()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(ups) == 0 {
+			break
+		}
 		if time.Now().After(deadline) {
-			t.Fatalf("%d multipart upload(s) still open for the key after 90s", n)
+			t.Fatalf("%d multipart upload(s) still open for the key after 90s", len(ups))
 		}
 		time.Sleep(time.Second)
 	}

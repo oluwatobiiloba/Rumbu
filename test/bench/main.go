@@ -2,7 +2,7 @@
 
 // Command bench records the alpha.1 throughput and latency baseline (overview 7.8): 50 x 1 MiB
 // and 5 x 64 MiB PUT and GET, through Rumbu and directly to Garage with the AWS SDK. It sets no
-// threshold; it only writes bench.json.
+// threshold; it only writes bench.json. With -compare it compares bench.json files of two images.
 package main
 
 import (
@@ -10,6 +10,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"math/rand/v2"
@@ -94,7 +96,57 @@ func timed(n int, op func(i int) error) ([]time.Duration, time.Duration) {
 	return lat, time.Since(start)
 }
 
+// runCompare is `bench -compare old.json[,old2.json...] new.json[,...] -max 0.15 -out bench-compare.json`.
+// Each side is a comma-separated list of bench.json files (the median of 3 runs per image). It
+// exits 1 when the comparison fails.
+func runCompare(args []string) {
+	fs := flag.NewFlagSet("compare", flag.ExitOnError)
+	maxDrop := fs.Float64("max", 0.15, "largest tolerated relative throughput-share drop or RSS growth")
+	out := fs.String("out", "bench-compare.json", "where to write the result")
+	// The two positional lists come first, so flags after them are parsed from the rest.
+	var pos []string
+	for len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		pos, args = append(pos, args[0]), args[1:]
+	}
+	must(fs.Parse(args))
+	if len(pos) != 2 {
+		must(errors.New("usage: bench -compare old.json[,...] new.json[,...] [-max 0.15] [-out bench-compare.json]"))
+	}
+	load := func(list string) []Run {
+		var runs []Run
+		for _, f := range strings.Split(list, ",") {
+			b, err := os.ReadFile(f) //nolint:gosec // operator-supplied path
+			must(err)
+			var r Run
+			must(json.Unmarshal(b, &r))
+			runs = append(runs, r)
+		}
+		return runs
+	}
+	res, err := Compare(load(pos[0]), load(pos[1]), *maxDrop)
+	must(err)
+	b, err := json.MarshalIndent(res, "", "  ")
+	must(err)
+	must(os.WriteFile(*out, append(b, '\n'), 0o600)) //nolint:gosec // operator-supplied path
+	for _, c := range res.Shares {
+		fmt.Printf("compare %s %s: share %.3f -> %.3f (drop %+.1f%%) pass=%t\n", c.Size, c.Op, c.OldShare, c.NewShare, c.Drop*100, c.Pass)
+	}
+	if res.RSS != nil {
+		fmt.Printf("compare rss: %.0f -> %.0f bytes (growth %+.1f%%) pass=%t\n", res.RSS.Old, res.RSS.New, res.RSS.Growth*100, res.RSS.Pass)
+	} else {
+		fmt.Println("compare rss:", res.RSSNote)
+	}
+	fmt.Printf("compare pass=%t (max %.2f), written to %s\n", res.Pass, res.Max, *out)
+	if !res.Pass {
+		os.Exit(1)
+	}
+}
+
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "-compare" {
+		runCompare(os.Args[2:])
+		return
+	}
 	base, key := env("RUMBU_GATE_URL"), env("RUMBU_GATE_API_KEY")
 	out := os.Getenv("GATE_OUT")
 	if out == "" {
