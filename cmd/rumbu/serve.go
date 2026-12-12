@@ -23,6 +23,7 @@ import (
 	"github.com/oluwatobiiloba/rumbu/internal/config"
 	"github.com/oluwatobiiloba/rumbu/internal/httpapi"
 	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbu/internal/netx"
 	"github.com/oluwatobiiloba/rumbu/internal/obs"
 	"github.com/oluwatobiiloba/rumbu/internal/transfer"
 )
@@ -151,6 +152,7 @@ func serve(ctx context.Context, environ []string, stdout, stderr io.Writer, hook
 		_, _ = fmt.Fprintf(stderr, "rumbu: cannot listen on %s\n", cfg.Server.Addr)
 		return exitFailure
 	}
+	ln = netx.Listener(ln)
 	if hooks.listening != nil {
 		hooks.listening(ln.Addr().String())
 	}
