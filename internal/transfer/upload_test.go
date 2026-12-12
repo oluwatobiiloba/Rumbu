@@ -801,3 +801,76 @@ func TestAbortFailedHook(t *testing.T) {
 		t.Errorf("AbortFailed got %v", got)
 	}
 }
+
+func TestKnownLengthEOFAtFirstPartBoundaryIsBroken(t *testing.T) {
+	be := memfake.New()
+	s, b := newSvc(testLimits(), Hooks{})
+	body, _ := patterned(8 * mib) // exactly one part, then EOF with the last data
+	r := iotest.DataErrReader(oneReader(body))
+	_, err := s.Put(context.Background(), be, mustKey(t, "b1"), r, 20*mib, "", access.WriteRequest{}, nil)
+	if !errors.Is(err, ErrBodyBroken) {
+		t.Fatalf("err = %v", err)
+	}
+	if contains(be.Calls(), "Put") || b.InUse() != 0 {
+		t.Errorf("calls=%v inuse=%d", be.Calls(), b.InUse())
+	}
+	if _, _, ok := be.Object("b1"); ok {
+		t.Error("truncated object stored")
+	}
+}
+
+func TestKnownLengthEOFAtLaterPartBoundaryAborts(t *testing.T) {
+	be := memfake.New()
+	s, b := newSvc(testLimits(), Hooks{})
+	body, _ := patterned(16 * mib)
+	r := iotest.DataErrReader(oneReader(body))
+	_, err := s.Put(context.Background(), be, mustKey(t, "b2"), r, 20*mib, "", access.WriteRequest{}, nil)
+	if !errors.Is(err, ErrBodyBroken) {
+		t.Fatalf("err = %v", err)
+	}
+	if be.OpenUploads() != 0 || contains(be.Calls(), "CompleteMultipart") || b.InUse() != 0 {
+		t.Errorf("open=%d calls=%v inuse=%d", be.OpenUploads(), be.Calls(), b.InUse())
+	}
+	if _, _, ok := be.Object("b2"); ok {
+		t.Error("truncated object stored")
+	}
+}
+
+// Waiting for budget must not be charged to the client's read deadline.
+func TestAcquireWaitNotChargedToReadDeadline(t *testing.T) {
+	fake := memfake.New()
+	l := testLimits()
+	l.BudgetBytes = 16 * mib
+	l.AcquireWait = 2 * time.Second
+	l.PartReadTimeout = 300 * time.Millisecond
+	s, _ := newSvc(l, Hooks{})
+	release := fake.Block("UploadPart")
+	doneA, cancelA := startBlocked(t, s, fake, fake, "a")
+	defer cancelA()
+	go func() { time.Sleep(600 * time.Millisecond); release() }() // B waits longer than its read timeout
+	d := &dlRec{}
+	body, _ := patterned(20 * mib)
+	rd := &expiring{Reader: oneReader(body), dlRec: d}
+	if _, err := s.Put(context.Background(), fake, mustKey(t, "b"), rd, -1, "", access.WriteRequest{}, rd); err != nil {
+		t.Fatalf("B: %v", err)
+	}
+	if err := <-doneA; err != nil {
+		t.Fatalf("A: %v", err)
+	}
+}
+
+// expiring fails reads with os.ErrDeadlineExceeded once the armed deadline passed.
+type expiring struct {
+	io.Reader
+	*dlRec
+}
+
+func (e *expiring) Read(p []byte) (int, error) {
+	e.mu.Lock()
+	dl := e.dl
+	e.mu.Unlock()
+	if !dl.IsZero() && time.Now().After(dl) {
+		return 0, os.ErrDeadlineExceeded
+	}
+	return e.Reader.Read(p)
+}

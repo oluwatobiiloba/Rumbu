@@ -298,12 +298,18 @@ func (u *upload) readPart(ctx context.Context, number int) (part, bool, error) {
 	if u.known() {
 		limit = min(limit, u.size-u.consumed)
 	}
+	// The deadline covers only the time spent reading: it is armed before the
+	// peek and again before the fill (after the waits), and disarmed on return
+	// so a stale one cannot fire during the backend call.
+	arm := func() {
+		if u.rd != nil {
+			_ = u.rd.SetReadDeadline(time.Now().Add(u.s.l.PartReadTimeout))
+		}
+	}
 	if u.rd != nil {
-		_ = u.rd.SetReadDeadline(time.Now().Add(u.s.l.PartReadTimeout))
-		// Disarm as soon as the reads are done: a stale deadline would fire
-		// during the backend call and cancel the request.
 		defer func() { _ = u.rd.SetReadDeadline(time.Time{}) }()
 	}
+	arm()
 
 	pk := getBuf(&u.s.peeks, peekSize)
 	want := min(int64(peekSize), limit)
@@ -328,7 +334,11 @@ func (u *upload) readPart(ctx context.Context, number int) (part, bool, error) {
 		u.slotHeld = true
 	}
 	if eof || int64(n) == limit {
-		ended := eof || (u.known() && u.consumed == u.size)
+		ended, err := u.ended(eof)
+		if err != nil {
+			putBuf(&u.s.peeks, pk)
+			return part{}, false, err
+		}
 		return part{data: pk[:n], free: func() { putBuf(&u.s.peeks, pk) }}, ended, nil
 	}
 
@@ -346,15 +356,32 @@ func (u *upload) readPart(ctx context.Context, number int) (part, bool, error) {
 	}()
 	copy(buf, pk[:n])
 	putBuf(&u.s.peeks, pk)
+	arm() // the waits above are not the client's time
 	m, err := readFill(u.body, buf[n:limit])
 	if err = u.readErr(err, int64(n+m) < limit); err != nil && !errors.Is(err, io.EOF) {
 		return part{}, false, err
 	}
 	u.consumed += int64(m)
 	got := n + m
-	ended := errors.Is(err, io.EOF) || (u.known() && u.consumed == u.size)
+	ended, err := u.ended(errors.Is(err, io.EOF))
+	if err != nil {
+		return part{}, false, err
+	}
 	handed = true
 	return part{data: buf[:got], free: free}, ended, nil
+}
+
+// ended says whether the body is finished once a part's reads are done. This
+// is the one place that checks a known length: EOF before size bytes, or more
+// than size bytes, is a broken body.
+func (u *upload) ended(eof bool) (bool, error) {
+	if !u.known() {
+		return eof, nil
+	}
+	if (eof && u.consumed != u.size) || u.consumed > u.size {
+		return false, ErrBodyBroken
+	}
+	return u.consumed == u.size, nil
 }
 
 // readErr classifies a body read error. A clean io.EOF stays io.EOF for an
