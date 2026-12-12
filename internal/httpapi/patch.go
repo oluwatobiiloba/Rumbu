@@ -137,7 +137,9 @@ func (s *server) patchObjectMetadata(w http.ResponseWriter, r *http.Request) {
 	if !s.requireCap(w, r, o, "CopyReplaceMetadata", audit.EventObjectWrite) {
 		return
 	}
-	res, err := s.transfer.PatchHeaders(r.Context(), o.be, o.pol, o.k, patch)
+	ctx, cancel := detached(r) // the copy finishes even when the client leaves.
+	defer cancel()
+	res, err := s.transfer.PatchHeaders(ctx, o.be, o.pol, o.k, patch)
 	if err != nil {
 		o.objectID = res.Meta.ID // "" when the object was never read: 404.
 		s.copyFail(w, r, o, audit.EventObjectWrite, err)

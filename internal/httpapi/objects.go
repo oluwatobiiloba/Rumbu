@@ -245,8 +245,8 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, o *objReq, event s
 	case isPolicyDeny(err):
 		s.deny(w, r, s.objRecord(r, o, "", "", ""), code, detail)
 		return
-	case status >= 500 && r.Method == http.MethodHead:
-		// HEAD is never audited (plan C8).
+	case status >= 500 && (r.Method == http.MethodHead || event == ""):
+		// HEAD and the access GET (no event) are never audited (plan C8, C9).
 	case status >= 500, event == audit.EventObjectWrite && (code == CodeClientTimeout || code == CodePayloadTooLarge || code == CodeWriteConflict):
 		s.audit.Emit(s.objRecord(r, o, event, audit.OutcomeError, string(code)))
 	}

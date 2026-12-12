@@ -211,8 +211,6 @@ func TestAuthenticatedObjectRouteReachesHandler(t *testing.T) {
 //
 //nolint:gosec // operation ids and release names, not credentials.
 var notYetImplemented = map[string]string{
-	"getObjectAccess":      "0.1.0-alpha.3",
-	"patchObjectAccess":    "0.1.0-alpha.3",
 	"getPublicObject":      "0.1.0-alpha.3",
 	"presignPut":           "0.1.0-beta.1",
 	"presignGet":           "0.1.0-beta.1",
@@ -258,8 +256,8 @@ func TestRoutesMatchSpec(t *testing.T) {
 	if !registered["headObject"] {
 		t.Error("HEAD is not matched to headObject")
 	}
-	if len(notYetImplemented) != 13 {
-		t.Fatalf("notYetImplemented has %d entries, want 13", len(notYetImplemented))
+	if len(notYetImplemented) != 11 {
+		t.Fatalf("notYetImplemented has %d entries, want 11", len(notYetImplemented))
 	}
 	specIDs := map[string]bool{}
 	for _, id := range specOps {

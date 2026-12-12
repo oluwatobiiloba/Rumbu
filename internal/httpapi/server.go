@@ -102,6 +102,9 @@ func New(d Deps) http.Handler {
 		r.With(s.withTimeout("listObjects", s.timeouts.List)).Get("/v1/stores/{store}/objects", s.listObjects)
 		r.With(s.withTimeout("patchObjectMetadata", s.timeouts.Object)).Patch(objects, s.patchObjectMetadata)
 		r.Post("/v1/stores/{store}/objects", s.createObject)
+		const accessPath = "/v1/stores/{store}/access/*"
+		r.With(s.withTimeout("getObjectAccess", s.timeouts.Object)).Get(accessPath, s.getObjectAccess)
+		r.With(s.withTimeout("patchObjectAccess", s.timeouts.Copy)).Patch(accessPath, s.patchObjectAccess)
 		r.With(s.withTimeout("headObject", s.timeouts.Object)).Head(objects, s.headObject)
 		r.With(s.withTimeout("deleteObject", s.timeouts.Object)).Delete(objects, s.deleteObject)
 		r.With(s.withTimeout("copyObject", s.timeouts.Copy)).Post("/v1/stores/{store}/copy", s.copyObject)

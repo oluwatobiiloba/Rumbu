@@ -83,7 +83,9 @@ func (s *server) copyOrMove(w http.ResponseWriter, r *http.Request, move bool) {
 		return
 	}
 
-	res, err := call(r.Context(), o.be, o.pol, src, dst)
+	ctx, cancel := detached(r) // the copy, and a move's delete, finish even when the client leaves.
+	defer cancel()
+	res, err := call(ctx, o.be, o.pol, src, dst)
 	if err != nil {
 		s.copyFail(w, r, o, event, err)
 		return

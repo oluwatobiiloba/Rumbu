@@ -586,6 +586,9 @@ paths:
         did not generate is `409 public_pii_needs_opaque_key`; making a `sensitive` object public is
         `409 sensitive_cannot_be_public`; a visibility above `max_visibility` is `409 visibility_above_ceiling`.
         A stale ETag that the retry does not resolve is `409 copy_conflict`. Over 5 GB it is `501 requires_index`.
+        The body is JSON of at most 16 KiB (`413`, `415`). The store needs `server_side_copy` and
+        `copy_replace_metadata` (`501 capability_not_supported`). A request that changes nothing answers `200` and
+        makes no copy. The work finishes on the server even if the client leaves.
       security:
         - apiKey: [access:write]
       requestBody:
@@ -604,6 +607,8 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
         '501': {$ref: '#/components/responses/NotImplemented'}
