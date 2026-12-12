@@ -131,11 +131,7 @@ func runCompare(args []string) {
 	for _, c := range res.Shares {
 		fmt.Printf("compare %s %s: share %.3f -> %.3f (drop %+.1f%%) pass=%t\n", c.Size, c.Op, c.OldShare, c.NewShare, c.Drop*100, c.Pass)
 	}
-	if res.RSS != nil {
-		fmt.Printf("compare rss: %.0f -> %.0f bytes (growth %+.1f%%) pass=%t\n", res.RSS.Old, res.RSS.New, res.RSS.Growth*100, res.RSS.Pass)
-	} else {
-		fmt.Println("compare rss:", res.RSSNote)
-	}
+	fmt.Printf("compare rss: %.0f -> %.0f bytes (growth %+.1f%%) pass=%t\n", res.RSS.Old, res.RSS.New, res.RSS.Growth*100, res.RSS.Pass)
 	fmt.Printf("compare pass=%t (max %.2f), written to %s\n", res.Pass, res.Max, *out)
 	if !res.Pass {
 		os.Exit(1)

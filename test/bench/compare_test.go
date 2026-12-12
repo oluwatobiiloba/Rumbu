@@ -113,6 +113,18 @@ func TestCompare(t *testing.T) {
 			t.Fatal("want an error when the old side lacks a size")
 		}
 	})
+	t.Run("missing RSS on either side is an error", func(t *testing.T) {
+		nw := three(80, 80, 50e6)
+		nw[1].PeakRSSBytes = nil
+		if _, err := Compare(old, nw, limit); err == nil || !strings.Contains(err.Error(), "rumbu_process_max_rss_bytes") {
+			t.Fatalf("want an RSS error for the new side, got %v", err)
+		}
+		od := three(80, 80, 50e6)
+		od[0].PeakRSSBytes = nil
+		if _, err := Compare(od, three(80, 80, 50e6), limit); err == nil || !strings.Contains(err.Error(), "rumbu_process_max_rss_bytes") {
+			t.Fatalf("want an RSS error for the old side, got %v", err)
+		}
+	})
 	t.Run("empty input is an error", func(t *testing.T) {
 		if _, err := Compare(nil, old, limit); err == nil {
 			t.Fatal("want an error for no old runs")

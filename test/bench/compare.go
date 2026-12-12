@@ -41,13 +41,12 @@ type P99Report struct {
 
 // Result is the outcome of Compare, written as bench-compare.json.
 type Result struct {
-	Max     float64      `json:"max"`
-	Runs    [2]int       `json:"runs_old_new"`
-	Pass    bool         `json:"pass"`
-	Shares  []ShareCheck `json:"shares"`
-	RSS     *RSSCheck    `json:"rss,omitempty"`
-	RSSNote string       `json:"rss_note,omitempty"`
-	P99     []P99Report  `json:"p99"`
+	Max    float64      `json:"max"`
+	Runs   [2]int       `json:"runs_old_new"`
+	Pass   bool         `json:"pass"`
+	Shares []ShareCheck `json:"shares"`
+	RSS    *RSSCheck    `json:"rss"`
+	P99    []P99Report  `json:"p99"`
 }
 
 var ops = []string{"put", "get"}
@@ -125,9 +124,10 @@ func collect(name string, runs []Run) (*side, error) {
 				sd.p99[k] = append(sd.p99[k], pick(s.Rumbu, op).P99ms)
 			}
 		}
-		if r.PeakRSSBytes != nil {
-			sd.rss = append(sd.rss, *r.PeakRSSBytes)
+		if r.PeakRSSBytes == nil {
+			return nil, fmt.Errorf("%s run %d has no rumbu_process_max_rss_bytes", name, i+1)
 		}
+		sd.rss = append(sd.rss, *r.PeakRSSBytes)
 	}
 	return sd, nil
 }
@@ -135,7 +135,7 @@ func collect(name string, runs []Run) (*side, error) {
 // Compare checks new against old. For each size and op the share is Rumbu throughput divided by
 // direct throughput, taken as the median over the runs of each image. It fails when a share drops
 // by more than limit (relative), or when the median rumbu_process_max_rss_bytes grows by more than
-// limit. p99 is reported only. A size present on one side only is an error.
+// limit. p99 is reported only. A size, or a missing max RSS, on either side is an error.
 func Compare(oldRuns, newRuns []Run, limit float64) (Result, error) {
 	res := Result{Max: limit, Runs: [2]int{len(oldRuns), len(newRuns)}, Pass: true}
 	o, err := collect("old", oldRuns)
@@ -178,20 +178,15 @@ func Compare(oldRuns, newRuns []Run, limit float64) (Result, error) {
 			res.P99 = append(res.P99, P99Report{Size: size, Op: op, OldMs: op99, NewMs: np99, DeltaM: np99 - op99})
 		}
 	}
-	switch {
-	case len(o.rss) == 0 || len(n.rss) == 0:
-		res.RSSNote = "rumbu_process_max_rss_bytes missing on at least one side; RSS not compared"
-	default:
-		or, nr := median(o.rss), median(n.rss)
-		if or <= 0 {
-			return res, errors.New("old rumbu_process_max_rss_bytes is not positive")
-		}
-		g := (nr - or) / or
-		c := &RSSCheck{Old: or, New: nr, Growth: g, Pass: g <= limit}
-		if !c.Pass {
-			res.Pass = false
-		}
-		res.RSS = c
+	or, nr := median(o.rss), median(n.rss)
+	if or <= 0 {
+		return res, errors.New("old rumbu_process_max_rss_bytes is not positive")
 	}
+	g := (nr - or) / or
+	c := &RSSCheck{Old: or, New: nr, Growth: g, Pass: g <= limit}
+	if !c.Pass {
+		res.Pass = false
+	}
+	res.RSS = c
 	return res, nil
 }
