@@ -16,7 +16,7 @@ const usage = `usage: rumbu [command]
 
 commands:
   serve        run the server (the default); serve --config <path> reads a YAML file
-  probe        probe a configured store's capabilities (see rumbu probe --help)
+  probe        check a store's capability flags: probe [--config <path>] <store>
   healthcheck  probe the local server's /health
   apikey new   print a new API key and its config hash
   version      print the version
@@ -24,9 +24,10 @@ commands:
 
 // Exit codes (C14).
 const (
-	exitOK      = 0
-	exitFailure = 1
-	exitUsage   = 2
+	exitOK         = 0
+	exitFailure    = 1
+	exitUsage      = 2
+	exitDifference = 3
 )
 
 func run(ctx context.Context, args, environ []string, stdout, stderr io.Writer) int {
@@ -50,6 +51,8 @@ func dispatch(ctx context.Context, args, environ []string, stdout, stderr io.Wri
 			return exitUsage
 		}
 		return serve(ctx, environ, cfgPath, stdout, stderr, hooks)
+	case cmd == "probe":
+		return probe(ctx, rest, environ, stdout, stderr, hooks)
 	case cmd == "healthcheck" && len(rest) == 0:
 		return healthcheck(ctx, environ, stderr)
 	case cmd == "apikey" && len(rest) == 1 && rest[0] == "new":
