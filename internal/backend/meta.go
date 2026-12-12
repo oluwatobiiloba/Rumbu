@@ -2,6 +2,7 @@ package backend
 
 import (
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 )
@@ -13,6 +14,7 @@ const (
 	metaKey            = "rumbu-key"
 	metaID             = "rumbu-id"
 	metaVersion        = "rumbu-v"
+	metaFilename       = "rumbu-filename"
 
 	schemaVersion = "1"
 	keyGenerated  = "generated"
@@ -125,17 +127,19 @@ type Meta struct {
 	KeyGenerated bool
 	// ID is the lowercase UUIDv7 object id, or "" when absent or malformed.
 	ID string
+	// Filename is the original file name, or "" when absent or malformed.
+	Filename string
 }
 
-// DecodeMeta reads the five names Rumbu knows from raw user metadata, fail
+// DecodeMeta reads the six names Rumbu knows from raw user metadata, fail
 // closed (ADR 0009 section 3). Names match case-insensitively, values
 // exactly, and every other name is ignored.
 func DecodeMeta(m map[string]string) Meta {
-	vals := make(map[string]string, 5)
+	vals := make(map[string]string, 6)
 	for name, v := range m {
 		n := strings.ToLower(name)
 		switch n {
-		case metaVisibility, metaClassification, metaKey, metaID, metaVersion:
+		case metaVisibility, metaClassification, metaKey, metaID, metaVersion, metaFilename:
 		default:
 			continue
 		}
@@ -151,6 +155,7 @@ func DecodeMeta(m map[string]string) Meta {
 		Class:        ParseClass(class, hasClass),
 		KeyGenerated: vals[metaKey] == keyGenerated,
 		ID:           validID(vals[metaID]),
+		Filename:     decodeFilename(vals[metaFilename]),
 	}
 	if v, ok := vals[metaVersion]; ok && v != schemaVersion {
 		out.Visibility = Private
@@ -181,5 +186,101 @@ func (m Meta) Encode() map[string]string {
 	if m.KeyGenerated {
 		out[metaKey] = keyGenerated
 	}
+	if m.Filename != "" {
+		out[metaFilename] = encodeFilename(m.Filename)
+	}
 	return out
+}
+
+// MaxMetadataBytes is the most user metadata a store accepts per object.
+const MaxMetadataBytes = 2048
+
+// MetadataSize is the sum of len(name)+len(value) over the entries.
+func MetadataSize(m map[string]string) int {
+	n := 0
+	for k, v := range m {
+		n += len(k) + len(v)
+	}
+	return n
+}
+
+// Foreign returns every entry whose name is not one of the six Rumbu names
+// (compared case-insensitively), with names as stored.
+func Foreign(m map[string]string) map[string]string {
+	out := make(map[string]string, len(m))
+	for k, v := range m {
+		switch strings.ToLower(k) {
+		case metaVisibility, metaClassification, metaKey, metaID, metaVersion, metaFilename:
+			continue
+		}
+		out[k] = v
+	}
+	return out
+}
+
+const hexUpper = "0123456789ABCDEF"
+
+// attrChar reports whether c is an RFC 8187 attr-char.
+func attrChar(c byte) bool {
+	switch {
+	case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
+		return true
+	}
+	return strings.IndexByte("!#$&+-.^_`|~", c) >= 0
+}
+
+// encodeFilename percent-encodes every byte that is not an attr-char.
+func encodeFilename(s string) string {
+	var b strings.Builder
+	for i := range len(s) {
+		if c := s[i]; attrChar(c) {
+			b.WriteByte(c)
+		} else {
+			b.WriteByte('%')
+			b.WriteByte(hexUpper[c>>4])
+			b.WriteByte(hexUpper[c&15])
+		}
+	}
+	return b.String()
+}
+
+func unhex(c byte) (byte, bool) {
+	switch {
+	case c >= '0' && c <= '9':
+		return c - '0', true
+	case c >= 'A' && c <= 'F':
+		return c - 'A' + 10, true
+	case c >= 'a' && c <= 'f':
+		return c - 'a' + 10, true
+	}
+	return 0, false
+}
+
+// decodeFilename reverses encodeFilename. Any invalid encoding gives "".
+func decodeFilename(s string) string {
+	out := make([]byte, 0, len(s))
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c == '%':
+			if i+2 >= len(s) {
+				return ""
+			}
+			hi, ok1 := unhex(s[i+1])
+			lo, ok2 := unhex(s[i+2])
+			if !ok1 || !ok2 {
+				return ""
+			}
+			out = append(out, hi<<4|lo)
+			i += 2
+		case attrChar(c):
+			out = append(out, c)
+		default:
+			return ""
+		}
+	}
+	if !utf8.Valid(out) {
+		return ""
+	}
+	return string(out)
 }

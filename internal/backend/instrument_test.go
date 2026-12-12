@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -70,5 +71,36 @@ func TestInstrument(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].op != "Delete" || !errors.Is(got[0].err, backend.ErrUnavailable) {
 		t.Fatalf("observer saw %v", got)
+	}
+}
+
+func TestInstrumentPassesListCopyCapabilities(t *testing.T) {
+	t.Parallel()
+	var ops []string
+	fake := memfake.New()
+	b := backend.Instrument(fake, func(op string, _ error, _ time.Duration) { ops = append(ops, op) })
+	ctx := context.Background()
+	src, _ := key.Parse("a/src")
+	dst, _ := key.Parse("a/dst")
+	if _, err := b.Put(ctx, src, bytes.NewReader([]byte("x")), 1, backend.PutOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Copy(ctx, src, dst, backend.CopyOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := key.ParsePrefix("a/")
+	page, err := b.List(ctx, backend.ListOptions{Prefix: p})
+	if err != nil || len(page.Objects) != 2 {
+		t.Fatalf("List = %+v, %v", page, err)
+	}
+	if b.Capabilities() != fake.Capabilities() || !b.Capabilities().ServerSideCopy {
+		t.Fatal("Capabilities must pass through")
+	}
+	if want := []string{"Put", "Copy", "List"}; !slices.Equal(ops, want) {
+		t.Fatalf("observed %v, want %v (Capabilities is not observed)", ops, want)
+	}
+	fake.Fail("List", &backend.Error{Op: "List", Kind: backend.ErrThrottled})
+	if _, err := b.List(ctx, backend.ListOptions{Prefix: p}); !errors.Is(err, backend.ErrThrottled) {
+		t.Fatalf("got %v", err)
 	}
 }

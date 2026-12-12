@@ -31,6 +31,8 @@ type Config struct {
 	PathStyle                bool
 	AccessKeyID              string
 	SecretAccessKey          string
+	// Caps says which optional operations the store supports.
+	Caps backend.Capabilities
 }
 
 // String omits the credentials so a Config never prints them.
@@ -52,6 +54,7 @@ func (c Config) LogValue() slog.Value { return slog.StringValue(c.String()) }
 type Driver struct {
 	client *awss3.Client
 	bucket string
+	caps   backend.Capabilities
 }
 
 var _ backend.Backend = (*Driver)(nil)
@@ -89,7 +92,7 @@ func newDriver(c Config, optFns ...func(*awss3.Options)) (*Driver, error) {
 		RequestChecksumCalculation: aws.RequestChecksumCalculationWhenRequired,
 		ResponseChecksumValidation: aws.ResponseChecksumValidationWhenRequired,
 	}, optFns...)
-	return &Driver{client: client, bucket: c.Bucket}, nil
+	return &Driver{client: client, bucket: c.Bucket, caps: c.Caps}, nil
 }
 
 func (d *Driver) bkt() *string { return aws.String(d.bucket) }
@@ -317,4 +320,17 @@ func (d *Driver) CheckBucket(ctx context.Context) error {
 		return me
 	}
 	return nil
+}
+
+// Capabilities returns the flags the driver was configured with.
+func (d *Driver) Capabilities() backend.Capabilities { return d.caps }
+
+// List implements backend.Backend. Not implemented yet.
+func (d *Driver) List(context.Context, backend.ListOptions) (backend.ListPage, error) {
+	return backend.ListPage{}, &backend.Error{Op: "List", Kind: backend.ErrBackend, Cause: "not implemented"}
+}
+
+// Copy implements backend.Backend. Not implemented yet.
+func (d *Driver) Copy(context.Context, key.Key, key.Key, backend.CopyOptions) (backend.ObjectInfo, error) {
+	return backend.ObjectInfo{}, &backend.Error{Op: "Copy", Kind: backend.ErrBackend, Cause: "not implemented"}
 }

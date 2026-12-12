@@ -1,6 +1,9 @@
 package backend
 
-import "errors"
+import (
+	"errors"
+	"time"
+)
 
 // Error kinds. Test with errors.Is(err, backend.ErrNotFound) and so on.
 var (
@@ -9,6 +12,13 @@ var (
 	ErrPreconditionFailed  = errors.New("precondition failed")
 	ErrRangeNotSatisfiable = errors.New("range not satisfiable")
 	ErrUnavailable         = errors.New("backend unavailable")
+	// ErrThrottled: the store asked us to slow down.
+	ErrThrottled = errors.New("throttled")
+	// ErrInvalidToken: a List continuation token the store rejects.
+	ErrInvalidToken = errors.New("invalid continuation token")
+	// ErrUnverified: the write was accepted but its result could not be
+	// confirmed. ETag and LastModified, when known, are set on the Error.
+	ErrUnverified = errors.New("result unverified")
 	// ErrBackend is any other backend failure; it maps to a 500.
 	ErrBackend = errors.New("backend error")
 )
@@ -17,8 +27,10 @@ var (
 type Error struct {
 	Op   string // the method name, for example "Get"
 	Kind error  // one of the Err* sentinels
-	// ETag is set only for ErrNotModified.
+	// ETag is set for ErrNotModified and ErrUnverified.
 	ETag string
+	// LastModified is set for ErrNotModified and ErrUnverified, when known.
+	LastModified time.Time
 	// Cause is already sanitised by the driver: no key, query or secret.
 	Cause string
 }
