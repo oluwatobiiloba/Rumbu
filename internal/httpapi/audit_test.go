@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/oluwatobiiloba/rumbu/internal/access"
 	"github.com/oluwatobiiloba/rumbu/internal/audit"
 	"github.com/oluwatobiiloba/rumbu/internal/auth"
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
@@ -93,7 +94,11 @@ func TestAuditPolicyDeny(t *testing.T) {
 		{"scope", "scope_missing", func() { hn.put("a", "x", "Authorization", readOnly) }},
 		{"reserved", "reserved_prefix", func() { hn.put(".rumbu/x", "x") }},
 		{"prefix", "prefix_not_allowed", func() { hn.put("other", "x", "Authorization", docs) }},
-		{"ceiling", "visibility_above_ceiling", func() { hn.put("a", "x", "Rumbu-Visibility", "public") }},
+		{"access scope", "scope_missing", func() { hn.put("a", "x", "Rumbu-Visibility", "public") }},
+		{"ceiling", "visibility_above_ceiling", func() {
+			hn.setRules(access.Rule{Match: "**", MaxVisibility: visPtr(backend.Private)})
+			hn.put("a", "x", "Authorization", hn.writeKey(auth.AccessWrite), "Rumbu-Visibility", "public")
+		}},
 		{"lowered", "class_cannot_be_lowered", func() {
 			hn.put("c", "x", "Rumbu-Classification", "sensitive")
 			hn.audit.Reset()

@@ -222,7 +222,7 @@ func TestPutIgnoresClientMetadata(t *testing.T) {
 
 func TestPutAccessHeaders(t *testing.T) {
 	hn := newHarness(t)
-	hn.wantProblem(hn.put("a", "x", "Rumbu-Visibility", "public"), 409, "visibility_above_ceiling")
+	hn.wantProblem(hn.put("a", "x", "Rumbu-Visibility", "public"), 403, "scope_missing")
 	hn.wantProblem(hn.put("a", "x", "Rumbu-Visibility", "pubic"), 400, "invalid_request")
 	hn.wantProblem(hn.put("a", "x", "Rumbu-Classification", "PII"), 400, "invalid_request")
 	if p := hn.put("a", "x", "Rumbu-Classification", "sensitive"); p.Status != 201 {

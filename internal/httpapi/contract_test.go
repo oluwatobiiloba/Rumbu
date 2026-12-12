@@ -23,6 +23,7 @@ import (
 	"github.com/pb33f/libopenapi-validator/config"
 	v3 "github.com/pb33f/libopenapi/datamodel/high/v3"
 
+	"github.com/oluwatobiiloba/rumbu/internal/access"
 	"github.com/oluwatobiiloba/rumbu/internal/audit"
 	"github.com/oluwatobiiloba/rumbu/internal/auth"
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
@@ -74,6 +75,7 @@ type harness struct {
 	deps     Deps
 	entries  []auth.Entry
 	limits   transfer.Limits
+	policies map[string]*access.Policy
 }
 
 func newHarness(t *testing.T) *harness {
@@ -144,6 +146,7 @@ func (hn *harness) rebuild() {
 		Metrics:   hn.metrics,
 		Readiness: hn.ready,
 		Version:   "0.0.0-test",
+		Policies:  hn.policies,
 	}
 	hn.h = New(hn.deps)
 }

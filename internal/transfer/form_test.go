@@ -154,7 +154,7 @@ func TestFormTrailingPartAbortsUpload(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = s.Put(context.Background(), fake, mustKey(t, "ff"), f.File, -1, f.ContentType, access.WriteRequest{}, nil)
+		_, err = s.Put(context.Background(), fake, access.DefaultPolicy(), mustKey(t, "ff"), f.File, -1, f.ContentType, access.WriteRequest{}, nil)
 		if !errors.Is(err, ErrFormFieldAfterFile) {
 			t.Fatalf("err = %v", err)
 		}
@@ -170,7 +170,7 @@ func TestFormTrailingPartAbortsUpload(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = s.Put(context.Background(), fake, mustKey(t, "sf"), f.File, -1, f.ContentType, access.WriteRequest{}, nil)
+		_, err = s.Put(context.Background(), fake, access.DefaultPolicy(), mustKey(t, "sf"), f.File, -1, f.ContentType, access.WriteRequest{}, nil)
 		if !errors.Is(err, ErrMultipleFiles) {
 			t.Fatalf("err = %v", err)
 		}

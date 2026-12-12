@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/oluwatobiiloba/rumbu/internal/access"
 	"github.com/oluwatobiiloba/rumbu/internal/audit"
 	"github.com/oluwatobiiloba/rumbu/internal/auth"
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
@@ -80,19 +79,19 @@ func (s *server) copyOrMove(w http.ResponseWriter, r *http.Request, move bool) {
 		return
 	}
 	o.k = dst // from here an error record names the destination.
-	if !s.requireCap(w, r, o, "ServerSideCopy", event) {
+	if !s.requireCap(w, r, o, "ServerSideCopy", event) || !s.requireCap(w, r, o, "CopyReplaceMetadata", event) {
 		return
 	}
 
-	res, err := call(r.Context(), o.be, src, dst)
+	res, err := call(r.Context(), o.be, o.pol, src, dst)
 	if err != nil {
 		s.copyFail(w, r, o, event, err)
 		return
 	}
 	read := s.record(r, o.p, audit.EventObjectRead, audit.OutcomeAllow, "", o.store)
 	read.KeyHMAC = key.Ref{Store: o.store, Key: src}.HMAC()
-	vis, class, _ := access.Resolve(res.SourceMeta)
-	read.ObjectID, read.Class, read.Visibility = res.SourceMeta.ID, class.String(), vis.String()
+	srcEff := o.pol.Effective(src, res.SourceMeta)
+	read.ObjectID, read.Class, read.Visibility = res.SourceMeta.ID, srcEff.Class.String(), srcEff.Visibility.String()
 	s.audit.Emit(read)
 	rec := s.objRecord(r, o, event, audit.OutcomeAllow, "")
 	rec.ObjectID, rec.Class, rec.Visibility = res.Meta.ID, res.Class.String(), res.Visibility.String()

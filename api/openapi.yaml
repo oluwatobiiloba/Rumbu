@@ -84,7 +84,15 @@ paths:
         needs `access:write` (R26). The class is inherited from an existing explicit class and can only be raised.
         A `pii` object cannot be public under a caller-chosen key (`409 public_pii_needs_opaque_key`), a `sensitive`
         object never can (`409 sensitive_cannot_be_public`), and a visibility above `max_visibility` is
-        `409 visibility_above_ceiling`.
+        `409 visibility_above_ceiling`. These 409s come from the store's rules and the object being replaced, after
+        the existing object is read, and are audited as `policy.deny`.
+
+        A request for `public` above the rule default without `access:write` is `403 scope_missing`, and `public`
+        under a `max_visibility` that forbids it is `409 visibility_above_ceiling`; both are answered before any
+        backend call. A body over a rule's `max_bytes` is `413 payload_too_large` (from `Content-Length` before
+        any backend call, or, for a chunked body, as it grows: the upload is aborted and nothing is stored), and a
+        `Content-Type` that the rules do not allow is `415 unsupported_media_type`. Each refusal is audited as
+        `policy.deny`.
 
         A key ending in `/` is `400 invalid_key` here. Client-sent `x-amz-meta-*` headers are not forwarded.
         A part that does not arrive within the per-part read deadline is `408 client_timeout`. A full upload buffer
@@ -247,7 +255,8 @@ paths:
         Rumbu's own `rumbu-*` names, including `rumbu-id`, `rumbu-key` and `rumbu-v`, are preserved, and every other
         metadata name already on the object is written back unchanged (ADR 0009 section 6). Rumbu does not accept
         client-supplied user metadata in v0.1. A rewrite that would take the metadata over 2 KB fails and leaves the
-        object unchanged (`413 payload_too_large`). A changed object that the retry cannot resolve is
+        object unchanged (`413 payload_too_large`). A `content_type` that the key's rules do not allow is
+        `415 unsupported_media_type`, audited as `policy.deny`. A changed object that the retry cannot resolve is
         `409 copy_conflict`. Over 5 GB it is `501 requires_index`.
       security:
         - apiKey: [objects:write]
@@ -376,6 +385,10 @@ paths:
 
         A generated key allows public `pii` (ADR 0001 section 4). Visibility rules are those of `putObject`, and the request values travel in the same `Rumbu-Visibility` and
         `Rumbu-Classification` headers. A form upload instead sends the form fields `visibility` and `classification`.
+        The store's rules apply as for `putObject`: `403 scope_missing` for `public` without `access:write`,
+        `409 visibility_above_ceiling`, `409 sensitive_cannot_be_public`, `413 payload_too_large` and
+        `415 unsupported_media_type` (for a form, from the file part's own `Content-Type`), each audited as
+        `policy.deny`. `409 public_pii_needs_opaque_key` cannot occur, as the key is generated.
       security:
         - apiKey: [objects:write]
       parameters:
@@ -424,7 +437,9 @@ paths:
         Its explicit class is the higher of the source's and the destination rule's, never lower (ADR 0001 section 2).
         Its visibility is the destination key's rule default, or `private`, as for a `putObject` with no `visibility`
         (design call). Both keys must pass the key grammar and the credential's prefix limits. Over 5 GB it is
-        `501 requires_index`. Needs `objects:read` for the source and `objects:write` for the destination (owner
+        `501 requires_index`. The store must report both `server_side_copy` and `copy_replace_metadata`, else the
+        answer is `501 capability_not_supported`. The destination's rules apply to the copied size and content type
+        (`413 payload_too_large`, `415 unsupported_media_type`, audited as `policy.deny`; nothing is copied). Needs `objects:read` for the source and `objects:write` for the destination (owner
         decision, 2026-12-09), so a write-only credential cannot copy an object it cannot read into a public prefix.
       security:
         - apiKey: [objects:read, objects:write]

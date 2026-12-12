@@ -16,6 +16,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/oluwatobiiloba/rumbu/internal/access"
 	"github.com/oluwatobiiloba/rumbu/internal/audit"
 	"github.com/oluwatobiiloba/rumbu/internal/auth"
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
@@ -147,6 +148,7 @@ func serve(ctx context.Context, environ []string, configFile string, stdout, std
 		newBackend = newS3
 	}
 	stores := map[string]backend.Backend{}
+	policies := map[string]*access.Policy{}
 	checkers := map[string]httpapi.Checker{}
 	var drivers []backend.Backend // the raw drivers, closed after shutdown
 	for name, sc := range cfg.Stores {
@@ -160,6 +162,7 @@ func serve(ctx context.Context, environ []string, configFile string, stdout, std
 			m.BackendRequests.WithLabelValues(name, op, backendResult(err)).Inc()
 		})
 		stores[name] = b
+		policies[name] = sc.Policy
 		checkers[name] = b
 	}
 
@@ -226,7 +229,7 @@ func serve(ctx context.Context, environ []string, configFile string, stdout, std
 	go func() { defer close(readyDone); ready.Run(readyCtx) }()
 
 	handler := &inflight{h: httpapi.New(httpapi.Deps{
-		Stores: stores, Verifier: verifier, Transfer: svc, Audit: aud, Log: log,
+		Stores: stores, Policies: policies, Verifier: verifier, Transfer: svc, Audit: aud, Log: log,
 		Metrics: m, Readiness: ready, Version: version, Listing: listSvc,
 		Timeouts: httpapi.Timeouts(cfg.Server.Timeouts),
 	})}

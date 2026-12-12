@@ -9,6 +9,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/oluwatobiiloba/rumbu/internal/access"
 	"github.com/oluwatobiiloba/rumbu/internal/audit"
 	"github.com/oluwatobiiloba/rumbu/internal/auth"
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
@@ -19,7 +20,10 @@ import (
 
 // Deps are the collaborators of the HTTP layer.
 type Deps struct {
-	Stores    map[string]backend.Backend
+	Stores map[string]backend.Backend
+	// Policies are the stores' access policies. A store without an entry
+	// has access.DefaultPolicy().
+	Policies  map[string]*access.Policy
 	Verifier  *auth.Verifier
 	Transfer  *transfer.Service
 	Audit     *audit.Logger
@@ -37,6 +41,7 @@ type Deps struct {
 
 type server struct {
 	stores    map[string]backend.Backend
+	policies  map[string]*access.Policy
 	verifier  *auth.Verifier
 	transfer  *transfer.Service
 	audit     *audit.Logger
@@ -49,11 +54,19 @@ type server struct {
 	listing   *listing.Service
 }
 
+// policy returns the access policy of a store.
+func (s *server) policy(store string) *access.Policy {
+	if p := s.policies[store]; p != nil {
+		return p
+	}
+	return access.DefaultPolicy()
+}
+
 func newV7() string { return uuid.Must(uuid.NewV7()).String() }
 
 func newServer(d Deps) *server {
 	s := &server{
-		stores: d.Stores, verifier: d.Verifier, transfer: d.Transfer, audit: d.Audit, log: d.Log,
+		stores: d.Stores, policies: d.Policies, verifier: d.Verifier, transfer: d.Transfer, audit: d.Audit, log: d.Log,
 		m: d.Metrics, readiness: d.Readiness, version: d.Version, newID: d.NewID,
 		timeouts: d.Timeouts.withDefaults(), listing: d.Listing,
 	}

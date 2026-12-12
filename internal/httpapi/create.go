@@ -88,8 +88,11 @@ func (s *server) createObject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Generated = true
+	if !s.checkWriteRequest(w, r, o, req, size, contentType) {
+		return
+	}
 
-	res, err := s.transfer.Put(r.Context(), o.be, k, body, size, contentType, req, rc)
+	res, err := s.transfer.Put(r.Context(), o.be, o.pol, k, body, size, contentType, req, rc)
 	if err != nil {
 		s.fail(w, r, o, audit.EventObjectWrite, err)
 		return

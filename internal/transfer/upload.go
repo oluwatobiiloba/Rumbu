@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math"
 	"net"
 	"os"
 	"slices"
@@ -94,14 +95,22 @@ func getBuf(p *sync.Pool, n int64) []byte {
 func putBuf(p *sync.Pool, b []byte) { p.Put(&b) }
 
 // Put stores body under k. size is the declared length, or -1 when unknown.
-// It HEADs the existing object (unless req.Generated), decides the stamped metadata (R42), then
-// streams the body: a body that ends inside the first part goes out as one
+// It HEADs the existing object (unless req.Generated), decides the stamped
+// metadata with pol (R42), then streams the body, which may not grow past
+// pol's max_bytes for k (access.ErrAboveMaxBytes aborts the upload): a body that ends inside the first part goes out as one
 // Put, anything longer as a multipart upload with parts of PartSizeFor bytes.
 // rd may be nil, which leaves the body read without a time limit.
-func (s *Service) Put(ctx context.Context, be backend.Backend, k key.Key, body io.Reader, size int64, contentType string, req access.WriteRequest, rd ReadDeadliner) (PutResult, error) {
+func (s *Service) Put(ctx context.Context, be backend.Backend, pol *access.Policy, k key.Key, body io.Reader, size int64, contentType string, req access.WriteRequest, rd ReadDeadliner) (PutResult, error) {
 	partSize, err := PartSizeFor(size, s.l.MaxParts)
 	if err != nil {
 		return PutResult{}, err
+	}
+	maxBytes := int64(math.MaxInt64)
+	if mb := pol.Evaluate(k).MaxBytes; mb.Set {
+		maxBytes = mb.Value
+		if size > maxBytes {
+			return PutResult{}, access.ErrAboveMaxBytes
+		}
 	}
 
 	// A generated key is fresh, so there is nothing to HEAD.
@@ -117,7 +126,7 @@ func (s *Service) Put(ctx context.Context, be backend.Backend, k key.Key, body i
 			return PutResult{}, err
 		}
 	}
-	meta, err := access.DecideWrite(existing, req)
+	meta, eff, err := pol.DecideWrite(k, existing, req)
 	if err != nil {
 		return PutResult{}, err
 	}
@@ -129,7 +138,7 @@ func (s *Service) Put(ctx context.Context, be backend.Backend, k key.Key, body i
 
 	u := &upload{
 		s: s, be: be, k: k, body: body, rd: rd,
-		size: size, partSize: partSize,
+		size: size, partSize: partSize, maxBytes: maxBytes,
 		opts:     backend.PutOptions{ContentType: contentType, Metadata: meta.Encode()},
 		inflight: make(chan struct{}, partsInFlight),
 	}
@@ -137,8 +146,7 @@ func (s *Service) Put(ctx context.Context, be backend.Backend, k key.Key, body i
 	if err != nil {
 		return PutResult{}, err
 	}
-	vis, class, _ := access.Resolve(meta)
-	return PutResult{Info: out, Meta: meta, Class: class, Visibility: vis}, nil
+	return PutResult{Info: out, Meta: meta, Class: eff.Class, Visibility: eff.Visibility}, nil
 }
 
 // part is a filled buffer. free returns it and its budget weight.
@@ -155,6 +163,7 @@ type upload struct {
 	rd       ReadDeadliner
 	size     int64 // -1 when unknown
 	partSize int64
+	maxBytes int64 // the body may not exceed it
 	opts     backend.PutOptions
 
 	consumed int64
@@ -329,7 +338,7 @@ func abortReason(reqCtx context.Context, err error) string {
 		return reasonGone
 	case errors.Is(err, ErrBodyBroken), errors.Is(err, ErrFormFieldAfterFile), errors.Is(err, ErrMultipleFiles):
 		return reasonBroken
-	case errors.Is(err, ErrTooLarge):
+	case errors.Is(err, ErrTooLarge), errors.Is(err, access.ErrAboveMaxBytes):
 		return reasonTooLarge
 	case errors.Is(err, ErrBudgetExhausted):
 		return reasonBudget
@@ -374,6 +383,10 @@ func (u *upload) readPart(ctx context.Context, number int) (part, bool, error) {
 		return part{}, false, err
 	}
 	u.consumed += int64(n)
+	if u.consumed > u.maxBytes {
+		putBuf(&u.s.peeks, pk)
+		return part{}, false, access.ErrAboveMaxBytes
+	}
 	eof := errors.Is(err, io.EOF)
 	if n > 0 && number > u.s.l.MaxParts {
 		putBuf(&u.s.peeks, pk)
@@ -417,6 +430,9 @@ func (u *upload) readPart(ctx context.Context, number int) (part, bool, error) {
 		return part{}, false, err
 	}
 	u.consumed += int64(m)
+	if u.consumed > u.maxBytes {
+		return part{}, false, access.ErrAboveMaxBytes
+	}
 	got := n + m
 	ended, err := u.ended(errors.Is(err, io.EOF))
 	if err != nil {

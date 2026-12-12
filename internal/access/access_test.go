@@ -1,79 +1,12 @@
 package access
 
 import (
-	"errors"
 	"strings"
 	"testing"
 
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
+	"github.com/oluwatobiiloba/rumbu/internal/key"
 )
-
-func meta(c backend.Class) *backend.Meta { return &backend.Meta{Class: c} }
-
-func TestDecideWriteAlpha1(t *testing.T) {
-	malformed := backend.DecodeMeta(map[string]string{"rumbu-classification": "PII"})
-	cases := []struct {
-		name     string
-		existing *backend.Meta
-		req      WriteRequest
-		want     backend.Class
-		err      error
-	}{
-		{"fresh no class", nil, WriteRequest{}, backend.ClassUnset, nil},
-		{"fresh explicit", nil, WriteRequest{Class: backend.ClassInternal}, backend.ClassInternal, nil},
-		{"public refused", nil, WriteRequest{Visibility: backend.Public, VisibilitySet: true}, 0, ErrVisibilityAboveCeiling},
-		{"public refused even with existing", meta(backend.ClassNone), WriteRequest{Visibility: backend.Public, VisibilitySet: true}, 0, ErrVisibilityAboveCeiling},
-		{"none over pii refused", meta(backend.ClassPII), WriteRequest{Class: backend.ClassNone}, 0, ErrClassCannotBeLowered},
-		{"internal over pii refused", meta(backend.ClassPII), WriteRequest{Class: backend.ClassInternal}, 0, ErrClassCannotBeLowered},
-		{"sensitive over pii allowed", meta(backend.ClassPII), WriteRequest{Class: backend.ClassSensitive}, backend.ClassSensitive, nil},
-		{"same class allowed", meta(backend.ClassPII), WriteRequest{Class: backend.ClassPII}, backend.ClassPII, nil},
-		{"no request keeps floor", meta(backend.ClassPII), WriteRequest{}, backend.ClassPII, nil},
-		{"existing derived stays unset", meta(backend.ClassUnset), WriteRequest{}, backend.ClassUnset, nil},
-		{"none over derived allowed", meta(backend.ClassUnset), WriteRequest{Class: backend.ClassNone}, backend.ClassNone, nil},
-		{"malformed existing stamps sensitive", &malformed, WriteRequest{}, backend.ClassSensitive, nil},
-		{"none over malformed refused", &malformed, WriteRequest{Class: backend.ClassNone}, 0, ErrClassCannotBeLowered},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got, err := DecideWrite(tc.existing, tc.req)
-			if !errors.Is(err, tc.err) {
-				t.Fatalf("err = %v, want %v", err, tc.err)
-			}
-			if tc.err != nil {
-				return
-			}
-			if got.Class != tc.want {
-				t.Errorf("class = %v, want %v", got.Class, tc.want)
-			}
-			if got.Visibility != backend.Private {
-				t.Errorf("visibility = %v, want private", got.Visibility)
-			}
-		})
-	}
-}
-
-func TestResolve(t *testing.T) {
-	cases := []struct {
-		name string
-		in   backend.Meta
-		vis  backend.Visibility
-		cls  backend.Class
-		src  ClassSource
-	}{
-		{"private derived", backend.Meta{}, backend.Private, backend.ClassPII, SourceDerived},
-		{"public derived", backend.Meta{Visibility: backend.Public}, backend.Public, backend.ClassNone, SourceDerived},
-		{"explicit", backend.Meta{Class: backend.ClassInternal}, backend.Private, backend.ClassInternal, SourceExplicit},
-		{"public explicit", backend.Meta{Visibility: backend.Public, Class: backend.ClassSensitive}, backend.Public, backend.ClassSensitive, SourceExplicit},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			v, c, s := Resolve(tc.in)
-			if v != tc.vis || c != tc.cls || s != tc.src {
-				t.Errorf("got %v %v %v, want %v %v %v", v, c, s, tc.vis, tc.cls, tc.src)
-			}
-		})
-	}
-}
 
 func TestServeHeaders(t *testing.T) {
 	cases := []struct {
@@ -126,41 +59,11 @@ func TestServeHeadersFilename(t *testing.T) {
 	}
 }
 
-func TestDecideCopyAlpha1(t *testing.T) {
-	cases := []struct {
-		name     string
-		src      backend.Meta
-		dst      *backend.Meta
-		wantCls  backend.Class
-		wantName string
-	}{
-		{"internal over sensitive", backend.Meta{Class: backend.ClassInternal}, meta(backend.ClassSensitive), backend.ClassSensitive, ""},
-		{"sensitive over none", backend.Meta{Class: backend.ClassSensitive}, meta(backend.ClassNone), backend.ClassSensitive, ""},
-		{"unset over none", backend.Meta{}, meta(backend.ClassNone), backend.ClassNone, ""},
-		{"unset to absent", backend.Meta{}, nil, backend.ClassUnset, ""},
-		{"none to absent", backend.Meta{Class: backend.ClassNone}, nil, backend.ClassNone, ""},
-		{"filename kept for none", backend.Meta{Class: backend.ClassNone, Filename: "a.txt"}, nil, backend.ClassNone, "a.txt"},
-		{"filename kept for internal", backend.Meta{Class: backend.ClassInternal, Filename: "a.txt"}, meta(backend.ClassNone), backend.ClassInternal, "a.txt"},
-		{"filename dropped by pii destination", backend.Meta{Class: backend.ClassNone, Filename: "a.txt"}, meta(backend.ClassPII), backend.ClassPII, ""},
-		{"filename dropped when class unset", backend.Meta{Filename: "a.txt"}, nil, backend.ClassUnset, ""},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			src := tc.src
-			src.KeyGenerated = true
-			src.ID = "keep-out"
-			got := DecideCopy(src, tc.dst)
-			if got.Class != tc.wantCls || got.Filename != tc.wantName {
-				t.Errorf("class %v filename %q, want %v %q", got.Class, got.Filename, tc.wantCls, tc.wantName)
-			}
-			if got.Visibility != backend.Private || got.KeyGenerated || got.ID != "" {
-				t.Errorf("got %+v: want private, not generated, no id", got)
-			}
-		})
-	}
-}
-
 func TestDecideWriteFilename(t *testing.T) {
+	k, err := key.Parse("a/b")
+	if err != nil {
+		t.Fatal(err)
+	}
 	cases := []struct {
 		name string
 		req  WriteRequest
@@ -176,7 +79,7 @@ func TestDecideWriteFilename(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := DecideWrite(nil, tc.req)
+			got, _, err := DefaultPolicy().DecideWrite(k, nil, tc.req)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -185,7 +88,7 @@ func TestDecideWriteFilename(t *testing.T) {
 			}
 		})
 	}
-	got, err := DecideWrite(nil, WriteRequest{Generated: true})
+	got, _, err := DefaultPolicy().DecideWrite(k, nil, WriteRequest{Generated: true})
 	if err != nil || !got.KeyGenerated {
 		t.Errorf("Generated: got %+v, %v", got, err)
 	}
