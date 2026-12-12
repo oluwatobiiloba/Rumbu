@@ -187,7 +187,7 @@ func (m Meta) Encode() map[string]string {
 		out[metaKey] = keyGenerated
 	}
 	if m.Filename != "" {
-		out[metaFilename] = encodeFilename(m.Filename)
+		out[metaFilename] = EncodeFilename(m.Filename)
 	}
 	return out
 }
@@ -229,8 +229,9 @@ func attrChar(c byte) bool {
 	return strings.IndexByte("!#$&+-.^_`|~", c) >= 0
 }
 
-// encodeFilename percent-encodes every byte that is not an attr-char.
-func encodeFilename(s string) string {
+// EncodeFilename percent-encodes every byte that is not an attr-char (RFC 8187
+// value-chars). It serves rumbu-filename and Content-Disposition filename*.
+func EncodeFilename(s string) string {
 	var b strings.Builder
 	for i := range len(s) {
 		if c := s[i]; attrChar(c) {
@@ -256,7 +257,7 @@ func unhex(c byte) (byte, bool) {
 	return 0, false
 }
 
-// decodeFilename reverses encodeFilename. Any invalid encoding gives "".
+// decodeFilename reverses EncodeFilename. Any invalid encoding gives "".
 func decodeFilename(s string) string {
 	out := make([]byte, 0, len(s))
 	for i := 0; i < len(s); i++ {

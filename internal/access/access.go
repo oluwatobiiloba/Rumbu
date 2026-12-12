@@ -107,11 +107,16 @@ func Resolve(m backend.Meta) (backend.Visibility, backend.Class, Source) {
 
 // ServeHeaders returns Content-Disposition and Cache-Control for an object
 // response (C6). Disposition is inline only for class none and a PNG, JPEG,
-// WebP or GIF content type; everything else is an attachment.
-func ServeHeaders(c backend.Class, contentType string) (disposition, cacheControl string) {
+// WebP or GIF content type; everything else is an attachment. A stored
+// filename is added as filename*=UTF-8''<RFC 8187> only while the class is
+// none or internal (C23).
+func ServeHeaders(c backend.Class, contentType, filename string) (disposition, cacheControl string) {
 	disposition = "attachment"
 	if c == backend.ClassNone && inlineSafe(contentType) {
 		disposition = "inline"
+	}
+	if filename != "" && (c == backend.ClassNone || c == backend.ClassInternal) {
+		disposition += "; filename*=UTF-8''" + backend.EncodeFilename(filename)
 	}
 	return disposition, "private, no-store"
 }

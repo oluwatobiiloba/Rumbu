@@ -1,0 +1,132 @@
+package httpapi
+
+import (
+	"io"
+	"mime"
+	"net/http"
+	"time"
+
+	"github.com/oluwatobiiloba/rumbu/internal/access"
+	"github.com/oluwatobiiloba/rumbu/internal/audit"
+	"github.com/oluwatobiiloba/rumbu/internal/auth"
+	"github.com/oluwatobiiloba/rumbu/internal/backend"
+	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbu/internal/transfer"
+)
+
+// isForm reports whether the request body is multipart/form-data.
+func isForm(r *http.Request) bool {
+	mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	return err == nil && mt == "multipart/form-data"
+}
+
+// createObject is POST /v1/stores/{store}/objects. The check order: scope and
+// store (1 to 3), the body (4: a form is opened up to its file part), the key
+// (5 to 7: the prefix grammar, the generated key, the reserved prefix and the
+// credential's prefixes), the access values (8) and the one service call
+// (10). Idempotency-Key is accepted and ignored (R82). There is no route
+// timeout: the body streams for as long as its parts keep arriving.
+func (s *server) createObject(w http.ResponseWriter, r *http.Request) {
+	o, ok := s.prepareStore(w, r, auth.ObjectsWrite)
+	if !ok {
+		return
+	}
+	rc := http.NewResponseController(w)
+	var (
+		form        *transfer.Form
+		body        io.Reader = r.Body
+		contentType           = r.Header.Get("Content-Type")
+		size                  = r.ContentLength // -1 when unknown
+	)
+	if isForm(r) {
+		// OpenForm reads the fields before Put arms its own deadline, so the
+		// connection gets the part timeout here, and none after.
+		_ = rc.SetReadDeadline(time.Now().Add(s.transfer.PartReadTimeout()))
+		f, err := transfer.OpenForm(r.Body, contentType)
+		_ = rc.SetReadDeadline(time.Time{})
+		if err != nil {
+			s.fail(w, r, o, audit.EventObjectWrite, err)
+			return
+		}
+		form, body, contentType, size = f, f.File, f.ContentType, -1
+	} else if contentType == "" {
+		contentType = defaultContentType
+	}
+
+	prefix, err := key.ParsePrefix(r.URL.Query().Get("prefix"))
+	if err != nil {
+		writeProblem(w, r, CodeInvalidKey, "The prefix is not valid.")
+		return
+	}
+	k, err := key.Generated(prefix, newV7())
+	if err != nil {
+		writeProblem(w, r, CodeInvalidKey, "The prefix is not valid.")
+		return
+	}
+	setObject(r, o.store, k)
+	o.k = k
+	if k.IsReserved() {
+		s.deny(w, r, s.objRecord(r, o, "", "", ""), CodeReservedPrefix, "The prefix is reserved.")
+		return
+	}
+	if !o.p.AllowsKey(k) {
+		s.deny(w, r, s.objRecord(r, o, "", "", ""), CodePrefixNotAllowed, "The API key may not use this prefix.")
+		return
+	}
+
+	var req access.WriteRequest
+	if form != nil {
+		if len(r.Header.Values("Rumbu-Visibility")) > 0 || len(r.Header.Values("Rumbu-Classification")) > 0 {
+			writeProblem(w, r, CodeInvalidRequest, "A form upload sends visibility and classification as form fields, not headers.")
+			return
+		}
+		if req, ok = formAccess(w, r, form); !ok {
+			return
+		}
+		req.Filename = form.Filename
+	} else if req, ok = accessHeaders(w, r); !ok {
+		return
+	}
+	req.Generated = true
+
+	res, err := s.transfer.Put(r.Context(), o.be, k, body, size, contentType, req, rc)
+	if err != nil {
+		s.fail(w, r, o, audit.EventObjectWrite, err)
+		return
+	}
+	rec := s.objRecord(r, o, audit.EventObjectWrite, audit.OutcomeAllow, "")
+	rec.ObjectID, rec.Class, rec.Visibility = res.Meta.ID, res.Class.String(), res.Visibility.String()
+	s.audit.Emit(rec)
+
+	if res.Info.ContentType == "" {
+		res.Info.ContentType = contentType
+	}
+	out, err := objectInfoJSON(k, res.Info, res.Meta.ID)
+	if err != nil {
+		writeProblem(w, r, CodeInternal, "An internal error occurred.")
+		return
+	}
+	writeObjectInfo(w, http.StatusCreated, out)
+}
+
+// formAccess reads the visibility and classification fields of a form.
+func formAccess(w http.ResponseWriter, r *http.Request, f *transfer.Form) (access.WriteRequest, bool) {
+	var req access.WriteRequest
+	if f.VisibilitySet {
+		vis, ok := backend.LookupVisibility(f.Visibility)
+		if !ok {
+			writeProblem(w, r, CodeInvalidRequest, "The visibility field is not a valid visibility.")
+			return req, false
+		}
+		req.Visibility, req.VisibilitySet = vis, true
+	}
+	if f.ClassificationSet {
+		class, ok := backend.LookupClass(f.Classification)
+		if !ok {
+			writeProblem(w, r, CodeInvalidRequest, "The classification field is not a valid classification.")
+			return req, false
+		}
+		req.Class = class
+	}
+	return req, true
+}

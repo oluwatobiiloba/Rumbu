@@ -79,6 +79,11 @@ func NewService(b *Budget, l Limits, newID func() string) *Service {
 	return &Service{b: b, l: l.withDefaults(), newID: newID}
 }
 
+// PartReadTimeout is how long one part of a body may take to arrive. A caller
+// that reads the body itself before Put (the form fields) arms its deadline
+// with it.
+func (s *Service) PartReadTimeout() time.Duration { return s.l.PartReadTimeout }
+
 func getBuf(p *sync.Pool, n int64) []byte {
 	if v, ok := p.Get().(*[]byte); ok && int64(cap(*v)) >= n {
 		return (*v)[:n]

@@ -45,7 +45,9 @@ func (s *server) record(r *http.Request, p auth.Principal, event, outcome, reaso
 
 func (s *server) objRecord(r *http.Request, o *objReq, event, outcome, reason string) audit.Record {
 	rec := s.record(r, o.p, event, outcome, reason, o.store)
-	rec.KeyHMAC = key.Ref{Store: o.store, Key: o.k}.HMAC()
+	if o.k != (key.Key{}) { // a request that failed before its key existed names none.
+		rec.KeyHMAC = key.Ref{Store: o.store, Key: o.k}.HMAC()
+	}
 	return rec
 }
 
@@ -177,6 +179,14 @@ func problemFor(err error) (Code, string) {
 		return CodePayloadTooLarge, "The body is larger than a proxy upload can take."
 	case errors.Is(err, transfer.ErrBodyBroken):
 		return CodeInvalidRequest, "The request body is malformed or ended early."
+	case errors.Is(err, transfer.ErrFormFieldAfterFile):
+		return CodeFormFieldAfterFile, "A form field came after the file part."
+	case errors.Is(err, transfer.ErrMultipleFiles):
+		return CodeMultipleFiles, "The form has more than one file part."
+	case errors.Is(err, transfer.ErrFormFieldsTooLarge):
+		return CodePayloadTooLarge, "The form fields are too large."
+	case errors.Is(err, transfer.ErrFormInvalid):
+		return CodeInvalidRequest, "The upload form is not valid."
 	case errors.Is(err, backend.ErrNotFound):
 		return CodeNotFound, "No such object."
 	case errors.Is(err, backend.ErrPreconditionFailed):
@@ -278,18 +288,15 @@ func notModified(w http.ResponseWriter, err error) bool {
 	return true
 }
 
-// putObject is PUT /v1/stores/{store}/objects/{key}.
-func (s *server) putObject(w http.ResponseWriter, r *http.Request) {
-	o, ok := s.prepare(w, r, auth.ObjectsWrite, false)
-	if !ok {
-		return
-	}
+// accessHeaders reads the Rumbu-Visibility and Rumbu-Classification request
+// headers into a WriteRequest. It answers 400 for an invalid or repeated one.
+func accessHeaders(w http.ResponseWriter, r *http.Request) (access.WriteRequest, bool) {
 	var req access.WriteRequest
 	if v := r.Header.Values("Rumbu-Visibility"); len(v) > 0 {
 		vis, ok := backend.LookupVisibility(v[0])
 		if !ok || len(v) > 1 {
 			writeProblem(w, r, CodeInvalidRequest, "The Rumbu-Visibility header is not a valid visibility.")
-			return
+			return req, false
 		}
 		req.Visibility, req.VisibilitySet = vis, true
 	}
@@ -297,9 +304,22 @@ func (s *server) putObject(w http.ResponseWriter, r *http.Request) {
 		class, ok := backend.LookupClass(v[0])
 		if !ok || len(v) > 1 {
 			writeProblem(w, r, CodeInvalidRequest, "The Rumbu-Classification header is not a valid classification.")
-			return
+			return req, false
 		}
 		req.Class = class
+	}
+	return req, true
+}
+
+// putObject is PUT /v1/stores/{store}/objects/{key}.
+func (s *server) putObject(w http.ResponseWriter, r *http.Request) {
+	o, ok := s.prepare(w, r, auth.ObjectsWrite, false)
+	if !ok {
+		return
+	}
+	req, ok := accessHeaders(w, r)
+	if !ok {
+		return
 	}
 	contentType := r.Header.Get("Content-Type")
 	if contentType == "" {
@@ -340,7 +360,7 @@ func objectHeaders(w http.ResponseWriter, info backend.ObjectInfo) (backend.Clas
 	if ct == "" {
 		ct = defaultContentType
 	}
-	disposition, cacheControl := access.ServeHeaders(class, ct)
+	disposition, cacheControl := access.ServeHeaders(class, ct, meta.Filename)
 	h := w.Header()
 	h.Set("ETag", info.ETag)
 	if !info.LastModified.IsZero() {

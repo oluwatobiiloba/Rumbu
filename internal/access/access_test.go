@@ -94,12 +94,34 @@ func TestServeHeaders(t *testing.T) {
 		{backend.ClassInternal, "image/png", "attachment"},
 	}
 	for _, tc := range cases {
-		d, cc := ServeHeaders(tc.class, tc.ct)
+		d, cc := ServeHeaders(tc.class, tc.ct, "")
 		if d != tc.disp {
 			t.Errorf("ServeHeaders(%v, %q) disposition = %q, want %q", tc.class, tc.ct, d, tc.disp)
 		}
 		if cc != "private, no-store" {
 			t.Errorf("cache-control = %q", cc)
+		}
+	}
+}
+
+func TestServeHeadersFilename(t *testing.T) {
+	cases := []struct {
+		class backend.Class
+		ct    string
+		name  string
+		want  string
+	}{
+		{backend.ClassNone, "application/pdf", "résumé.pdf", "attachment; filename*=UTF-8''r%C3%A9sum%C3%A9.pdf"},
+		{backend.ClassInternal, "application/pdf", "a b.pdf", "attachment; filename*=UTF-8''a%20b.pdf"},
+		{backend.ClassNone, "image/png", "x.png", "inline; filename*=UTF-8''x.png"},
+		{backend.ClassPII, "application/pdf", "x.pdf", "attachment"},
+		{backend.ClassSensitive, "application/pdf", "x.pdf", "attachment"},
+		{backend.ClassUnset, "application/pdf", "x.pdf", "attachment"},
+		{backend.ClassNone, "application/pdf", "", "attachment"},
+	}
+	for _, tc := range cases {
+		if d, _ := ServeHeaders(tc.class, tc.ct, tc.name); d != tc.want {
+			t.Errorf("ServeHeaders(%v, %q, %q) = %q, want %q", tc.class, tc.ct, tc.name, d, tc.want)
 		}
 	}
 }
