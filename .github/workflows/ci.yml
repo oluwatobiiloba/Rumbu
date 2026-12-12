@@ -91,9 +91,15 @@ jobs:
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - name: Build the image
         run: docker buildx build --load -t rumbu:ci .
+      - name: Build the alpha.1 baseline image
+        run: |
+          git fetch --depth=1 origin tag v0.1.0-alpha.1
+          git worktree add ../a1 v0.1.0-alpha.1
+          docker buildx build --load -t rumbu:a1 ../a1
       - name: Memory gate, S5 cases and benchmark (128 MiB container)
         env:
           REQUIRE_MEMORY_PEAK: "1"
+          BASELINE_IMAGE: rumbu:a1
         run: bash test/gate/run.sh
       - name: Upload the gate and benchmark reports
         if: always()
@@ -103,6 +109,8 @@ jobs:
           path: |
             test/gate/out/gate-report.json
             test/gate/out/bench.json
+            test/gate/out/bench-compare.json
+            test/gate/out/compare/*.json
             test/gate/out/gate-cases.json
           if-no-files-found: warn
 
@@ -123,6 +131,13 @@ jobs:
           . test/backends/.env.backends
           set +a
           go test -tags compat -count=1 -v ./test/compat/...
+      - name: Upload the compat reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compat-reports
+          path: test/compat/out/*.json
+          if-no-files-found: warn
       - name: Backend logs on failure
         if: failure()
         run: docker compose -f test/backends/compose.yaml logs --no-color

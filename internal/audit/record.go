@@ -6,6 +6,8 @@ const (
 	EventObjectRead   = "object.read"
 	EventObjectWrite  = "object.write"
 	EventObjectDelete = "object.delete"
+	EventObjectCopy   = "object.copy"
+	EventObjectMove   = "object.move"
 	EventAuthFail     = "auth.fail"
 	EventPolicyDeny   = "policy.deny"
 	EventConfigLoad   = "config.load"

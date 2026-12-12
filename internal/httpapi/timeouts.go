@@ -1,0 +1,51 @@
+package httpapi
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"time"
+)
+
+// Timeouts are the per-route deadlines (config server.timeouts). A zero field
+// takes its default. WriteIdle is how long a GET may wait on one write to a
+// slow client; Object, List, Copy and BatchDelete bound the whole route.
+type Timeouts struct{ List, Object, Copy, BatchDelete, WriteIdle time.Duration }
+
+func (t Timeouts) withDefaults() Timeouts {
+	def := func(v *time.Duration, d time.Duration) {
+		if *v <= 0 {
+			*v = d
+		}
+	}
+	def(&t.List, 30*time.Second)
+	def(&t.Object, 30*time.Second)
+	def(&t.Copy, 5*time.Minute)
+	def(&t.BatchDelete, 2*time.Minute)
+	def(&t.WriteIdle, 60*time.Second)
+	return t
+}
+
+// errRouteTimeout is the cause of a request context that a route timeout
+// ended. A client cancel has another cause, so it stays a 499.
+var errRouteTimeout = errors.New("route timeout")
+
+// withTimeout bounds a route to d. route is the OpenAPI operationId: it labels
+// rumbu_route_timeouts_total, so it must never be a path.
+func (s *server) withTimeout(route string, d time.Duration) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ctx, cancel := context.WithTimeoutCause(r.Context(), d, errRouteTimeout)
+			defer cancel()
+			if i := infoFrom(ctx); i != nil {
+				i.route = route
+			}
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
+}
+
+// routeTimedOut reports whether the request context ended by a route timeout.
+func routeTimedOut(ctx context.Context) bool {
+	return ctx.Err() != nil && errors.Is(context.Cause(ctx), errRouteTimeout)
+}

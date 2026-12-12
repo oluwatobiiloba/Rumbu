@@ -24,6 +24,13 @@ type Backend interface {
 	CompleteMultipart(ctx context.Context, k key.Key, uploadID string, parts []CompletedPart) (ObjectInfo, error)
 	AbortMultipart(ctx context.Context, k key.Key, uploadID string) error
 	CheckBucket(ctx context.Context) error
+	// Capabilities reports the optional operations this store supports.
+	Capabilities() Capabilities
+	// List returns one page of keys under o.Prefix.
+	List(ctx context.Context, o ListOptions) (ListPage, error)
+	// Copy copies src to dst inside the store. It always replaces the
+	// content headers and the metadata with the ones in o (S3 REPLACE).
+	Copy(ctx context.Context, src, dst key.Key, o CopyOptions) (ObjectInfo, error)
 }
 
 // Conditions are the RFC 9110 preconditions. A zero value means absent.
@@ -55,6 +62,69 @@ type ObjectInfo struct {
 	LastModified time.Time
 	ContentType  string
 	Metadata     map[string]string
+
+	// The raw content headers, as the store holds them.
+	CacheControl       string
+	ContentDisposition string
+	ContentEncoding    string
+	ContentLanguage    string
+	Expires            string
+	// Preserve holds opaque driver attributes. Pass it back unchanged in
+	// CopyOptions so a Copy keeps what the driver cannot express otherwise.
+	Preserve map[string]string
+}
+
+// ContentHeaders are the six content headers a store keeps with an object.
+type ContentHeaders struct {
+	ContentType, CacheControl, ContentDisposition, ContentEncoding, ContentLanguage, Expires string
+}
+
+// Headers returns the six content headers of the object.
+func (i ObjectInfo) Headers() ContentHeaders {
+	return ContentHeaders{
+		ContentType:        i.ContentType,
+		CacheControl:       i.CacheControl,
+		ContentDisposition: i.ContentDisposition,
+		ContentEncoding:    i.ContentEncoding,
+		ContentLanguage:    i.ContentLanguage,
+		Expires:            i.Expires,
+	}
+}
+
+// CopyOptions describe a Copy. Headers, Metadata and Preserve replace those
+// of the source. IfMatch, when set, is a precondition on the source ETag.
+type CopyOptions struct {
+	IfMatch  string
+	Headers  ContentHeaders
+	Metadata map[string]string
+	Preserve map[string]string
+}
+
+// ListOptions describe one List call. Token is a NextToken from a previous
+// page of the same Prefix and Delimiter. MaxKeys counts objects and folders
+// together; zero means the store default.
+type ListOptions struct {
+	Prefix    key.Prefix
+	Delimiter string
+	Token     string
+	MaxKeys   int32
+}
+
+// ListPage is one page of a listing, in byte order of the names.
+type ListPage struct {
+	Objects   []ListObject
+	Prefixes  []string // folders, raw, each ending in the delimiter
+	NextToken string   // set when Truncated
+	Truncated bool
+}
+
+// ListObject is one listed object. Key is the raw provider text and need not
+// be a valid key.Key.
+type ListObject struct {
+	Key          string
+	Size         int64
+	ETag         string
+	LastModified time.Time
 }
 
 // Object is a Get result. Range is nil when Body is the full object.

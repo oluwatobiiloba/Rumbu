@@ -18,6 +18,10 @@ type Entry struct {
 	Scopes   []Scope
 	Prefixes []string
 	All      bool
+	// Stores lists the store names the key may use; AllStores lifts the list.
+	// A zero Entry allows no store.
+	Stores    []string
+	AllStores bool
 }
 
 // Principal is an authenticated caller.
@@ -26,6 +30,9 @@ type Principal struct {
 	scopes   []Scope
 	prefixes []string
 	all      bool
+
+	stores    []string
+	allStores bool
 }
 
 // Has reports whether the principal holds scope s.
@@ -45,6 +52,32 @@ func (p Principal) AllowsKey(k key.Key) bool {
 	}
 	for _, pre := range p.prefixes {
 		if key.HasPrefix(k, pre) {
+			return true
+		}
+	}
+	return false
+}
+
+// AllowsStore reports whether the principal may use the named store.
+func (p Principal) AllowsStore(name string) bool {
+	if p.allStores {
+		return true
+	}
+	for _, s := range p.stores {
+		if s == name {
+			return true
+		}
+	}
+	return false
+}
+
+// AllowsPrefix reports whether the principal may act on everything under pr.
+func (p Principal) AllowsPrefix(pr key.Prefix) bool {
+	if p.all {
+		return true
+	}
+	for _, pre := range p.prefixes {
+		if key.PrefixWithin(pr, pre) {
 			return true
 		}
 	}
@@ -91,5 +124,6 @@ func (v *Verifier) Verify(authorization string) (p Principal, keyID string, ok b
 	if !found || !match {
 		return Principal{}, id, false
 	}
-	return Principal{KeyID: id, scopes: e.Scopes, prefixes: e.Prefixes, all: e.All}, id, true
+	return Principal{KeyID: id, scopes: e.Scopes, prefixes: e.Prefixes, all: e.All,
+		stores: e.Stores, allStores: e.AllStores}, id, true
 }

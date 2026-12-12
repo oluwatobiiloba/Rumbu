@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 )
 
 // version is overridden at build time with -ldflags "-X main.version=...".
@@ -14,7 +15,8 @@ var version = "dev"
 const usage = `usage: rumbu [command]
 
 commands:
-  serve        run the server (the default)
+  serve        run the server (the default); serve --config <path> reads a YAML file
+  probe        check a store's capability flags: probe [--config <path>] <store>
   healthcheck  probe the local server's /health
   apikey new   print a new API key and its config hash
   version      print the version
@@ -22,9 +24,10 @@ commands:
 
 // Exit codes (C14).
 const (
-	exitOK      = 0
-	exitFailure = 1
-	exitUsage   = 2
+	exitOK         = 0
+	exitFailure    = 1
+	exitUsage      = 2
+	exitDifference = 3
 )
 
 func run(ctx context.Context, args, environ []string, stdout, stderr io.Writer) int {
@@ -41,8 +44,15 @@ func dispatch(ctx context.Context, args, environ []string, stdout, stderr io.Wri
 		rest = args[1:]
 	}
 	switch {
-	case cmd == "serve" && len(rest) == 0:
-		return serve(ctx, environ, stdout, stderr, hooks)
+	case cmd == "serve":
+		cfgPath, ok := parseServeArgs(rest)
+		if !ok {
+			_, _ = fmt.Fprint(stderr, usage)
+			return exitUsage
+		}
+		return serve(ctx, environ, cfgPath, stdout, stderr, hooks)
+	case cmd == "probe":
+		return probe(ctx, rest, environ, stdout, stderr, hooks)
 	case cmd == "healthcheck" && len(rest) == 0:
 		return healthcheck(ctx, environ, stderr)
 	case cmd == "apikey" && len(rest) == 1 && rest[0] == "new":
@@ -53,6 +63,20 @@ func dispatch(ctx context.Context, args, environ []string, stdout, stderr io.Wri
 	}
 	_, _ = fmt.Fprint(stderr, usage)
 	return exitUsage
+}
+
+// parseServeArgs accepts only [--config <path>] or [--config=<path>]. The
+// path must not be empty.
+func parseServeArgs(args []string) (string, bool) {
+	switch {
+	case len(args) == 0:
+		return "", true
+	case len(args) == 2 && args[0] == "--config" && args[1] != "":
+		return args[1], true
+	case len(args) == 1 && strings.HasPrefix(args[0], "--config=") && len(args[0]) > len("--config="):
+		return strings.TrimPrefix(args[0], "--config="), true
+	}
+	return "", false
 }
 
 func main() {

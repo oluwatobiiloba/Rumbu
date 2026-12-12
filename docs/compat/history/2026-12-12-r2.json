@@ -1,0 +1,290 @@
+{
+  "target": "r2",
+  "preset": "r2",
+  "rumbu_version": "v0.1.0-alpha.1-24-ga3aa12d",
+  "started": "2026-12-12T16:18:10Z",
+  "cases": [
+    {
+      "id": "BE-AbortMultipart",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-CheckBucket",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-ContentType",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-CopyAwkwardKeys",
+      "capability": "server_side_copy",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-CopyMissingSource",
+      "capability": "server_side_copy",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-CopyNewKey",
+      "capability": "server_side_copy",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-CopySelfReplace",
+      "capability": "copy_replace_metadata",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-CopyStaleIfMatch",
+      "capability": "conditional_copy",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-DeleteMissing",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-GetMissing",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-HeadIfNoneMatch304",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-HeadMissing",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-HeadersRoundTrip",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-IfMatch412",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-IfNoneMatch304",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-ListDelimiter",
+      "capability": "list_continuation",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-ListFlat",
+      "capability": "list_continuation",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-ListPaging",
+      "capability": "list_continuation",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-ListPrefixScoping",
+      "capability": "list_continuation",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-MetadataRoundTrip",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-Multipart",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-PutHeadGetDelete",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-Range206",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-RangePastEnd",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-ZeroByte",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "CP-ATTRS",
+      "capability": "copy_replace_metadata",
+      "status": "observed",
+      "detail": "storage_class=kept sse=unsupported tags=unsupported redirect=unsupported checksum=kept"
+    },
+    {
+      "id": "CP-NEWKEY",
+      "capability": "server_side_copy",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "CP-RESEND",
+      "capability": "copy_replace_metadata",
+      "status": "observed",
+      "detail": "six headers kept; the store does not return Expires \"0\" as written"
+    },
+    {
+      "id": "CP-STALE",
+      "capability": "conditional_copy",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "CPUT-OBS",
+      "capability": "",
+      "status": "observed",
+      "detail": "put_if_none_match_star=412 put_if_match_stale=412 complete_if_none_match_star=412"
+    },
+    {
+      "id": "HTTP-BATCH",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-COPY",
+      "capability": "server_side_copy",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-FORM",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-LIST",
+      "capability": "list_continuation",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-MOVE",
+      "capability": "server_side_copy",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-PATCH",
+      "capability": "copy_replace_metadata",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-SCOPE",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "KEYLIM",
+      "capability": "",
+      "status": "observed",
+      "detail": "base_len=39 max_segment=985 max_total=1024"
+    },
+    {
+      "id": "LC-BADTOKEN",
+      "capability": "list_continuation",
+      "status": "fail",
+      "detail": "junk: store error=kind=backend_error, rumbu other:kind=backend_error; truncated: store error=kind=backend_error, rumbu other:kind=backend_error; unsigned or truncated cursors: cursor_invalid"
+    },
+    {
+      "id": "LC-CTRLKEY",
+      "capability": "list_continuation",
+      "status": "observed",
+      "detail": "ListObjectsV2 fails: status=200; rumbu=kind=backend_error"
+    },
+    {
+      "id": "LC-MUT",
+      "capability": "list_continuation",
+      "status": "fail",
+      "detail": ""
+    },
+    {
+      "id": "LC-REPLAY",
+      "capability": "list_continuation",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "LC-SORTED",
+      "capability": "list_continuation",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "LC-TOKPREFIX",
+      "capability": "list_continuation",
+      "status": "observed",
+      "detail": "provider_entries=5 rumbu=cursor_invalid"
+    },
+    {
+      "id": "LC-WALK",
+      "capability": "list_continuation",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "S4-B",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "S4-NFC",
+      "capability": "",
+      "status": "observed",
+      "detail": "NFC and NFD stored as 1 object(s)"
+    }
+  ]
+}

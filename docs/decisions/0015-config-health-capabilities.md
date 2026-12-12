@@ -2,6 +2,7 @@
 
 - **Status:** Accepted, 2026-12-09.
 - **Amended 2026-12-09 (fix round 1):** dev mode generates all three secrets (R30); the three secrets are shared by every replica; `.rumbu/` listing question closed by ADR 0014 (R31); stale 0016 example-id text removed.
+- **Amended 2026-12-12 (Phase 2, C1 to C5, C7, C24, C32; R83):** YAML config with `RUMBU_CONFIG` and `--config`; every store names a preset, with a presets table; capability overrides, `checksums` and `max_connections` per store; store-scoped API keys; per-route timeouts; `rumbu probe` exits 3 on a difference (new section 8, section 6).
 - **Related:** [Delivery plan](../delivery-plan.md) (Phase 0 decisions: config, health, capabilities) · [Architecture overview](../architecture/overview.md) (section 6, configuration) · [ADR 0001](0001-classification-defaults-and-public-pii.md) (`RUMBU_LOG_HMAC_KEY`) · [ADR 0014](0014-listing.md) (`RUMBU_CURSOR_KEY`, hidden `.rumbu/`) · [ADR 0012](0012-tokens-and-key-ring.md) (`RUMBU_SIGNING_KEYS`) · [ADR 0016](0016-audit-record.md) (store names and API key IDs in the audit record) · [ADR 0017](0017-state-rule-and-errors.md) (`unauthenticated`) · [S5 streaming memory](../spikes/S5-streaming-memory.md) · [S3 copy to self](../spikes/S3-copy-to-self.md)
 
 ## Context
@@ -64,8 +65,8 @@ The second exists because CI and local quickstarts use garage and seaweedfs, whi
 
 ### 6. Capabilities
 
-- **Presets are the declared truth, and config overrides them.** A preset (garage, seaweedfs, aws, r2; b2 and gcs unset until run) sets the capability flags. Evidence-backed values so far: `conditional_copy=true` on all four (S3 C3 and C4b, CP4); unset for b2 and gcs.
-- **`rumbu probe <store>`** is an explicit command. It writes only under `.rumbu/probe/` in the store, removes what it wrote (including any multipart it started), and prints the differences between the probed result and the preset. It does not edit config. Exit status is non-zero when a difference exists (design call).
+- **Presets are the declared truth, and config overrides them.** A preset (garage, seaweedfs, aws, r2; b2, gcs and `custom` declare no flag, section 8) sets the capability flags. Evidence-backed values so far: `conditional_copy=true` on all four (S3 C3 and C4b, CP4); unset for b2 and gcs.
+- **`rumbu probe <store>`** is an explicit command. It writes only under `.rumbu/probe/` in the store, removes what it wrote (including any multipart it started), and prints the differences between the probed result and the preset. It does not edit config. Exit status is non-zero when a difference exists (design call). **Amended 2026-12-12 (Phase 2, C24):** the exit status is 3 for a difference; see section 8.
 - **No write probes at startup.** Startup reads config only. A wrong preset is found by `rumbu probe`, or by `501 capability_not_supported` at use.
 - `.rumbu/probe/` is a reserved prefix: ADR 0008 defines it and refuses client keys under `.rumbu/`, and listings never return `.rumbu/` entries ([ADR 0014](0014-listing.md) section 4).
 
@@ -74,6 +75,46 @@ The second exists because CI and local quickstarts use garage and seaweedfs, whi
 - **`/metrics` has no authentication and is restricted at the network** (owner decision R38).
 - **Client IP (U1, R39; release alpha.3).** By default Rumbu uses the socket address. An opt-in `trusted_proxies` list of CIDRs lets Rumbu read one forwarding header from those addresses, taking the rightmost untrusted entry.
 - **Transport security (U10, R39; release alpha.1).** The v0.1 guide says to terminate TLS in front of Rumbu. Rumbu logs a startup warning when it listens in plain HTTP on a non-loopback address without an explicit setting, named `server.allow_plain_http` (design call).
+
+### 8. Phase 2 additions (alpha.2)
+
+**Amended 2026-12-12 (Phase 2).** Plan calls are in brackets.
+
+**YAML config (C4).**
+- The file is read from `RUMBU_CONFIG`, or from `rumbu serve --config <path>` and `rumbu probe --config <path>`; the flag wins over the variable.
+- The file is strict: at most 1 MiB, one document, no anchors, aliases, merge keys or duplicate keys. An error names the YAML path and line.
+- Env overrides YAML field by field, and an env list replaces the YAML list. A YAML field name is the env field name lowercased, so `RUMBU_STORES__DOCS__BUCKET` is `stores.docs.bucket`.
+- `scopes`, `prefixes` and `stores` are lists of strings; `prefixes` and `stores` also accept the scalar `"*"`. Secrets accept `<field>_file`. `${VAR}` expansion in values follows section 2.
+- Unknown `RUMBU_*` variables still refuse startup, including ones meant for other tools (section 2).
+
+**Presets and the required `PRESET` (C1, R83).** Every store must name a preset (`RUMBU_STORES__<NAME>__PRESET`): `aws`, `b2`, `custom`, `garage`, `gcs`, `r2` or `seaweedfs`. A store without one refuses startup, so an alpha.1 env config needs one added line. Later releases append flags to this table.
+
+| Flag | garage | seaweedfs | aws | r2 | b2 | gcs | custom |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `list_continuation` | true | true | true | true | false | false | false |
+| `server_side_copy` | true | true | true | true | false | false | false |
+| `copy_replace_metadata` | true | true | true | true | false | false | false |
+| `conditional_copy` | true | true | true | true | false | false | false |
+
+Evidence: S6 (TOK-REPLAY, LV*, CUR) for `list_continuation`, S3 C2 for `server_side_copy`, S3 C2 and C7 for `copy_replace_metadata`, S3 C3, C4b and CP4 for `conditional_copy`. b2 and gcs were not run, so they claim nothing. `conditional_copy: false` is not a 501: copy, move and PATCH compare the ETag from a HEAD before and after the copy, retry once, then answer `409 copy_conflict`, and the last writer wins ([ADR 0011](0011-overwrite-and-copy.md) section 2, C2). A false `list_continuation`, `server_side_copy` or `copy_replace_metadata` answers `501 capability_not_supported` on the operations that need it.
+
+**Per-store settings.**
+- **Capability overrides:** `RUMBU_STORES__<NAME>__CAPABILITIES__<FLAG>` (`stores.<name>.capabilities.<flag>` in YAML) overrides one flag by name.
+- **`checksums` (C3):** `when_required` or `when_supported`. It sets request checksum calculation and response validation together. Every preset defaults to `when_required`, the setting S5 and Phase 1 measured. The weekly real-provider run tries `when_supported` on AWS and R2, and a preset default changes only on evidence. **Amended 2026-12-12 (alpha.2 compat run):** the HTTP layer passed with `checksums: when_supported` on aws and r2 (7 of 7 cases each; see the [compat matrix](../compat/matrix.md)). Presets stay `when_required` pending the owner's decision. **Owner decision 2026-12-12:** presets stay `when_required` on aws and r2 despite the `when_supported` pass (R152).
+- **`max_connections` (C32):** default 64. It is the S3 transport's `MaxConnsPerHost`. Idle connections are closed at shutdown.
+
+**Store-scoped API keys (C5, R88).** `RUMBU_API_KEYS__<NAME>__STORES` is `*` or a comma list of store names. It is required when more than one store exists; with one store, absent means that store. A store the key may not use answers the same `404 not_found` body as an unknown store and writes no audit line, so a scoped caller cannot learn which stores exist.
+
+**Route timeouts (C7).** `RUMBU_SERVER__TIMEOUTS__{LIST,OBJECT,COPY,BATCH_DELETE,WRITE_IDLE}` default to `30s`, `30s`, `5m`, `2m` and `60s`; each must be above 0. A route timeout is `503 backend_unavailable`. See [ADR 0013](0013-streaming.md) for `WRITE_IDLE`.
+
+**`rumbu probe` exit codes (C24).** Stdout has one row per flag, `flag preset probed`. A flag the store does not honour also prints a reason word on stderr. Probe never prints a key, an endpoint or a credential.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | Every flag matches its preset. |
+| 3 | At least one flag differs. New in alpha.2. |
+| 1 | No verdict (config or backend failure), or the cleanup did not finish. A cleanup failure never hides a 3. |
+| 2 | Usage error. |
 
 ## Consequences
 

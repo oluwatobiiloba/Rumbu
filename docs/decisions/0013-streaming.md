@@ -3,6 +3,7 @@
 - **Status:** Accepted, 2026-12-09.
 - **Amended 2026-12-09 (fix round 1):** proxied part size capped at 16 MiB (design call); seaweedfs figures separated; error codes named (R29); overview section 7 updated to match.
 - **Amended 2026-12-12 (R79):** the memory bound now covers kernel socket buffers. The Phase 1 CI gate showed that cgroup v2 charges them to the container, and Linux autotuning had grown them to several MiB per connection. Rumbu now sets SO_RCVBUF and SO_SNDBUF to 256 KiB on every client and backend connection.
+- **Amended 2026-12-12 (Phase 2, C7, C28; R78 closed):** GET gets a 60 s write-idle deadline (section 4); an upload holding a part buffer never waits for a second (section 3).
 - **Related:** [Delivery plan](../delivery-plan.md) (Phase 1 gate: 1 GiB under 128 MiB) · [Architecture overview](../architecture/overview.md) (section 7) · [ADR 0005](0005-implementation-language.md) · [ADR 0011](0011-overwrite-and-copy.md) · [ADR 0012](0012-tokens-and-key-ring.md) · [ADR 0017](0017-state-rule-and-errors.md) · [S5](../spikes/S5-streaming-memory.md)
 
 ## Context
@@ -20,7 +21,7 @@ A proxied upload can arrive chunked with no length. The Phase 1 gate is 1 GiB pr
   - The SDK `transfermanager` (M4) passes one 1 GiB upload (59 to 67 MiB) but is OOM-killed on 4x256 MiB at 128 MiB (S5 M4 4x256MiB, garage and seaweedfs). It has no budget shared across uploads.
 - **An upload that ends inside the first buffer** may use one `PutObject` instead of a one-part multipart (design call; not spiked, a Phase 1 test).
 - **Broken bodies:** any read error other than `io.EOF`, including `io.ErrUnexpectedEOF`, aborts the multipart upload, returns an error and never completes. The first M3 loop treated `ErrUnexpectedEOF` as a short final part, which would have stored a truncated object; the fixed loop left no object and no upload behind on both local targets (S5 M3-abort). Not run on aws or r2.
-- **Abort uses a fresh `context.Background()` with a deadline** (design call, 30 s), not the request context, which is already cancelled when the client drops. S5 used a fresh context with no deadline. If the abort fails, the orphan sweeper removes the upload ([ADR 0017](0017-state-rule-and-errors.md), state rule).
+- **Abort uses a fresh `context.Background()` with a deadline** (design call, 30 s), not the request context, which is already cancelled when the client drops. S5 used a fresh context with no deadline. If the abort fails, the orphan sweeper removes the upload ([ADR 0017](0017-state-rule-and-errors.md), state rule). **Amended 2026-12-12:** the sweeper is not in alpha.2; use a bucket lifecycle rule that aborts incomplete multipart uploads (see [deployment notes](../deployment.md), "Orphaned multipart uploads").
 
 ### 2. Part size
 
@@ -40,6 +41,7 @@ A proxied upload can arrive chunked with no length. The Phase 1 gate is 1 GiB pr
 - **Headroom is thin.** At 16 uploads the peak was 94 MiB of 128. On seaweedfs the 16-upload run had 20% GC CPU, so `GOMEMLIMIT` was probably holding the heap down (S5 per-run table). The measured per-extra-upload cost (0.2 to 0.4 MiB) is likely flattered by that, and **the "about 32 uploads" and "2 MiB per extra upload" figures in S5 are unmeasured extrapolations**. Do not publish them as capacity. Operators with heavy concurrent writes should raise the container limit.
 - **When the budget is exhausted:** the request waits at most 1 second (design call), then `503 budget_exhausted` with `Retry-After: 1`. The same response applies above the concurrency cap. Memory never grows to absorb load.
 - **Acquire late (design call):** the proxy reads the first bytes of each part into a small peek buffer and takes the semaphore weight only when data is arriving, so an idle connection holds nothing. Acquire honours the request context (S5 fix round).
+- **No hold-and-wait (Amended 2026-12-12, Phase 2, C28):** an upload that holds a part buffer never waits for a second one. The second in-flight part is a non-blocking try (`TryAcquire`). Without a free second buffer, the upload sends one part at a time. This amends the "at most 2 parts in flight" rule of section 1: two is a ceiling, not a promise, so a saturated budget cannot deadlock uploads that each hold one buffer and wait for another.
 
 ### 4. Slow clients (not measured in S5)
 
@@ -48,6 +50,8 @@ S5 ran no slow-client case. As built in M3, a client that trickles bytes holds a
 - a **per-part read deadline** via `http.ResponseController.SetReadDeadline` before each part read; default 60 seconds per part (design call; about 1.1 Mbit/s for 8 MiB), configurable;
 - on timeout: abort the multipart upload (section 1) and answer `408 client_timeout` ([ADR 0017](0017-state-rule-and-errors.md));
 - a Phase 1 test with trickling clients, and one for a client that cancels while waiting on the semaphore (also untested in S5).
+
+**Slow readers on GET (R78, closed 2026-12-12, Phase 2, C7).** Phase 1 left GET without a write deadline, and the deployment notes told operators to set idle and send timeouts on the proxy. alpha.2 closes this: GET has no total deadline, but each write to the client must finish within a **60 s write-idle deadline** (`RUMBU_SERVER__TIMEOUTS__WRITE_IDLE`), renewed after every write. A client that stops reading is cut off. A failed write to the client counts as client gone (499; [ADR 0016](0016-audit-record.md)). **Amended 2026-12-12:** a classified read is still audited when the client drops part-way, because bytes had left the proxy; a read of class none is audited only on a mid-stream store failure. Uploads keep the per-part read deadline above.
 
 ### 5. Form uploads
 

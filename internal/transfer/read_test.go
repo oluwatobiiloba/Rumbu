@@ -175,3 +175,46 @@ func TestDeleteReturnsDeleteError(t *testing.T) {
 		t.Fatalf("ex=%v err=%v", ex, err)
 	}
 }
+
+func TestGetStaleIfRangeUnsatisfiableIsFull(t *testing.T) {
+	fk, s, info := seeded(t)
+	rng, _ := ParseRange("bytes=20-")
+	o, err := s.Get(context.Background(), fk, mustKey(t, "a/b"), ReadRequest{Range: rng, RangeSet: true, IfRange: `"stale"`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(o.Body)
+	_ = o.Body.Close()
+	if o.Range != nil || string(body) != "0123456789" {
+		t.Fatalf("range=%v body=%q", o.Range, body)
+	}
+	// A matching validator keeps the 416.
+	_, err = s.Get(context.Background(), fk, mustKey(t, "a/b"), ReadRequest{Range: rng, RangeSet: true, IfRange: info.ETag})
+	if !errors.Is(err, backend.ErrRangeNotSatisfiable) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestSize(t *testing.T) {
+	fk, s, _ := seeded(t)
+	n, err := s.Size(context.Background(), fk, mustKey(t, "a/b"))
+	if err != nil || n != 10 {
+		t.Fatalf("n=%d err=%v", n, err)
+	}
+	if _, err := s.Size(context.Background(), fk, mustKey(t, "missing")); !errors.Is(err, backend.ErrNotFound) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// A delete that races a 416 leaves the HEAD that follows without an object:
+// the caller must see not-found, not the stale 416 (C31).
+func TestGetStaleIfRange416ThenNotFound(t *testing.T) {
+	fk := memfake.New()
+	fk.FailN("Get", &backend.Error{Op: "Get", Kind: backend.ErrRangeNotSatisfiable}, 1)
+	s, _ := newSvc(testLimits(), Hooks{})
+	rng, _ := ParseRange("bytes=20-")
+	_, err := s.Get(context.Background(), fk, mustKey(t, "gone"), ReadRequest{Range: rng, RangeSet: true, IfRange: `"stale"`})
+	if !errors.Is(err, backend.ErrNotFound) {
+		t.Fatalf("err = %v, want not found", err)
+	}
+}

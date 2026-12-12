@@ -1,0 +1,14 @@
+{
+  "target": "seaweedfs",
+  "preset": "seaweedfs",
+  "rumbu_version": "v0.1.0-alpha.2-3-gabc1234",
+  "started": "2026-12-12T10:05:00Z",
+  "cases": [
+    {"id": "BE-Multipart", "capability": "", "status": "pass", "detail": ""},
+    {"id": "BE-CopyNewKey", "capability": "server_side_copy", "status": "unsupported", "detail": "capability server_side_copy is false in the preset"},
+    {"id": "LC-WALK", "capability": "list_continuation", "status": "pass", "detail": ""},
+    {"id": "LC-BADTOKEN", "capability": "list_continuation", "status": "observed", "detail": "junk: store entries=5"},
+    {"id": "KEYLIM", "capability": "", "status": "observed", "detail": "max_segment=255 max_total=1024"},
+    {"id": "HTTP-FORM", "capability": "", "status": "fail", "detail": ""}
+  ]
+}

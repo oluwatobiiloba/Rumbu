@@ -1,0 +1,80 @@
+package backend
+
+import "sort"
+
+// Capabilities says which optional operations a store supports. The zero
+// value claims nothing, so an unknown store fails closed.
+type Capabilities struct {
+	// ListContinuation: List pages with a stable continuation token.
+	ListContinuation bool
+	// ServerSideCopy: Copy runs inside the store.
+	ServerSideCopy bool
+	// CopyReplaceMetadata: Copy honours the REPLACE metadata directive,
+	// including a copy of an object onto itself.
+	CopyReplaceMetadata bool
+	// ConditionalCopy: Copy honours the source If-Match precondition.
+	ConditionalCopy bool
+}
+
+var presets = map[string]Capabilities{
+	"aws":       {ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true},
+	"b2":        {},
+	"custom":    {},
+	"garage":    {ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true},
+	"gcs":       {},
+	"r2":        {ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true},
+	"seaweedfs": {ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true},
+}
+
+// Preset returns the capabilities of a named provider.
+func Preset(name string) (Capabilities, bool) {
+	c, ok := presets[name]
+	return c, ok
+}
+
+// PresetNames lists the provider presets, sorted.
+func PresetNames() []string {
+	names := make([]string, 0, len(presets))
+	for n := range presets {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// FlagNames lists the capability flag names, sorted.
+func FlagNames() []string {
+	return []string{"conditional_copy", "copy_replace_metadata", "list_continuation", "server_side_copy"}
+}
+
+func (c *Capabilities) field(name string) *bool {
+	switch name {
+	case "conditional_copy":
+		return &c.ConditionalCopy
+	case "copy_replace_metadata":
+		return &c.CopyReplaceMetadata
+	case "list_continuation":
+		return &c.ListContinuation
+	case "server_side_copy":
+		return &c.ServerSideCopy
+	}
+	return nil
+}
+
+// Flag returns the named flag; known is false for an unknown name.
+func (c Capabilities) Flag(name string) (value, known bool) {
+	if p := c.field(name); p != nil {
+		return *p, true
+	}
+	return false, false
+}
+
+// SetFlag sets the named flag; it reports false for an unknown name.
+func (c *Capabilities) SetFlag(name string, v bool) (known bool) {
+	p := c.field(name)
+	if p == nil {
+		return false
+	}
+	*p = v
+	return true
+}

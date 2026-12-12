@@ -30,6 +30,13 @@ func env(t *testing.T, target, name string) string {
 	return v
 }
 
+// testKey returns name behind RUMBU_COMPAT_RUN_PREFIX when it is set, so runs
+// against a shared bucket (AWS, R2) stay under one prefix that can be swept.
+func testKey(t *testing.T, name string) string {
+	t.Helper()
+	return os.Getenv("RUMBU_COMPAT_RUN_PREFIX") + name
+}
+
 func newUUID(t *testing.T) string {
 	t.Helper()
 	b := make([]byte, 16)
@@ -90,7 +97,7 @@ func TestSmoke(t *testing.T) {
 			client := sdkClient(t, target)
 			ctx := context.Background()
 			bucket := aws.String(env(t, target, "BUCKET"))
-			key := aws.String("smoke/" + newUUID(t))
+			key := aws.String(testKey(t, "smoke/"+newUUID(t)))
 			// Deletes even when an assertion below stops the test early.
 			t.Cleanup(func() {
 				if _, err := client.DeleteObject(context.Background(), &s3.DeleteObjectInput{Bucket: bucket, Key: key}); err != nil {

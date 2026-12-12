@@ -2,6 +2,8 @@
 
 - **Status:** Accepted, 2026-12-09.
 - **Amended 2026-12-09 (fix round 1):** scopes for PUT and flip (R26); flip identity (R27); direct-upload visibility and the codes at `complete` (R28, R29); `copy_conflict` (R29); the public route is the reference for ADR 0017 section 4 (R25).
+- **Amended 2026-12-12 (Phase 2, C15 to C17, C19, C20, C25):** copy and move semantics, the metadata PATCH rules and conditional PUT as a compat observation (new section 7).
+- **Amended 2026-12-12 (alpha.2 compat run, Task 16):** the `CPUT-OBS` and `CP-ATTRS` results are recorded in section 7 (the `CPUT-OBS` note concerns section 1, the `CP-ATTRS` note section 2).
 - **Related:** [Delivery plan](../delivery-plan.md) (Phase 0 "overwrite and copy") · [Architecture overview](../architecture/overview.md) (section 3 flows) · [ADR 0001](0001-classification-defaults-and-public-pii.md) · [ADR 0003](0003-write-only-intake-and-redacted-copies.md) · [ADR 0012](0012-tokens-and-key-ring.md) · [ADR 0013](0013-streaming.md) · [ADR 0017](0017-state-rule-and-errors.md) · spikes [S1](../spikes/S1-presign-signed-headers.md), [S2](../spikes/S2-conditional-responses.md), [S3](../spikes/S3-copy-to-self.md)
 
 ## Context
@@ -17,7 +19,7 @@ Evidence covers Garage v2.6.0, SeaweedFS 4.56, AWS S3 and Cloudflare R2, all on 
 - **Visibility** is the request's value; if the request has none, the rule default; if there is no rule, `private`. It is never inherited from the object being replaced. Fail-closed: replacing a public file cannot leave a new, unreviewed body public by accident.
 - **Class** is inherited from the existing object when that class is explicit, and can only be raised ([ADR 0001](0001-classification-defaults-and-public-pii.md)). A derived class is not stamped.
 - **Scope (R26, design call):** a content PUT needs `objects:write`. With it, the PUT may take the rule default, narrow (ask `private`), or raise the class. Asking `public` where the rule default is not `public` needs `access:write` ([ADR 0010](0010-rule-semantics.md) section 6). A PUT over an existing object resets visibility as above; that is a content write, not an access change, and it stamps a fresh `rumbu-id` ([ADR 0009](0009-metadata-format.md) section 5).
-- The flow reads the existing object's metadata with a HEAD first (overview 3.1), so the check and the write are two calls. A concurrent writer between them can win a class raise (last writer wins). Where the provider supports a conditional PUT, Rumbu sends `If-Match` with the HEAD's ETag. Conditional PUT was **not** spiked; mark it "to verify at Phase 2" per provider.
+- The flow reads the existing object's metadata with a HEAD first (overview 3.1), so the check and the write are two calls. A concurrent writer between them can win a class raise (last writer wins). Where the provider supports a conditional PUT, Rumbu sends `If-Match` with the HEAD's ETag. Conditional PUT was **not** spiked; mark it "to verify at Phase 2" per provider. **Amended 2026-12-12 (Phase 2, C25):** verified, not adopted. See section 7.
 
 The plan said only that this was open; no evidence changes it.
 
@@ -41,7 +43,7 @@ S3 C5 was not run: none of the four buckets was versioned. Nothing below is evid
 
 - A flip rewrites the **current** version only. Older versions keep whatever metadata they had.
 - The public route never accepts or forwards a `versionId`, so an old version cannot be read through Rumbu. Direct access to an old version outside Rumbu is outside its control.
-- Erasure on versioned buckets is v0.7 work. Phase 2 adds CP6 on a versioned AWS bucket before this section is relied on.
+- Erasure on versioned buckets is v0.7 work. Phase 2 adds CP6 on a versioned AWS bucket before this section is relied on. **Amended 2026-12-12 (Phase 2):** CP6 is not run unless a versioned bucket is configured, and versioned buckets stay unsupported in the guide.
 
 ### 4. Forged metadata on presigned PUT: no fallback needed
 
@@ -72,6 +74,41 @@ Chosen on garage and seaweedfs and re-checked on aws and r2 (S2 conclusion and r
 - **aws and r2 return `x-amz-meta-rumbu-visibility` on 304** while garage and seaweedfs do not (S2 real-provider findings). No rule depends on it, and a backend 304 is never relayed.
 - Not run: zero-byte objects, start-beyond-end ranges on large objects, `If-Unmodified-Since`, and several validators at once (S2 notes and Task 7 minors). These become Phase 1 tests.
 - The residual timing difference between an existing and a missing object's backend latency is not measured (S2 Range rule 5).
+
+### 7. Copy, move and metadata PATCH (Phase 2)
+
+**Amended 2026-12-12 (Phase 2).** These operations arrive in alpha.2. They use the copy-to-self flow of section 2, with the ETag compare of C2 where `conditional_copy` is false.
+
+**Copy and move (C15 to C17).**
+- The same source and destination key is `400 invalid_request`.
+- The destination is `private`. Its class is the higher of the source's explicit class and an existing destination's explicit class, so a copy never lowers a class.
+- A copy stamps a new `rumbu-id`. A move keeps the source's, or stamps one if the source has none. Neither writes `rumbu-key`, so a copy cannot unlock public PII under a readable key.
+- `rumbu-filename` is carried only when the destination's effective class is `none` or `internal`.
+- The source's non-Rumbu metadata and its six content headers are written. Storage class, SSE settings and the website redirect are preserved. Tags follow the provider default (`TaggingDirective: COPY`).
+- A move is a conditional copy, then a delete of the source. If the delete fails, the answer is `503 backend_unavailable`, the destination stays, and `object.move` is audited with `outcome: error` ([ADR 0016](0016-audit-record.md)). Retrying the move is safe. A move needs `server_side_copy`.
+- A source above 5,368,709,120 bytes is `501 requires_index`, as in section 2.
+
+**Metadata PATCH (C19, C20).**
+- It preserves every metadata name byte for byte and stamps no `rumbu-id`, because it is not an access change.
+- Values must be valid HTTP field values of at most 1,024 bytes. `content_type` must parse as a media type. Rewritten user metadata over 2,048 bytes is `413 payload_too_large`.
+- `expires` is an RFC 3339 time in the request and is stored as an HTTP date. A stored `Expires` is read as its raw string and resent unchanged, so a value Rumbu did not write survives a PATCH. This closes the Phase 0 carry item on resending `Expires` from a HEAD.
+
+**Conditional PUT (C25).** Verified, not adopted. The compat suite observes `If-None-Match: *` and a stale `If-Match` on `PutObject` and `CompleteMultipartUpload` per provider (`CPUT-OBS`). The results are in the [compat matrix](../compat/matrix.md). PUT is unchanged in alpha.2, and the overwrite race in section 1 stays documented.
+
+**Amended 2026-12-12 (alpha.2 compat run), `CPUT-OBS` (section 1).** aws, r2 and seaweedfs answer 412 to `If-None-Match: *` on `PutObject`, to a stale `If-Match` on `PutObject`, and to `If-None-Match: *` on `CompleteMultipartUpload`. Garage answers 200 to all three, so it ignores the condition. This is evidence only: conditional PUT is not adopted (C25).
+
+**Untested attributes.** The compat case `CP-ATTRS` records, per provider, whether a PATCH keeps storage class, SSE, tags, website redirect and checksum. Results are in the [compat matrix](../compat/matrix.md). Until a provider shows `kept` for an attribute, treat it as at risk (threat model U6).
+
+**Amended 2026-12-12 (alpha.2 compat run), `CP-ATTRS` (section 2).** Whether a header PATCH keeps each attribute (`unsupported` means the case could not test the attribute: the store refused to set it or did not report it back before the PATCH):
+
+| Store | Storage class | SSE | Tags | Website redirect | Checksum |
+|---|---|---|---|---|---|
+| garage | unsupported | unsupported | unsupported | kept | kept |
+| seaweedfs | kept | unsupported | kept | unsupported | kept |
+| aws | kept | kept | kept | kept | kept |
+| r2 | kept | unsupported | unsupported | unsupported | kept |
+
+No store showed `dropped`. `CP-RESEND` also records that r2 does not return `Expires: "0"` as written, and that seaweedfs refuses a PUT with `Expires: "0"` (400 `MalformedDate`); the other six content headers are kept on both.
 
 ## Consequences
 

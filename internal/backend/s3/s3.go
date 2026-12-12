@@ -16,9 +16,11 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	awsmiddleware "github.com/aws/aws-sdk-go-v2/aws/middleware"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	awss3 "github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"github.com/aws/smithy-go/middleware"
 
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
 	"github.com/oluwatobiiloba/rumbu/internal/key"
@@ -31,12 +33,18 @@ type Config struct {
 	PathStyle                bool
 	AccessKeyID              string
 	SecretAccessKey          string
+	// Caps says which optional operations the store supports.
+	Caps backend.Capabilities
+	// Checksums is "when_required" (default) or "when_supported".
+	Checksums string
+	// MaxConns caps connections per host; zero means no cap.
+	MaxConns int
 }
 
 // String omits the credentials so a Config never prints them.
 func (c Config) String() string {
-	return fmt.Sprintf("s3.Config{Endpoint:%q Region:%q Bucket:%q PathStyle:%t AccessKeyID:[redacted] SecretAccessKey:[redacted]}",
-		c.Endpoint, c.Region, c.Bucket, c.PathStyle)
+	return fmt.Sprintf("s3.Config{Endpoint:%q Region:%q Bucket:%q PathStyle:%t Checksums:%q MaxConns:%d AccessKeyID:[redacted] SecretAccessKey:[redacted]}",
+		c.Endpoint, c.Region, c.Bucket, c.PathStyle, c.Checksums, c.MaxConns)
 }
 
 // GoString is the %#v form; it redacts like String.
@@ -52,6 +60,8 @@ func (c Config) LogValue() slog.Value { return slog.StringValue(c.String()) }
 type Driver struct {
 	client *awss3.Client
 	bucket string
+	caps   backend.Capabilities
+	tr     *http.Transport
 }
 
 var _ backend.Backend = (*Driver)(nil)
@@ -72,12 +82,24 @@ func newDriver(c Config, optFns ...func(*awss3.Options)) (*Driver, error) {
 		}
 		baseEndpoint = aws.String(c.Endpoint)
 	}
+	reqChecksum, respChecksum := aws.RequestChecksumCalculationWhenRequired, aws.ResponseChecksumValidationWhenRequired
+	switch c.Checksums {
+	case "", "when_required":
+	case "when_supported":
+		reqChecksum, respChecksum = aws.RequestChecksumCalculationWhenSupported, aws.ResponseChecksumValidationWhenSupported
+	default:
+		return nil, errors.New("s3: checksums must be when_required or when_supported")
+	}
+	if c.MaxConns < 0 {
+		return nil, errors.New("s3: max connections must not be negative")
+	}
 	tr := &http.Transport{
 		DialContext:           netx.DialContext(&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}),
 		TLSHandshakeTimeout:   5 * time.Second,
 		ResponseHeaderTimeout: 30 * time.Second,
 		IdleConnTimeout:       90 * time.Second,
 		MaxIdleConnsPerHost:   64,
+		MaxConnsPerHost:       c.MaxConns,
 		ForceAttemptHTTP2:     true,
 	}
 	client := awss3.New(awss3.Options{
@@ -86,10 +108,10 @@ func newDriver(c Config, optFns ...func(*awss3.Options)) (*Driver, error) {
 		Credentials:                credentials.NewStaticCredentialsProvider(c.AccessKeyID, c.SecretAccessKey, ""),
 		UsePathStyle:               c.PathStyle,
 		HTTPClient:                 &http.Client{Transport: tr},
-		RequestChecksumCalculation: aws.RequestChecksumCalculationWhenRequired,
-		ResponseChecksumValidation: aws.ResponseChecksumValidationWhenRequired,
+		RequestChecksumCalculation: reqChecksum,
+		ResponseChecksumValidation: respChecksum,
 	}, optFns...)
-	return &Driver{client: client, bucket: c.Bucket}, nil
+	return &Driver{client: client, bucket: c.Bucket, caps: c.Caps, tr: tr}, nil
 }
 
 func (d *Driver) bkt() *string { return aws.String(d.bucket) }
@@ -133,11 +155,18 @@ func (d *Driver) Head(ctx context.Context, k key.Key, c backend.Conditions) (bac
 		return backend.ObjectInfo{}, mapError("Head", err)
 	}
 	return backend.ObjectInfo{
-		Size:         aws.ToInt64(out.ContentLength),
-		ETag:         aws.ToString(out.ETag),
-		LastModified: aws.ToTime(out.LastModified),
-		ContentType:  aws.ToString(out.ContentType),
-		Metadata:     lowerKeys(out.Metadata),
+		Size:               aws.ToInt64(out.ContentLength),
+		ETag:               aws.ToString(out.ETag),
+		LastModified:       aws.ToTime(out.LastModified),
+		ContentType:        aws.ToString(out.ContentType),
+		Metadata:           lowerKeys(out.Metadata),
+		CacheControl:       aws.ToString(out.CacheControl),
+		ContentDisposition: aws.ToString(out.ContentDisposition),
+		ContentEncoding:    aws.ToString(out.ContentEncoding),
+		ContentLanguage:    aws.ToString(out.ContentLanguage),
+		Expires:            aws.ToString(out.ExpiresString),
+		Preserve: preserveOf(string(out.StorageClass), string(out.ServerSideEncryption),
+			aws.ToString(out.SSEKMSKeyId), aws.ToString(out.WebsiteRedirectLocation)),
 	}, nil
 }
 
@@ -164,6 +193,14 @@ func (d *Driver) Get(ctx context.Context, k key.Key, o backend.GetOptions) (*bac
 			LastModified: aws.ToTime(out.LastModified),
 			ContentType:  aws.ToString(out.ContentType),
 			Metadata:     lowerKeys(out.Metadata),
+
+			CacheControl:       aws.ToString(out.CacheControl),
+			ContentDisposition: aws.ToString(out.ContentDisposition),
+			ContentEncoding:    aws.ToString(out.ContentEncoding),
+			ContentLanguage:    aws.ToString(out.ContentLanguage),
+			Expires:            aws.ToString(out.ExpiresString),
+			Preserve: preserveOf(string(out.StorageClass), string(out.ServerSideEncryption),
+				aws.ToString(out.SSEKMSKeyId), aws.ToString(out.WebsiteRedirectLocation)),
 		},
 	}
 	if cr := aws.ToString(out.ContentRange); cr != "" {
@@ -205,7 +242,7 @@ func parseContentRange(s string) (backend.ContentRange, bool) {
 
 // Put implements backend.Backend and HEADs the key afterwards for the full info.
 func (d *Driver) Put(ctx context.Context, k key.Key, body io.ReadSeeker, size int64, o backend.PutOptions) (backend.ObjectInfo, error) {
-	_, err := d.client.PutObject(ctx, &awss3.PutObjectInput{
+	out, err := d.client.PutObject(ctx, &awss3.PutObjectInput{
 		Bucket:        d.bkt(),
 		Key:           aws.String(k.Raw()),
 		Body:          body,
@@ -216,17 +253,28 @@ func (d *Driver) Put(ctx context.Context, k key.Key, body io.ReadSeeker, size in
 	if err != nil {
 		return backend.ObjectInfo{}, mapError("Put", err)
 	}
-	return d.headAfter(ctx, "Put", k)
+	return d.headAfter(ctx, "Put", k, aws.ToString(out.ETag), out.ResultMetadata)
 }
 
-func (d *Driver) headAfter(ctx context.Context, op string, k key.Key) (backend.ObjectInfo, error) {
+// headAfter HEADs a key the store has just accepted a write for. When the
+// HEAD fails the write is real but unconfirmed: the result is ErrUnverified
+// carrying the write's ETag and the server's time, or ours when it sent none.
+// The partial ObjectInfo holds the same two fields, so a caller that treats
+// ErrUnverified as success has them without unpacking the error.
+func (d *Driver) headAfter(ctx context.Context, op string, k key.Key, etag string, md middleware.Metadata) (backend.ObjectInfo, error) {
 	info, err := d.Head(ctx, k, backend.Conditions{})
 	if err != nil {
+		e := &backend.Error{Op: op, Kind: backend.ErrUnverified, ETag: etag, Cause: "confirming HEAD failed"}
 		var be *backend.Error
-		if errors.As(err, &be) {
-			be.Op = op
+		if errors.As(err, &be) && be.Cause != "" {
+			e.Cause += ": " + be.Cause
 		}
-		return backend.ObjectInfo{}, err
+		if t, ok := awsmiddleware.GetServerTime(md); ok {
+			e.LastModified = t
+		} else {
+			e.LastModified = time.Now().UTC()
+		}
+		return backend.ObjectInfo{ETag: etag, LastModified: e.LastModified}, e
 	}
 	return info, nil
 }
@@ -282,15 +330,16 @@ func (d *Driver) CompleteMultipart(ctx context.Context, k key.Key, uploadID stri
 	for i, p := range parts {
 		cp[i] = types.CompletedPart{PartNumber: aws.Int32(p.Number), ETag: aws.String(p.ETag)}
 	}
-	if _, err := d.client.CompleteMultipartUpload(ctx, &awss3.CompleteMultipartUploadInput{
+	out, err := d.client.CompleteMultipartUpload(ctx, &awss3.CompleteMultipartUploadInput{
 		Bucket:          d.bkt(),
 		Key:             aws.String(k.Raw()),
 		UploadId:        aws.String(uploadID),
 		MultipartUpload: &types.CompletedMultipartUpload{Parts: cp},
-	}); err != nil {
+	})
+	if err != nil {
 		return backend.ObjectInfo{}, mapError("CompleteMultipart", err)
 	}
-	return d.headAfter(ctx, "CompleteMultipart", k)
+	return d.headAfter(ctx, "CompleteMultipart", k, aws.ToString(out.ETag), out.ResultMetadata)
 }
 
 // AbortMultipart implements backend.Backend.
@@ -317,4 +366,31 @@ func (d *Driver) CheckBucket(ctx context.Context) error {
 		return me
 	}
 	return nil
+}
+
+// Capabilities returns the flags the driver was configured with.
+func (d *Driver) Capabilities() backend.Capabilities { return d.caps }
+
+// Close closes idle connections. The driver stays usable.
+func (d *Driver) Close() { d.tr.CloseIdleConnections() }
+
+// Keys of ObjectInfo.Preserve, opaque to callers.
+const (
+	preserveStorageClass = "storage-class"
+	preserveSSE          = "sse"
+	preserveSSEKMSKeyID  = "sse-kms-key-id"
+	preserveRedirect     = "website-redirect"
+)
+
+func preserveOf(class, sse, kmsKey, redirect string) map[string]string {
+	p := map[string]string{}
+	for k, v := range map[string]string{preserveStorageClass: class, preserveSSE: sse, preserveSSEKMSKeyID: kmsKey, preserveRedirect: redirect} {
+		if v != "" {
+			p[k] = v
+		}
+	}
+	if len(p) == 0 {
+		return nil
+	}
+	return p
 }

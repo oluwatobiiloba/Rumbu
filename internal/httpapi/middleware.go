@@ -33,6 +33,8 @@ type reqInfo struct {
 	store string
 	key   key.Key
 	isObj bool
+	// route is the operationId a withTimeout route set, for the timeout metric.
+	route string
 	// gone is set when the client closed the request before an answer: nothing
 	// is written, and the access log and metrics record status 499.
 	gone bool
@@ -48,6 +50,30 @@ func requestIDFrom(ctx context.Context) string {
 		return i.id
 	}
 	return ""
+}
+
+// RequestID is the request id the first middleware minted for ctx, or "" for
+// a context that carries none. Hooks that log outside a handler use it so
+// their line matches the access log.
+func RequestID(ctx context.Context) string { return requestIDFrom(ctx) }
+
+// LogAttrs are the attributes a hook line carries for ctx: the request id,
+// and the store once a handler has named one. Never a key, prefix or cursor.
+func LogAttrs(ctx context.Context) []slog.Attr {
+	attrs := []slog.Attr{slog.String("request_id", requestIDFrom(ctx))}
+	if i := infoFrom(ctx); i != nil && i.store != "" {
+		attrs = append(attrs, slog.String("store", i.store))
+	}
+	return attrs
+}
+
+// setStore records a store the caller may use, for the log lines of requests
+// that name no single key (list, copy, batch). A client-supplied name that is
+// unknown or not allowed never gets here.
+func setStore(r *http.Request, store string) {
+	if i := infoFrom(r.Context()); i != nil {
+		i.store = store
+	}
 }
 
 // setObject records the store and key a handler acts on, for the access log.
@@ -188,4 +214,10 @@ func (s *server) clientIP(r *http.Request) string {
 		return ""
 	}
 	return s.audit.ClientIP(ap.Addr().Unmap())
+}
+
+// headerWritten reports whether the response status has been sent.
+func headerWritten(r *http.Request) bool {
+	i := infoFrom(r.Context())
+	return i != nil && i.ww.Status() != 0
 }

@@ -1,0 +1,380 @@
+# Uploads and downloads
+
+How Rumbu moves object bodies in 0.1.0-alpha.2. It is written for two readers: developers writing a client, and operators sizing and running Rumbu. Where it states a value, the value is the one in the code. The decisions behind it are [ADR 0013](decisions/0013-streaming.md) (streaming), [ADR 0011](decisions/0011-overwrite-and-copy.md) (overwrite) and [ADR 0009](decisions/0009-metadata-format.md) (metadata). The wire contract is [`api/openapi.yaml`](../api/openapi.yaml).
+
+Rumbu never holds a whole body. An upload is read in parts and each part goes to the store as it fills. A download is copied from the store to the client in small chunks.
+
+The examples use `https://rumbu.example.internal`, a store named `files`, and an API key in `$RUMBU_KEY`.
+
+## Uploads
+
+### The routes
+
+| Route | Key | Body |
+| --- | --- | --- |
+| `PUT /v1/stores/{store}/objects/{key}` (`putObject`) | You choose it | The raw body is the object |
+| `POST /v1/stores/{store}/objects` (`createObject`) | Rumbu generates `<prefix><UUIDv7>` | A raw body, or one `multipart/form-data` form |
+
+Both need the `objects:write` scope. Both answer `201` with the object's [`ObjectInfo`](#what-the-client-gets-back).
+
+**PUT.** A key that ends in `/` is `400 invalid_key`. Send `Rumbu-Visibility` and `Rumbu-Classification` as headers, and `Content-Type` to set the stored type (the default is `application/octet-stream`).
+
+```sh
+curl -X PUT "https://rumbu.example.internal/v1/stores/files/objects/reports/2026/q4.pdf" \
+  -H "Authorization: Bearer $RUMBU_KEY" \
+  -H "Content-Type: application/pdf" \
+  -H "Rumbu-Visibility: private" \
+  -H "Rumbu-Classification: internal" \
+  --data-binary @q4.pdf
+```
+
+**createObject, raw body.** The prefix comes from `?prefix=` (empty means the store root). The key is the prefix plus a lowercase UUIDv7 (8-4-4-4-12). A prefix longer than 988 bytes is `400 invalid_key`. Visibility and class travel in the same two headers as for PUT.
+
+**createObject, form.** Send `multipart/form-data` with the fields `visibility` and `classification` and one part named `file`.
+
+```sh
+curl -X POST "https://rumbu.example.internal/v1/stores/files/objects?prefix=inbox/" \
+  -H "Authorization: Bearer $RUMBU_KEY" \
+  -F visibility=private \
+  -F classification=internal \
+  -F file=@q4.pdf
+```
+
+Form rules:
+
+- The form is streamed, never parsed whole.
+- **Fields must come before the file part.** A field after it is `400 form_field_after_file`.
+- One file per request. A second file part is `400 multiple_files`.
+- Only `visibility` and `classification` are read. Any other field is ignored. A repeated one is `400 invalid_request`.
+- The values of all non-file fields together may be at most 64 KiB. Over that is `413 payload_too_large`.
+- A form upload sends visibility and class as fields. Sending the `Rumbu-Visibility` or `Rumbu-Classification` header with a form is `400 invalid_request`.
+- The file part's content type is the part's `Content-Type`, or `application/octet-stream`. Its file name is the base name from the part.
+- A form body has no known length, so it always uses the unknown-length path below.
+
+`Idempotency-Key` is accepted on `createObject` and ignored. A retried request makes a second object under a new key.
+
+### The checks a request passes
+
+Each check runs before any byte of the body reaches the store. The first one that fails answers.
+
+| Step | Check | Failure |
+| --- | --- | --- |
+| 1 | The API key is valid | `401 unauthenticated` |
+| 2 | The key has `objects:write` | `403 scope_missing` |
+| 3 | The store exists and the key may use it | `404 not_found` (one identical body for both cases) |
+| 4 | createObject form only: the fields are read up to the file part | `400 invalid_request`, `413 payload_too_large`, `408 client_timeout` |
+| 5 | The key (PUT) or prefix (createObject) is valid | `400 invalid_key` |
+| 6 | The key is not under the reserved `.rumbu/` prefix | `403 reserved_prefix` |
+| 7 | The API key's prefixes allow it | `403 prefix_not_allowed` |
+| 8 | The `Rumbu-Visibility` and `Rumbu-Classification` values (or form fields) are valid, and not repeated | `400 invalid_request` |
+| 9 | The declared length needs at most 10,000 parts of 16 MiB (about 156 GiB) | `413 payload_too_large` |
+| 10 | PUT only: a HEAD of the key reads the existing object (see [Overwrite behaviour](#overwrite-behaviour)) | `503 backend_unavailable` |
+| 11 | The access decision (visibility and class) | `409 visibility_above_ceiling`, `409 class_cannot_be_lowered` |
+
+Refusals at steps 2, 6, 7 and 11 write a `policy.deny` audit line. Steps 1, 3 and 5 write none.
+
+Two things to know:
+
+- The HEAD at step 10 is the one store call that precedes the access decision. A PUT that asks for `public` costs that HEAD, then gets `409 visibility_above_ceiling`. A generated key skips the HEAD, so `createObject` makes no store call before the body.
+- Steps 9 to 11 run before the first byte of the body is read. For a form, the fields (step 4) have already been read by then.
+
+### Single PUT or multipart
+
+Rumbu picks the way to write the object while it reads the body. It does not need the length up front.
+
+| Body | What Rumbu does |
+| --- | --- |
+| Known length, at most the part size | One `PutObject` |
+| Known length, larger | Multipart upload |
+| Unknown length (chunked, or any form), shorter than 8 MiB | One `PutObject` |
+| Unknown length, 8 MiB or more | Multipart upload |
+
+The size of a multipart part:
+
+| Length | Part size | Largest object |
+| --- | --- | --- |
+| Unknown | 8 MiB | 10,000 parts, about 78 GiB |
+| Known | `ceil(size / 10,000)`, rounded up to a whole MiB, never below 8 MiB, never above 16 MiB | About 156 GiB |
+
+Above the largest size the answer is `413 payload_too_large`. For a known length this is answered at step 9, before any store call. For an unknown length it is answered when the 10,001st part would start, and the multipart upload is aborted. Larger objects need presigned multipart, which is not in alpha.2.
+
+Send `Content-Length` when you can: it raises the largest object from about 78 GiB to about 156 GiB, and it rejects an object that is too large before any store call.
+
+### Memory: the budget and the two-part rule
+
+Part buffers come from one process-wide budget. These are the settings, with their defaults:
+
+| Setting (env) | Default | Meaning |
+| --- | --- | --- |
+| `RUMBU_TRANSFER__BUFFER_BUDGET_MIB` | 64 | Total part-buffer memory. Below 16 is refused at startup, because the largest part (16 MiB) must fit |
+| `RUMBU_TRANSFER__MAX_CONCURRENT_UPLOADS` | 16 | Uploads that may write at once. A further one is `503 budget_exhausted` |
+| `RUMBU_TRANSFER__PART_READ_TIMEOUT` | `60s` | How long one part may take to arrive |
+
+Fixed values (not configurable in alpha.2):
+
+| Value | Setting |
+| --- | --- |
+| Wait for budget or an upload slot | 1 s, then `503 budget_exhausted` with `Retry-After: 1` |
+| Parts in flight per upload | At most 2 |
+| Peek buffer | 64 KiB per request |
+| Abort deadline | 30 s |
+
+How a request takes memory:
+
+1. Rumbu reads the first 64 KiB into a small peek buffer. An idle connection holds no budget and no slot.
+2. When data arrives, the upload takes one of the 16 slots. If none is free within 1 s, the answer is `503 budget_exhausted`.
+3. If the body ends inside the peek buffer, it needs no part buffer and goes out as one `PutObject`.
+4. Otherwise the upload takes budget equal to one **whole part size**, even when the body turns out to be smaller. A 1 MiB known-length upload that does not fit in the peek buffer reserves 8 MiB.
+5. While part 1 uploads, Rumbu reads part 2.
+
+**No hold-and-wait (C28).** An upload that holds a part buffer never waits for a second one. It tries for the second buffer without blocking. If the budget has no room, it waits for its first part to finish and free its buffer, then waits for the budget while holding nothing. So two parts in flight is a ceiling, not a promise. A full budget slows uploads. It cannot deadlock them.
+
+What this means for sizing:
+
+- One unknown-length upload holds at most 2 x 8 MiB = 16 MiB. A known-length upload holds at most 2 x 16 MiB = 32 MiB.
+- With the 64 MiB default, four unknown-length uploads can run both parts at once. More share the budget by waiting.
+- Give the container at least the budget plus 64 MiB (128 MiB by default). See [Memory](deployment.md#memory) in the deployment notes.
+- The metrics `rumbu_uploads_in_flight`, `rumbu_uploads_aborted_total` (by reason) and `rumbu_route_timeouts_total` show the load. If clients see `budget_exhausted`, raise the budget with the container, or lower the number of concurrent writers.
+
+### Streaming and slow clients
+
+Nothing buffers the whole body. The only buffers are the 64 KiB peek and the part buffers above.
+
+A **per-part read deadline** (`PART_READ_TIMEOUT`, 60 s by default) is set on the connection before Rumbu reads each part, and again after any wait for budget, so it covers only the time the client takes. For a form, one deadline of the same length covers reading all the fields up to the file part. At 60 s, an 8 MiB part needs about 1.1 Mbit/s.
+
+| What the client does | What it gets |
+| --- | --- |
+| Sends a part slower than the deadline | `408 client_timeout`, with `Connection: close`. The multipart upload is aborted. A `object.write` audit line with `outcome: error` is written |
+| Disconnects, resets the connection, or sends fewer bytes than its `Content-Length` | Nothing: Rumbu has no one to answer. The access log and metrics show status `499`. The upload is aborted. No audit line is written |
+| Sends a malformed body (a bad chunk, a broken form) | `400 invalid_request`. The upload is aborted. No audit line |
+
+If the server cannot set a read deadline, Rumbu logs one WARN, `read deadline unsupported; slow uploads are not cut off`, and the body is read with no time limit.
+
+Rumbu sets `ReadHeaderTimeout` to 10 s and `IdleTimeout` to 120 s on the listener. It sets no overall limit on a request body, so a slow upload ends only by the per-part deadline.
+
+### What is stored with the object
+
+Rumbu stamps its own access state into the object's user metadata. The names are in [ADR 0009](decisions/0009-metadata-format.md).
+
+| Name | Value | When |
+| --- | --- | --- |
+| `rumbu-v` | `1` | Always |
+| `rumbu-visibility` | `private` | Always. `public` is refused in alpha.2 |
+| `rumbu-id` | A new lowercase UUIDv7 | Every write, including an overwrite |
+| `rumbu-classification` | `none`, `internal`, `pii` or `sensitive` | Only when a class is set or inherited. A derived class is never stored |
+| `rumbu-key` | `generated` | Only for `createObject` |
+| `rumbu-filename` | The file name, RFC 8187 percent-encoded | Only for a form upload, and only while the class is `none` or `internal` |
+
+Client-sent `x-amz-meta-*` headers are not forwarded. The `Content-Type` is stored as the object's content type.
+
+How visibility and class are decided:
+
+- **Visibility** is always `private` in alpha.2. Asking for `public` (header or field) is `409 visibility_above_ceiling`, whatever the key's scopes. Public objects arrive in alpha.3.
+- **Class** is the one you ask for. With no request, an existing explicit class is kept. With neither, no class is stored, and the object reads as `pii` because it is private. A class can be raised. Asking for one below the existing explicit class is `409 class_cannot_be_lowered`.
+- **Filename** is kept only for class `none` or `internal`, only if it is valid UTF-8 and at most 255 bytes. Otherwise it is dropped without an error.
+
+### Overwrite behaviour
+
+A PUT to an existing key replaces the object.
+
+- Rumbu sends a HEAD first to read the existing class. A generated key is new, so `createObject` skips it. If the HEAD fails for any reason except "not found", the PUT fails with `503 backend_unavailable` and nothing is written.
+- The new object gets visibility `private` and a new `rumbu-id`. It never inherits visibility from the old one. It inherits an explicit class and may raise it.
+- The HEAD and the write are two calls. Another writer between them can win: the last writer wins ([ADR 0011](decisions/0011-overwrite-and-copy.md) section 1). Conditional PUT was tried and is not used in alpha.2 (ADR 0011 section 7). There is no lock and no `If-Match` on PUT.
+
+### Checksums
+
+`checksums` is a per-store setting: `when_required` (the default for every preset) or `when_supported` (`RUMBU_STORES__<NAME>__CHECKSUMS`). It switches the request checksum and response validation of the store client together. Keep `when_required` unless the provider's weekly compat run shows `when_supported` works. See [Deployment notes](deployment.md#checksums-and-connections).
+
+### When an upload fails
+
+| Failure | What happens |
+| --- | --- |
+| The client is too slow | `408 client_timeout`, upload aborted ([above](#streaming-and-slow-clients)) |
+| The client goes away | `499` in the access log, no response, no audit line, upload aborted |
+| The body is too large | `413 payload_too_large`, upload aborted. An `object.write` line with `outcome: error` is written |
+| Upload buffer full or too many uploads | `503 budget_exhausted` with `Retry-After: 1` |
+| The store is down or a store call fails | `503 backend_unavailable`, upload aborted, an `object.write` error line and one ERROR log line with no key in it |
+| The store throttles Rumbu | `503 backend_unavailable` with `Retry-After: 1` |
+| The store accepted the write but the HEAD after it failed | Success. See below |
+
+**Abort.** Any failure after a multipart upload has started aborts it. The abort runs on a fresh context with a 30 s deadline, not on the request context, which is already cancelled when a client drops. A body that ends early never completes: an early end of the body is an error, not a short last part. If the abort itself fails, Rumbu logs a WARN `multipart abort failed` with the error type only. The design calls for an orphan sweeper to remove such uploads (ADR 0017, state rule). The code has none in alpha.2, so set the store's own lifecycle rule to abort incomplete multipart uploads (see [Orphaned multipart uploads](deployment.md#orphaned-multipart-uploads)).
+
+**Unverified write.** After a write Rumbu sends a HEAD to read the result. If that HEAD fails, the write is real, so the client still gets `201`. The body carries the bytes sent, the ETag and a time, and Rumbu logs a WARN `write result unverified` with the operation (`Put` or `CompleteMultipart`). A multipart upload is never aborted in this case.
+
+**Route timeouts.** `putObject` and `createObject` have no route timeout. A body can stream for as long as its parts keep arriving. The `OBJECT` timeout (30 s) covers HEAD, DELETE and metadata PATCH, not PUT or POST. See [Route timeouts](deployment.md#route-timeouts).
+
+### What the client gets back
+
+Both routes answer `201 Created` with `Content-Type: application/json` and `Cache-Control: no-store`. The body is an `ObjectInfo`:
+
+```json
+{
+  "key": "inbox/01934f2e-7b1c-7d3a-9f10-2a4b6c8d0e12",
+  "size": 482113,
+  "etag": "\"9bb58f26192e4ba00f01e2e7b136bbd8\"",
+  "last_modified": "2026-12-12T09:14:03.512Z",
+  "content_type": "application/pdf",
+  "object_id": "01934f2e-7b1d-7000-8a21-5c3e9f0b1a47"
+}
+```
+
+There is no `Location` header. For `createObject`, read the key from the body.
+
+A success writes one audit line, `object.write`, with `outcome: allow`, the object's `object_id`, the effective `class` and `visibility`, and the key as an HMAC (never the key). It is written before the response. A derived class shows as `pii`.
+
+### Upload sequence
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant R as Rumbu
+    participant S as Store
+    C->>R: PUT or POST (headers, then body)
+    R->>R: key, scope, store, key grammar, prefix, headers
+    R->>R: part size from Content-Length (413 if too large)
+    opt PUT over a chosen key
+        R->>S: HEAD key (existing class)
+        S-->>R: metadata or 404
+    end
+    R->>R: access decision (409 if public or class lowered)
+    C->>R: first bytes (64 KiB peek)
+    R->>R: take an upload slot (1 s, else 503)
+    alt body ends inside the first part
+        R->>S: PutObject (one call)
+    else longer body
+        R->>S: CreateMultipartUpload
+        loop each 8 to 16 MiB part
+            C->>R: part bytes (60 s deadline per part)
+            R->>R: take budget (second part: no waiting)
+            R->>S: UploadPart (at most 2 in flight)
+        end
+        R->>S: CompleteMultipart
+    end
+    S-->>R: result (ETag)
+    R->>S: HEAD key to confirm (a failure still succeeds)
+    R-->>C: 201 ObjectInfo, object.write audit line
+```
+
+On any failure after `CreateMultipartUpload`, Rumbu sends `AbortMultipartUpload` on a fresh context and answers with the error.
+
+## Downloads
+
+### The routes
+
+| Route | Scope | Notes |
+| --- | --- | --- |
+| `GET /v1/stores/{store}/objects/{key}` (`getObject`) | `objects:read` | A key ending in `/` is `400 invalid_key` |
+| `HEAD /v1/stores/{store}/objects/{key}` (`headObject`) | `objects:read` | Same headers, no body. A key ending in `/` is allowed. Not audited |
+
+### The checks a request passes
+
+Steps 1 to 3 and 5 to 7 of the [upload table](#the-checks-a-request-passes) apply with `objects:read` in step 2. Then:
+
+1. A `Range` header that can never be satisfied (`bytes=-0`) is answered at once with `416`.
+2. Rumbu asks the store for the object, passing the range and the conditions.
+3. The access decision is read from the stored metadata. Rumbu then sets the headers and streams the body.
+
+A missing object is `404 not_found`.
+
+### Response headers
+
+| Header | Value |
+| --- | --- |
+| `ETag`, `Last-Modified` | From the store (`Last-Modified` only when the store gave one) |
+| `Accept-Ranges` | `bytes` |
+| `Content-Type` | The stored type, or `application/octet-stream` |
+| `Content-Length` | The object size, or the range length |
+| `Cache-Control` | `private, no-store` |
+| `Content-Disposition` | `attachment`, or `inline` only for class `none` and a PNG, JPEG, WebP or GIF content type |
+| `X-Content-Type-Options` | `nosniff` |
+| `Content-Security-Policy` | `sandbox` |
+| `Content-Range` | `bytes <start>-<end>/<size>`, on a `206` only |
+
+`Content-Disposition` carries `filename*=UTF-8''<name>` (RFC 8187 percent-encoded) only when a name is stored and the class is `none` or `internal`. For example: `attachment; filename*=UTF-8''q4.pdf`.
+
+Rumbu does not return the object's visibility or class as response headers. Read them with the access routes or the audit log.
+
+### Range requests
+
+Rumbu accepts a single byte range, with the `bytes` unit:
+
+| Header | Meaning |
+| --- | --- |
+| `bytes=0-99` | Bytes 0 to 99 |
+| `bytes=100-` | From byte 100 to the end |
+| `bytes=-500` | The last 500 bytes |
+
+```sh
+curl -H "Authorization: Bearer $RUMBU_KEY" -H "Range: bytes=0-1048575" \
+  -o part1.bin "https://rumbu.example.internal/v1/stores/files/objects/reports/2026/q4.pdf"
+```
+
+- A satisfiable range is `206` with `Content-Range`.
+- A range that starts past the end of the object is `416 range_not_satisfiable` with `Content-Range: bytes */<size>`. `bytes=-0` is the same. The size comes from a HEAD.
+- **Anything else is ignored and the whole object is sent with `200`:** several ranges (`bytes=0-1,5-9`), a start after the end, a malformed value, or another unit.
+- **`If-Range`** applies only with a `Range`. It takes a strong ETag (in quotes) or an HTTP date. A weak ETag never matches. A date must equal `Last-Modified` to the second. If it does not match, Rumbu ignores the range and sends the whole object with `200`. This includes a stale validator on a range that no longer fits. A missing object stays `404`.
+
+### Conditional requests
+
+All four conditions pass to the store, and an unparseable date is ignored.
+
+| Header | Result |
+| --- | --- |
+| `If-None-Match`, `If-Modified-Since` | A match gives `304`, with no body. It carries `ETag`, `Last-Modified` (when the store gave one) and `Cache-Control: private, no-store` |
+| `If-Match`, `If-Unmodified-Since` | A failed match gives `412 precondition_failed` |
+
+GET and HEAD both honour them.
+
+### Streaming to the client
+
+The object is copied from the store to the client in small chunks, with no full-body buffer.
+
+- **There is no total deadline on GET.** A large download is not cut off.
+- **There is a write-idle deadline of 60 s** (`RUMBU_SERVER__TIMEOUTS__WRITE_IDLE`, R78). Before every write to the client the deadline is set to now plus that time. It renews after each write. A client that stops reading is cut off after 60 s without progress. It needs no proxy send timeout.
+- The status and headers are sent before the body. A failure part-way can no longer change the status.
+- HEAD has a route timeout (`OBJECT`, 30 s). GET does not.
+
+### When a download fails
+
+| Failure | What happens |
+| --- | --- |
+| Before the first byte (store down, throttled, timeout) | `503 backend_unavailable` (`Retry-After: 1` when throttled). A GET writes an `object.read` line with `outcome: error` |
+| The client disconnects or stops reading | `499` in the access log. Rumbu counts it as client gone (C30) and does not treat it as a store failure |
+| The store fails while streaming | The body ends short of `Content-Length`. Rumbu writes an `object.read` line with `outcome: error` and `reason: backend_unavailable` |
+
+### Audit
+
+A `GET` writes `object.read` for a permitted read of an object whose class is `internal`, `pii` or `sensitive`. Reads of class `none` are not audited, unless the store failed mid-stream. A derived class counts: an object stored with no class reads as `pii`, so reading it is audited. The line is written after the body, including when the client dropped part-way, because bytes had left. HEAD is never audited.
+
+### Download sequence
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant R as Rumbu
+    participant S as Store
+    C->>R: GET key (Range, If-Range, If-None-Match)
+    R->>R: key, scope, store, key grammar, prefix
+    R->>R: parse Range (bytes=-0 is 416 at once)
+    R->>S: GET key (range and conditions)
+    alt 304 or 412
+        S-->>R: not modified, or precondition failed
+        R-->>C: 304 (ETag, Last-Modified) or 412
+    else range beyond the end
+        S-->>R: 416
+        R->>S: HEAD key (size)
+        R-->>C: 416, Content-Range: bytes */size
+    else object found
+        S-->>R: status, metadata, body stream
+        opt If-Range does not match
+            R->>S: GET key again, without the range
+        end
+        R->>R: class and filename from metadata, set headers
+        R-->>C: 200 or 206 with headers
+        loop until the body ends
+            S-->>R: chunk
+            R-->>C: write (60 s write-idle deadline)
+        end
+        R->>R: object.read audit line (class is not none)
+    end
+```

@@ -6,7 +6,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -22,7 +24,9 @@ import (
 
 func newDriver(t *testing.T, target string) *s3drv.Driver {
 	t.Helper()
+	caps, _ := backend.Preset(target) // the target names are provider presets
 	d, err := s3drv.New(s3drv.Config{
+		Caps:            caps,
 		Endpoint:        env(t, target, "ENDPOINT"),
 		Region:          env(t, target, "REGION"),
 		Bucket:          env(t, target, "BUCKET"),
@@ -36,10 +40,18 @@ func newDriver(t *testing.T, target string) *s3drv.Driver {
 	return d
 }
 
+// TestBackendConformance runs every backendtest case on every target. Each
+// case is reported under its own name; a case whose capability the preset
+// lacks is skipped by RunCase and reported as unsupported.
 func TestBackendConformance(t *testing.T) {
 	for _, target := range targetList(t) {
 		t.Run(target, func(t *testing.T) {
-			backendtest.Run(t, func(t *testing.T) backend.Backend { return newDriver(t, target) })
+			for _, c := range backendtest.Cases() {
+				t.Run(c.Name, func(t *testing.T) {
+					rec(t, target, c.Name, c.Capability)
+					backendtest.RunCaseIn(t, c, os.Getenv("RUMBU_COMPAT_RUN_PREFIX"), func(t *testing.T) backend.Backend { return newDriver(t, target) })
+				})
+			}
 		})
 	}
 }
@@ -52,7 +64,7 @@ func TestBackendAbortMultipartLeavesNoUpload(t *testing.T) {
 			d := newDriver(t, target)
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			defer cancel()
-			k, err := key.Parse("betest-abortlist/" + newUUID(t))
+			k, err := key.Parse(testKey(t, "betest-abortlist/"+newUUID(t)))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -95,7 +107,7 @@ func TestBackendEmptyMetadataValue(t *testing.T) {
 		t.Run(target, func(t *testing.T) {
 			d := newDriver(t, target)
 			ctx := context.Background()
-			k, err := key.Parse("betest-emptymeta/" + newUUID(t))
+			k, err := key.Parse(testKey(t, "betest-emptymeta/"+newUUID(t)))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -113,10 +125,15 @@ func TestBackendEmptyMetadataValue(t *testing.T) {
 	}
 }
 
-// TestS4BKeyRoundTrip covers ADR 0008 Consequences (S4-B1 to B3).
+// TestS4BKeyRoundTrip covers ADR 0008 Consequences (S4-B1 to B3). It is
+// reported as S4-B.
 func TestS4BKeyRoundTrip(t *testing.T) {
-	keys := []string{"a//b", "/a", "a%2Fb", strings.Repeat("a", 1024), strings.Repeat("é", 512), "café",
-		".rumbu/x", "a/", "...", ".a", "a..b", ".rumbu", "%2E"}
+	// The two long keys are filled up to 1,024 bytes in all, base included.
+	keysFor := func(base string) []string {
+		fill := 1024 - len(base)
+		return []string{"a//b", "/a", "a%2Fb", strings.Repeat("a", fill), strings.Repeat("é", fill/2) + strings.Repeat("a", fill%2), "café",
+			".rumbu/x", "a/", "...", ".a", "a..b", ".rumbu", "%2E"}
+	}
 	// Garage (LMDB, 511-byte keys) and SeaweedFS (255-byte path segments)
 	// refuse the two 1,024-byte keys. Their outcome is recorded, not asserted;
 	// every other key must round-trip.
@@ -132,17 +149,14 @@ func TestS4BKeyRoundTrip(t *testing.T) {
 	}
 	for _, target := range targetList(t) {
 		t.Run(target, func(t *testing.T) {
+			rec(t, target, "S4-B", "")
 			d := newDriver(t, target)
 			sdk := sdkClient(t, target)
 			bucket := env(t, target, "BUCKET")
 			ctx := context.Background()
-			base := "s4b-" + newUUID(t) + "/"
-			for i, raw := range keys {
+			base := testKey(t, "s4b-"+newUUID(t)+"/")
+			for i, raw := range keysFor(base) {
 				full := base + raw
-				if len(full) > 1024 {
-					// A 1024-byte key cannot carry a prefix; use it bare.
-					full = raw
-				}
 				name := raw
 				if len(name) > 20 {
 					name = name[:20] + "..."
@@ -203,29 +217,32 @@ func TestS4BKeyRoundTrip(t *testing.T) {
 }
 
 // TestS4BNFCvsNFDObservation records, without asserting, whether a backend
-// keeps NFC and NFD "café" as two objects. Rumbu itself refuses NFD.
+// keeps NFC and NFD "café" as two objects. Rumbu itself refuses NFD. It is
+// reported as S4-NFC.
 func TestS4BNFCvsNFDObservation(t *testing.T) {
 	for _, target := range targetList(t) {
 		t.Run(target, func(t *testing.T) {
+			rec(t, target, "S4-NFC", "")
 			sdk := sdkClient(t, target)
 			bucket := aws.String(env(t, target, "BUCKET"))
 			ctx := context.Background()
-			base := "s4b-nf-" + newUUID(t) + "/"
-			nfc, nfd := base+"café", base+"café"
+			base := testKey(t, "s4b-nf-"+newUUID(t)+"/")
+			nfc, nfd := base+"caf\u00e9", base+"cafe\u0301"
 			for _, k := range []string{nfc, nfd} {
 				t.Cleanup(func() {
 					_, _ = sdk.DeleteObject(context.Background(), &s3.DeleteObjectInput{Bucket: bucket, Key: aws.String(k)})
 				})
-				if _, err := sdk.PutObject(ctx, &s3.PutObjectInput{Bucket: bucket, Key: aws.String(k), Body: strings.NewReader(k)}); err != nil {
-					t.Logf("OBSERVED %s: put of %q failed: %v", target, k[len(base):], err)
+				if _, err := sdk.PutObject(ctx, &s3.PutObjectInput{Bucket: bucket, Key: aws.String(k), Body: strings.NewReader("x")}); err != nil {
+					observe(t, target, "S4-NFC", "", "put refused: "+errKind(err))
 					return
 				}
 			}
 			list, err := sdk.ListObjectsV2(ctx, &s3.ListObjectsV2Input{Bucket: bucket, Prefix: aws.String(base)})
 			if err != nil {
-				t.Fatalf("list: %v", err)
+				observe(t, target, "S4-NFC", "", "list failed: "+errKind(err))
+				return
 			}
-			t.Logf("OBSERVED %s: NFC and NFD café stored as %d object(s)", target, len(list.Contents))
+			observe(t, target, "S4-NFC", "", fmt.Sprintf("NFC and NFD stored as %d object(s)", len(list.Contents)))
 		})
 	}
 }

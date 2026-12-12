@@ -47,7 +47,7 @@ func imports(t *testing.T) map[string]map[string]bool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"key", "access", "backend", "backend/s3", "httpapi"} {
+	for _, want := range []string{"key", "access", "backend", "backend/s3", "httpapi", "listing"} {
 		if out[want] == nil {
 			t.Fatalf("the walk found no package internal/%s", want)
 		}
@@ -114,6 +114,21 @@ func TestImportBoundaries(t *testing.T) {
 			for p := range set {
 				if banned[p] || isNet(p) || strings.HasPrefix(p, "os/") {
 					t.Errorf("internal/%s imports %s", dir, p)
+				}
+			}
+		}
+	})
+
+	t.Run("listing stays below config, obs, transfer and httpapi", func(t *testing.T) {
+		for dir, set := range all {
+			if !under(dir, "listing") {
+				continue
+			}
+			for _, b := range []string{"config", "obs", "transfer", "httpapi"} {
+				for p := range set {
+					if p == modPath+b || strings.HasPrefix(p, modPath+b+"/") {
+						t.Errorf("internal/%s imports internal/%s", dir, b)
+					}
 				}
 			}
 		}

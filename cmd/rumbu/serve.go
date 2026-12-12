@@ -23,6 +23,7 @@ import (
 	"github.com/oluwatobiiloba/rumbu/internal/config"
 	"github.com/oluwatobiiloba/rumbu/internal/httpapi"
 	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbu/internal/listing"
 	"github.com/oluwatobiiloba/rumbu/internal/netx"
 	"github.com/oluwatobiiloba/rumbu/internal/obs"
 	"github.com/oluwatobiiloba/rumbu/internal/transfer"
@@ -38,6 +39,7 @@ func newS3(_ string, c config.Store) (backend.Backend, error) {
 	return s3.New(s3.Config{
 		Endpoint: c.Endpoint, Region: c.Region, Bucket: c.Bucket, PathStyle: c.PathStyle,
 		AccessKeyID: string(c.AccessKeyID.Bytes()), SecretAccessKey: string(c.SecretAccessKey.Bytes()),
+		Caps: c.Caps, Checksums: c.Checksums, MaxConns: c.MaxConnections,
 	})
 }
 
@@ -54,6 +56,8 @@ func backendResult(err error) string {
 		return "precondition_failed"
 	case errors.Is(err, backend.ErrRangeNotSatisfiable):
 		return "range_not_satisfiable"
+	case errors.Is(err, backend.ErrThrottled):
+		return "throttled"
 	case errors.Is(err, backend.ErrUnavailable):
 		return "unavailable"
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
@@ -61,6 +65,49 @@ func backendResult(err error) string {
 	default:
 		return "error"
 	}
+}
+
+// readDeadlineFailed logs, at most once per Service (the transfer package
+// calls it once), that the connection refused a read deadline: slow uploads
+// are then not cut off. Only the error's type is logged, never its text.
+func readDeadlineFailed(log *slog.Logger) func(error) {
+	return func(err error) {
+		log.Warn("read deadline unsupported; slow uploads are not cut off", slog.String("error_type", fmt.Sprintf("%T", err)))
+	}
+}
+
+// postWriteUnverified logs a write the store accepted but could not confirm.
+// The client still gets its 201. The line carries the request id, the store
+// and the operation, never a key.
+func postWriteUnverified(log *slog.Logger) func(context.Context, string) {
+	return func(ctx context.Context, op string) {
+		log.LogAttrs(ctx, slog.LevelWarn, "write result unverified", append(httpapi.LogAttrs(ctx), slog.String("op", op))...)
+	}
+}
+
+// newListing builds the listing service from the cursor key ring, in ring
+// order: the first key signs. Config already refuses a key that is not 32
+// bytes; the check here is a backstop, and its message never shows a key.
+func newListing(ring config.Ring, m *obs.Metrics, log *slog.Logger) (*listing.Service, error) {
+	keys := make([][]byte, 0, len(ring))
+	for _, k := range ring {
+		keys = append(keys, k.Key.Bytes())
+	}
+	codec, err := listing.NewCodec(keys)
+	if err != nil {
+		return nil, errors.New("RUMBU_CURSOR_KEY must hold at least one key of exactly 32 bytes")
+	}
+	return listing.NewService(codec, listing.Limits{HopLimit: 10, SortedCalls: 20, SortCap: 10000}, listing.Hooks{
+		Omitted: func(store, reason string, n int) {
+			m.ListOmittedKeys.WithLabelValues(store, reason).Add(float64(n))
+		},
+		GuardTrip: func(ctx context.Context, store, guard string) {
+			m.ListGuardTrips.WithLabelValues(store, guard).Inc()
+			// Request id, store and guard only: never the key, prefix or cursor.
+			log.LogAttrs(ctx, slog.LevelWarn, "list guard tripped",
+				slog.String("request_id", httpapi.RequestID(ctx)), slog.String("store", store), slog.String("guard", guard))
+		},
+	}), nil
 }
 
 // inflight counts running handlers so shutdown can wait for them.
@@ -79,9 +126,9 @@ func (i *inflight) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // so aborted multipart uploads are cleaned up before the process exits.
 const closeWait = 5 * time.Second
 
-func serve(ctx context.Context, environ []string, stdout, stderr io.Writer, hooks serveHooks) int {
+func serve(ctx context.Context, environ []string, configFile string, stdout, stderr io.Writer, hooks serveHooks) int {
 	host, _ := os.Hostname()
-	cfg, warnings, err := config.Load(environ, os.ReadFile, host)
+	cfg, warnings, err := config.Load(config.Sources{Environ: environ, ReadFile: os.ReadFile, Hostname: host, ConfigFile: configFile})
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "rumbu: %v\n", err)
 		return exitFailure
@@ -101,12 +148,14 @@ func serve(ctx context.Context, environ []string, stdout, stderr io.Writer, hook
 	}
 	stores := map[string]backend.Backend{}
 	checkers := map[string]httpapi.Checker{}
+	var drivers []backend.Backend // the raw drivers, closed after shutdown
 	for name, sc := range cfg.Stores {
 		b, err := newBackend(name, sc)
 		if err != nil {
 			_, _ = fmt.Fprintf(stderr, "rumbu: store %q: cannot create the backend: %v\n", name, err)
 			return exitFailure
 		}
+		drivers = append(drivers, b)
 		b = backend.Instrument(b, func(op string, err error, _ time.Duration) {
 			m.BackendRequests.WithLabelValues(name, op, backendResult(err)).Inc()
 		})
@@ -137,9 +186,17 @@ func serve(ctx context.Context, environ []string, stdout, stderr io.Writer, hook
 			// Only the error's type: the message could carry driver detail.
 			log.Warn("multipart abort failed", slog.String("error_type", fmt.Sprintf("%T", err)))
 		},
-		InFlight: func(n int) { m.UploadsInFlight.Set(float64(n)) },
+		InFlight:            func(n int) { m.UploadsInFlight.Set(float64(n)) },
+		ReadDeadlineFailed:  readDeadlineFailed(log),
+		PostWriteUnverified: postWriteUnverified(log),
 	})
 	svc := transfer.NewService(budget, limits, func() string { return uuid.Must(uuid.NewV7()).String() })
+
+	listSvc, err := newListing(cfg.CursorKeys, m, log)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "rumbu: %v\n", err)
+		return exitFailure
+	}
 
 	aud := audit.NewLogger(lw, cfg.Audit.Replica, cfg.Audit.RawIP, time.Now)
 	aud.Emit(audit.Record{
@@ -170,7 +227,8 @@ func serve(ctx context.Context, environ []string, stdout, stderr io.Writer, hook
 
 	handler := &inflight{h: httpapi.New(httpapi.Deps{
 		Stores: stores, Verifier: verifier, Transfer: svc, Audit: aud, Log: log,
-		Metrics: m, Readiness: ready, Version: version,
+		Metrics: m, Readiness: ready, Version: version, Listing: listSvc,
+		Timeouts: httpapi.Timeouts(cfg.Server.Timeouts),
 	})}
 	srv := &http.Server{
 		Handler:           handler,
@@ -210,6 +268,11 @@ func serve(ctx context.Context, environ []string, stdout, stderr io.Writer, hook
 	}
 	stopReady()
 	<-readyDone
+	for _, b := range drivers {
+		if c, ok := b.(interface{ Close() }); ok {
+			c.Close()
+		}
+	}
 	return code
 }
 

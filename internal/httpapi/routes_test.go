@@ -166,9 +166,8 @@ func TestUnknownRoutes404(t *testing.T) {
 		inSpec       bool
 	}{
 		{http.MethodGet, "/nope", false},
-		{http.MethodPatch, "/v1/stores/files/objects/a", true},
-		{http.MethodGet, "/v1/stores/files/objects", true},
-		{http.MethodPost, "/v1/stores/files/copy", true},
+		{http.MethodPost, "/v1/stores/files/objects/a", false},
+		{http.MethodPost, "/v1/stores/files/presign/put", true},
 		{http.MethodPost, "/health", false},
 		{http.MethodGet, "/health/", false},
 		{http.MethodGet, "//v1//stores", false},
@@ -212,12 +211,6 @@ func TestAuthenticatedObjectRouteReachesHandler(t *testing.T) {
 //
 //nolint:gosec // operation ids and release names, not credentials.
 var notYetImplemented = map[string]string{
-	"patchObjectMetadata":  "0.1.0-alpha.2",
-	"listObjects":          "0.1.0-alpha.2",
-	"createObject":         "0.1.0-alpha.3",
-	"copyObject":           "0.1.0-alpha.2",
-	"moveObject":           "0.1.0-alpha.2",
-	"batchDeleteObjects":   "0.1.0-alpha.2",
 	"getObjectAccess":      "0.1.0-alpha.3",
 	"patchObjectAccess":    "0.1.0-alpha.3",
 	"getPublicObject":      "0.1.0-alpha.3",
@@ -265,8 +258,8 @@ func TestRoutesMatchSpec(t *testing.T) {
 	if !registered["headObject"] {
 		t.Error("HEAD is not matched to headObject")
 	}
-	if len(notYetImplemented) != 19 {
-		t.Fatalf("notYetImplemented has %d entries, want 19", len(notYetImplemented))
+	if len(notYetImplemented) != 13 {
+		t.Fatalf("notYetImplemented has %d entries, want 13", len(notYetImplemented))
 	}
 	specIDs := map[string]bool{}
 	for _, id := range specOps {

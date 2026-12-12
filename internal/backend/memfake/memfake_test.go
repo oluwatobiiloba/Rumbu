@@ -309,3 +309,172 @@ func TestConcurrent(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func prefix(t *testing.T, s string) key.Prefix {
+	t.Helper()
+	p, err := key.ParsePrefix(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestMemfakeListHook(t *testing.T) {
+	t.Parallel()
+	f := memfake.New()
+	put(t, f, mk(t, "a"), "1")
+	f.SetListHook(func(_ backend.ListOptions, p backend.ListPage) backend.ListPage {
+		p.Prefixes = append(p.Prefixes, "hooked/")
+		return p
+	})
+	page, err := f.List(context.Background(), backend.ListOptions{})
+	if err != nil || !slices.Equal(page.Prefixes, []string{"hooked/"}) || len(page.Objects) != 1 {
+		t.Fatalf("page = %+v, %v", page, err)
+	}
+}
+
+func TestMemfakePutRaw(t *testing.T) {
+	t.Parallel()
+	f := memfake.New()
+	f.PutRaw("a/../b", []byte("x"), map[string]string{"X": "1"})
+	data, meta, ok := f.Object("a/../b")
+	if !ok || string(data) != "x" || meta["x"] != "1" {
+		t.Fatalf("Object = %q %v %v", data, meta, ok)
+	}
+	page, err := f.List(context.Background(), backend.ListOptions{})
+	if err != nil || len(page.Objects) != 1 || page.Objects[0].Key != "a/../b" {
+		t.Fatalf("page = %+v, %v", page, err)
+	}
+}
+
+func TestMemfakeListSemantics(t *testing.T) {
+	t.Parallel()
+	f := memfake.New()
+	ctx := context.Background()
+	for _, k := range []string{"p/a", "p/b/c", "p/b/d", "p/e"} {
+		put(t, f, mk(t, k), "x")
+	}
+	o := backend.ListOptions{Prefix: prefix(t, "p/"), Delimiter: "/", MaxKeys: 2}
+	var names []string
+	for range 5 {
+		page, err := f.List(ctx, o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, x := range page.Objects {
+			names = append(names, x.Key)
+		}
+		names = append(names, page.Prefixes...)
+		if !page.Truncated {
+			break
+		}
+		o.Token = page.NextToken
+	}
+	slices.Sort(names)
+	if want := []string{"p/a", "p/b/", "p/e"}; !slices.Equal(names, want) {
+		t.Fatalf("names = %v", names)
+	}
+	o.Token = "!!not base64!!"
+	if _, err := f.List(ctx, o); !errors.Is(err, backend.ErrInvalidToken) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestMemfakeUnverified(t *testing.T) {
+	t.Parallel()
+	f := memfake.New()
+	f.Unverified("Put", true)
+	info, err := f.Put(context.Background(), mk(t, "k"), bytes.NewReader([]byte("x")), 1, backend.PutOptions{})
+	var be *backend.Error
+	if !errors.Is(err, backend.ErrUnverified) || !errors.As(err, &be) || be.ETag == "" || be.LastModified.IsZero() {
+		t.Fatalf("err = %v", err)
+	}
+	if info.ETag == "" || info.LastModified.IsZero() || info.Size != 0 {
+		t.Fatalf("info = %+v", info)
+	}
+	if _, _, ok := f.Object("k"); !ok {
+		t.Fatal("the write must have happened")
+	}
+}
+
+func TestMemfakeIgnoreCopyIfMatch(t *testing.T) {
+	t.Parallel()
+	f := memfake.New()
+	ctx := context.Background()
+	src, dst := mk(t, "s"), mk(t, "d")
+	put(t, f, src, "x")
+	if _, err := f.Copy(ctx, src, dst, backend.CopyOptions{IfMatch: `"stale"`}); !errors.Is(err, backend.ErrPreconditionFailed) {
+		t.Fatalf("got %v", err)
+	}
+	f.IgnoreCopyIfMatch(true)
+	if _, err := f.Copy(ctx, src, dst, backend.CopyOptions{IfMatch: `"stale"`}); err != nil {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestMemfakePeakConcurrent(t *testing.T) {
+	t.Parallel()
+	f := memfake.New()
+	release := f.Block("CheckBucket")
+	var wg sync.WaitGroup
+	for range 3 {
+		wg.Go(func() { _ = f.CheckBucket(context.Background()) })
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for f.PeakConcurrent("CheckBucket") < 3 {
+		if time.Now().After(deadline) {
+			release()
+			wg.Wait()
+			t.Fatalf("peak concurrency %d did not reach 3 in time", f.PeakConcurrent("CheckBucket"))
+		}
+		time.Sleep(time.Millisecond)
+	}
+	release()
+	wg.Wait()
+	if got := f.PeakConcurrent("CheckBucket"); got != 3 {
+		t.Fatalf("peak = %d", got)
+	}
+}
+
+func TestMemfakeCopyKeepsHeaders(t *testing.T) {
+	t.Parallel()
+	f := memfake.New()
+	ctx := context.Background()
+	src, dst := mk(t, "s"), mk(t, "d")
+	src0 := put(t, f, src, "x")
+	h := backend.ContentHeaders{ContentType: "text/csv", CacheControl: "no-store", ContentDisposition: "inline", ContentEncoding: "gzip", ContentLanguage: "en", Expires: "Tue, 01 Jan 2030 00:00:00 GMT"}
+	info, err := f.Copy(ctx, src, dst, backend.CopyOptions{Headers: h, Metadata: map[string]string{"A": "b"}, Preserve: map[string]string{"p": "q"}})
+	if err != nil || info.ETag != src0.ETag {
+		t.Fatalf("Copy = %+v, %v", info, err)
+	}
+	got, err := f.Head(ctx, dst, backend.Conditions{})
+	if err != nil || got.Headers() != h || got.Preserve["p"] != "q" || got.Metadata["a"] != "b" {
+		t.Fatalf("Head = %+v, %v", got, err)
+	}
+	if _, err := f.Copy(ctx, mk(t, "nope"), dst, backend.CopyOptions{}); !errors.Is(err, backend.ErrNotFound) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestMemfakeConformanceSkipsWithoutCaps(t *testing.T) {
+	t.Parallel()
+	backendtest.Run(t, func(*testing.T) backend.Backend { return memfake.NewWithCaps(backend.Capabilities{}) })
+}
+
+func TestMemfakeFailN(t *testing.T) {
+	t.Parallel()
+	f := memfake.New()
+	boom := &backend.Error{Op: "CheckBucket", Kind: backend.ErrUnavailable}
+	f.FailN("CheckBucket", boom, 2)
+	for i := range 2 {
+		if err := f.CheckBucket(context.Background()); !errors.Is(err, backend.ErrUnavailable) {
+			t.Fatalf("call %d: got %v", i, err)
+		}
+	}
+	if err := f.CheckBucket(context.Background()); err != nil {
+		t.Fatalf("third call: got %v", err)
+	}
+	if got := len(f.Calls()); got != 3 {
+		t.Fatalf("calls = %d, want 3", got)
+	}
+}

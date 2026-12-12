@@ -185,3 +185,39 @@ func TestParseScope(t *testing.T) {
 		}
 	}
 }
+
+func TestAllowsStore(t *testing.T) {
+	if !(Principal{allStores: true}).AllowsStore("docs") {
+		t.Error("AllStores should allow docs")
+	}
+	p := Principal{stores: []string{"docs"}}
+	if !p.AllowsStore("docs") || p.AllowsStore("media") {
+		t.Error("Stores [docs] wrong")
+	}
+	if (Principal{}).AllowsStore("docs") {
+		t.Error("zero principal allowed a store")
+	}
+	v, err := NewVerifier([]Entry{{ID: "abcdefghijkl", Stores: []string{"docs"}, AllStores: false}})
+	if err != nil || v == nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAllowsPrefix(t *testing.T) {
+	mk := func(s string) key.Prefix {
+		p, err := key.ParsePrefix(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	if !(Principal{all: true}).AllowsPrefix(mk("")) {
+		t.Error("All should allow empty prefix")
+	}
+	p := Principal{prefixes: []string{"docs/"}}
+	for s, want := range map[string]bool{"docs/": true, "docs/a/": true, "": false, "doc": false, "img/": false} {
+		if got := p.AllowsPrefix(mk(s)); got != want {
+			t.Errorf("AllowsPrefix(%q) = %v, want %v", s, got, want)
+		}
+	}
+}

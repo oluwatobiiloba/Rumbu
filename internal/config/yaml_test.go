@@ -1,0 +1,376 @@
+package config
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/oluwatobiiloba/rumbu/internal/auth"
+	"github.com/oluwatobiiloba/rumbu/internal/backend"
+)
+
+const cfgPath = "/etc/rumbu.yaml"
+
+func loadYAMLCfg(t *testing.T, doc string, env ...string) (*Config, []string, error) {
+	t.Helper()
+	read := func(p string) ([]byte, error) {
+		if p == cfgPath {
+			return []byte(doc), nil
+		}
+		return nil, errors.New("no such file")
+	}
+	return Load(Sources{Environ: env, ReadFile: read, Hostname: "host1", ConfigFile: cfgPath})
+}
+
+func loadYAML(t *testing.T, doc string, env ...string) (*Config, error) {
+	t.Helper()
+	c, _, err := loadYAMLCfg(t, doc, env...)
+	return c, err
+}
+
+func mustYAML(t *testing.T, doc string, env ...string) *Config {
+	t.Helper()
+	c, err := loadYAML(t, doc, env...)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	return c
+}
+
+const twoStores = `
+dev: true
+stores:
+  docs:
+    preset: garage
+    bucket: d
+    region: r
+    access_key_id: ` + "AKIDEXAMPLEVALUE" + `
+    secret_access_key: ` + "SECRETEXAMPLEVALUE" + `
+  media:
+    preset: aws
+    bucket: m
+    region: r
+    access_key_id: a
+    secret_access_key: s
+`
+
+func TestYAMLMultiStore(t *testing.T) {
+	c := mustYAML(t, twoStores)
+	if len(c.Stores) != 2 {
+		t.Fatalf("stores = %d", len(c.Stores))
+	}
+	g, _ := backend.Preset("garage")
+	a, _ := backend.Preset("aws")
+	if c.Stores["docs"].Caps != g || c.Stores["docs"].Preset != "garage" || c.Stores["media"].Caps != a || c.Stores["media"].Bucket != "m" {
+		t.Fatalf("stores = %+v", c.Stores)
+	}
+	if string(c.Stores["docs"].AccessKeyID.Bytes()) != akid {
+		t.Fatal("access key id")
+	}
+}
+
+func TestYAMLEnvOverrides(t *testing.T) {
+	c := mustYAML(t, twoStores, "RUMBU_STORES__DOCS__BUCKET=b")
+	if c.Stores["docs"].Bucket != "b" || c.Stores["media"].Bucket != "m" {
+		t.Fatalf("buckets = %q, %q", c.Stores["docs"].Bucket, c.Stores["media"].Bucket)
+	}
+	// A store set only in env is created.
+	c = mustYAML(t, twoStores, "RUMBU_STORES__EXTRA__PRESET=custom", "RUMBU_STORES__EXTRA__BUCKET=x", "RUMBU_STORES__EXTRA__REGION=r",
+		"RUMBU_STORES__EXTRA__ACCESS_KEY_ID=a", "RUMBU_STORES__EXTRA__SECRET_ACCESS_KEY=s")
+	if len(c.Stores) != 3 || c.Stores["extra"].Bucket != "x" {
+		t.Fatalf("stores = %+v", c.Stores)
+	}
+	// An env list replaces the YAML list.
+	key1, hash := newKey(t)
+	_ = key1
+	doc := twoStores + `
+api_keys:
+  app:
+    hash: ` + hash + `
+    scopes: [objects:read, objects:write]
+    prefixes: ["*"]
+    stores: ["*"]
+`
+	c = mustYAML(t, doc)
+	if !slices.Equal(c.APIKeys["app"].Scopes, []auth.Scope{auth.ObjectsRead, auth.ObjectsWrite}) {
+		t.Fatalf("scopes = %v", c.APIKeys["app"].Scopes)
+	}
+	c = mustYAML(t, doc, "RUMBU_API_KEYS__APP__SCOPES=objects:delete")
+	if !slices.Equal(c.APIKeys["app"].Scopes, []auth.Scope{auth.ObjectsDelete}) {
+		t.Fatalf("scopes = %v", c.APIKeys["app"].Scopes)
+	}
+}
+
+func TestYAMLStrict(t *testing.T) {
+	store := func(extra string) string {
+		return "dev: true\nstores:\n  docs:\n    preset: garage\n    bucket: b\n    region: r\n    access_key_id: a\n    secret_access_key: s\n" + extra
+	}
+	key := func(body string) string {
+		return twoStores + "api_keys:\n  app:\n    hash: x\n" + body
+	}
+	cases := []struct {
+		name, doc string
+		want      []string
+	}{
+		{"unknown key", "dev: true\nstores:\n  docs:\n    bukcet: b\n", []string{"stores.docs.bukcet", "unknown key", "line 4"}},
+		{"unknown top key", "nope: 1\n", []string{"nope", "unknown key"}},
+		{"upper key", "DEV: true\n", []string{"unknown key"}},
+		{"yes", "dev: yes\n", []string{"must be exactly true or false"}},
+		{"anchor", "a: &a 1\n", []string{"anchors and aliases are not allowed"}},
+		{"alias", "x: &a {}\ny: *a\n", []string{"anchors and aliases are not allowed"}},
+		{"merge", "x: &a {}\ndev:\n  <<: *a\n", []string{"anchors and aliases are not allowed"}},
+		{"duplicate", store("") + "    bucket: c\n", []string{"duplicate key", "stores.docs.bucket"}},
+		{"two documents", "dev: true\n---\ndev: false\n", []string{"one YAML document"}},
+		{"stores scalar", "stores: x\n", []string{"stores", "must be a mapping"}},
+		{"seq scalar", strings.Replace(store(""), "bucket: b", "bucket: [a]", 1), []string{"must be a scalar", "stores.docs.bucket"}},
+		{"map scalar", strings.Replace(store(""), "bucket: b", "bucket: {a: b}", 1), []string{"must be a scalar"}},
+		{"scopes string", key("    scopes: \"objects:read,objects:write\"\n    prefixes: ['*']\n"), []string{"must be a YAML sequence", "api_keys.app.scopes"}},
+		{"prefixes string", key("    scopes: [objects:read]\n    prefixes: \"a/\"\n"), []string{"must be a YAML sequence"}},
+		{"both forms", store("    secret_access_key_file: /x\n"), []string{"use one"}},
+		{"unset var", strings.Replace(store(""), "bucket: b", "bucket: ${UNSET_X}", 1), []string{"UNSET_X is not set", "stores.docs.bucket"}},
+		{"unclosed var", strings.Replace(store(""), "bucket: b", "bucket: ${bad", 1), []string{"unclosed"}},
+		{"bad store name", "stores:\n  Docs:\n    bucket: b\n", []string{"stores.Docs", "not a valid name"}},
+		{"entry scalar", "stores:\n  docs: x\n", []string{"stores.docs", "must be a mapping"}},
+		{"bad yaml", "a: [\n", []string{"not valid YAML"}},
+		{"unknown capability", store("    capabilities:\n      bogus: true\n"), []string{"stores.docs.capabilities.bogus", "conditional_copy, copy_replace_metadata, list_continuation, server_side_copy"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := loadYAML(t, tc.doc)
+			if err == nil {
+				t.Fatal("want an error")
+			}
+			for _, w := range tc.want {
+				if !strings.Contains(err.Error(), w) {
+					t.Errorf("error %q does not contain %q", err, w)
+				}
+			}
+			for _, s := range []string{akid, sak} {
+				if strings.Contains(err.Error(), s) {
+					t.Errorf("error leaks a secret: %q", err)
+				}
+			}
+		})
+	}
+	t.Run("too large", func(t *testing.T) {
+		_, err := loadYAML(t, "#"+strings.Repeat("x", 1<<20)+"\n")
+		if err == nil || !strings.Contains(err.Error(), "larger than 1 MiB") {
+			t.Fatalf("got %v", err)
+		}
+		// Exactly 1 MiB is fine.
+		doc := twoStores
+		doc += "#" + strings.Repeat("x", 1<<20-len(doc)-2) + "\n"
+		if len(doc) != 1<<20 {
+			t.Fatalf("test doc is %d bytes", len(doc))
+		}
+		mustYAML(t, doc)
+	})
+	t.Run("empty file", func(t *testing.T) {
+		_, err := loadYAML(t, "", "RUMBU_DEV=true")
+		if err == nil || !strings.Contains(err.Error(), "at least one store") {
+			t.Fatalf("got %v", err)
+		}
+	})
+}
+
+func TestYAMLSecretFile(t *testing.T) {
+	doc := strings.Replace(twoStores, "secret_access_key: SECRETEXAMPLEVALUE", "secret_access_key_file: /sak", 1)
+	read := func(p string) ([]byte, error) {
+		switch p {
+		case cfgPath:
+			return []byte(doc), nil
+		case "/sak":
+			return []byte(sak + "\n"), nil
+		}
+		return nil, errors.New("missing")
+	}
+	c, _, err := Load(Sources{ReadFile: read, ConfigFile: cfgPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(c.Stores["docs"].SecretAccessKey.Bytes()) != sak {
+		t.Fatal("secret from file")
+	}
+}
+
+func TestYAMLEnvExpansion(t *testing.T) {
+	doc := strings.Replace(twoStores, "bucket: d", "bucket: pre-${BKT}-post", 1)
+	c := mustYAML(t, doc, "BKT=mid")
+	if c.Stores["docs"].Bucket != "pre-mid-post" {
+		t.Fatalf("bucket = %q", c.Stores["docs"].Bucket)
+	}
+}
+
+func TestYAMLListWithComma(t *testing.T) {
+	_, hash := newKey(t)
+	doc := twoStores + "api_keys:\n  app:\n    hash: " + hash + "\n    scopes: [objects:read]\n    prefixes: [\"a,b/\"]\n    stores: [docs]\n"
+	c := mustYAML(t, doc)
+	if !slices.Equal(c.APIKeys["app"].Prefixes, []string{"a,b/"}) || !slices.Equal(c.APIKeys["app"].Stores, []string{"docs"}) {
+		t.Fatalf("entry = %+v", c.APIKeys["app"])
+	}
+	// The scalar * is accepted for prefixes and stores.
+	doc = twoStores + "api_keys:\n  app:\n    hash: " + hash + "\n    scopes: [objects:read]\n    prefixes: \"*\"\n    stores: \"*\"\n"
+	if e := mustYAML(t, doc).APIKeys["app"]; !e.All || !e.AllStores {
+		t.Fatalf("entry = %+v", e)
+	}
+}
+
+func TestPresetRequired(t *testing.T) {
+	list := "one of aws, b2, custom, garage, gcs, r2, seaweedfs"
+	env := []string{"RUMBU_DEV=true", "RUMBU_STORES__DOCS__BUCKET=b", "RUMBU_STORES__DOCS__REGION=r",
+		"RUMBU_STORES__DOCS__ACCESS_KEY_ID=a", "RUMBU_STORES__DOCS__SECRET_ACCESS_KEY=s"}
+	wantErr(t, "RUMBU_STORES__DOCS__PRESET is required ("+list+")", env...)
+	wantErr(t, "aws, b2, custom, garage, gcs, r2, seaweedfs", with(env, "RUMBU_STORES__DOCS__PRESET=minio")...)
+
+	doc := strings.Replace(twoStores, "    preset: garage\n", "", 1)
+	if _, err := loadYAML(t, doc); err == nil || !strings.Contains(err.Error(), "stores.docs.preset is required ("+list+")") {
+		t.Fatalf("got %v", err)
+	}
+	doc = strings.Replace(twoStores, "preset: garage", "preset: minio", 1)
+	if _, err := loadYAML(t, doc); err == nil || !strings.Contains(err.Error(), "stores.docs.preset") || !strings.Contains(err.Error(), "seaweedfs") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestCapabilityOverride(t *testing.T) {
+	b2, _ := backend.Preset("b2")
+	doc := strings.Replace(twoStores, "preset: aws", "preset: b2\n    capabilities:\n      conditional_copy: true", 1)
+	c := mustYAML(t, doc)
+	want := b2
+	want.ConditionalCopy = true
+	if c.Stores["media"].Caps != want {
+		t.Fatalf("caps = %+v, want %+v", c.Stores["media"].Caps, want)
+	}
+	g, _ := backend.Preset("garage")
+	g.ConditionalCopy = false
+	c = mustYAML(t, twoStores, "RUMBU_STORES__DOCS__CAPABILITIES__CONDITIONAL_COPY=false")
+	if c.Stores["docs"].Caps != g {
+		t.Fatalf("caps = %+v, want %+v", c.Stores["docs"].Caps, g)
+	}
+	wantErr(t, "CONDITIONAL_COPY, COPY_REPLACE_METADATA", with(devEnv(), "RUMBU_STORES__FILES__CAPABILITIES__BOGUS=true")...)
+	wantErr(t, "RUMBU_STORES__FILES__CAPABILITIES__CONDITIONAL_COPY", with(devEnv(), "RUMBU_STORES__FILES__CAPABILITIES__CONDITIONAL_COPY=1")...)
+}
+
+func TestChecksums(t *testing.T) {
+	if c, _ := mustLoad(t, devEnv()...); c.Stores["files"].Checksums != "when_required" {
+		t.Fatalf("default = %q", c.Stores["files"].Checksums)
+	}
+	if c, _ := mustLoad(t, with(devEnv(), "RUMBU_STORES__FILES__CHECKSUMS=when_supported")...); c.Stores["files"].Checksums != "when_supported" {
+		t.Fatal("when_supported")
+	}
+	wantErr(t, "RUMBU_STORES__FILES__CHECKSUMS", with(devEnv(), "RUMBU_STORES__FILES__CHECKSUMS=always")...)
+}
+
+func TestMaxConnections(t *testing.T) {
+	if c, _ := mustLoad(t, devEnv()...); c.Stores["files"].MaxConnections != 64 {
+		t.Fatalf("default = %d", c.Stores["files"].MaxConnections)
+	}
+	if c, _ := mustLoad(t, with(devEnv(), "RUMBU_STORES__FILES__MAX_CONNECTIONS=8")...); c.Stores["files"].MaxConnections != 8 {
+		t.Fatal("8")
+	}
+	wantErr(t, "RUMBU_STORES__FILES__MAX_CONNECTIONS", with(devEnv(), "RUMBU_STORES__FILES__MAX_CONNECTIONS=0")...)
+}
+
+func TestTimeouts(t *testing.T) {
+	c, _ := mustLoad(t, devEnv()...)
+	want := Timeouts{List: 30 * time.Second, Object: 30 * time.Second, Copy: 5 * time.Minute, BatchDelete: 2 * time.Minute, WriteIdle: 60 * time.Second}
+	if c.Server.Timeouts != want {
+		t.Fatalf("defaults = %+v", c.Server.Timeouts)
+	}
+	c, _ = mustLoad(t, with(devEnv(), "RUMBU_SERVER__TIMEOUTS__COPY=10m", "RUMBU_SERVER__TIMEOUTS__WRITE_IDLE=5s")...)
+	if c.Server.Timeouts.Copy != 10*time.Minute || c.Server.Timeouts.WriteIdle != 5*time.Second {
+		t.Fatalf("timeouts = %+v", c.Server.Timeouts)
+	}
+	for _, n := range []string{"LIST", "OBJECT", "COPY", "BATCH_DELETE", "WRITE_IDLE"} {
+		for _, v := range []string{"0s", "-1s", "5"} {
+			wantErr(t, "RUMBU_SERVER__TIMEOUTS__"+n, with(devEnv(), "RUMBU_SERVER__TIMEOUTS__"+n+"="+v)...)
+		}
+	}
+	c = mustYAML(t, twoStores+"server:\n  timeouts:\n    list: 7s\n")
+	if c.Server.Timeouts.List != 7*time.Second {
+		t.Fatalf("yaml timeout = %v", c.Server.Timeouts.List)
+	}
+}
+
+func TestAPIKeyStores(t *testing.T) {
+	_, hash := newKey(t)
+	p := func(f, v string) string { return "RUMBU_API_KEYS__APP__" + f + "=" + v }
+	key := []string{p("HASH", hash), p("SCOPES", "objects:read"), p("PREFIXES", "*")}
+	second := []string{"RUMBU_STORES__OTHER__PRESET=aws", "RUMBU_STORES__OTHER__BUCKET=b", "RUMBU_STORES__OTHER__REGION=r",
+		"RUMBU_STORES__OTHER__ACCESS_KEY_ID=a", "RUMBU_STORES__OTHER__SECRET_ACCESS_KEY=s"}
+	two := with(with(devEnv(), second...), key...)
+
+	wantErr(t, "RUMBU_API_KEYS__APP__STORES is required when more than one store is configured", two...)
+	c, _ := mustLoad(t, with(devEnv(), key...)...)
+	if e := c.APIKeys["app"]; !slices.Equal(e.Stores, []string{"files"}) || e.AllStores {
+		t.Fatalf("entry = %+v", e)
+	}
+	c, _ = mustLoad(t, with(two, p("STORES", "*"))...)
+	if e := c.APIKeys["app"]; !e.AllStores || len(e.Stores) != 0 {
+		t.Fatalf("entry = %+v", e)
+	}
+	c, _ = mustLoad(t, with(two, p("STORES", "other,files"))...)
+	if e := c.APIKeys["app"]; !slices.Equal(e.Stores, []string{"other", "files"}) {
+		t.Fatalf("entry = %+v", e)
+	}
+	wantErr(t, "RUMBU_API_KEYS__APP__STORES element 2", with(two, p("STORES", "files,nope"))...)
+	wantErr(t, "RUMBU_API_KEYS__APP__STORES", with(two, p("STORES", "*,files"))...)
+
+	doc := twoStores + "api_keys:\n  app:\n    hash: " + hash + "\n    scopes: [objects:read]\n    prefixes: ['*']\n    stores: [docs]\n"
+	if e := mustYAML(t, doc).APIKeys["app"]; !slices.Equal(e.Stores, []string{"docs"}) {
+		t.Fatalf("entry = %+v", e)
+	}
+	doc = strings.Replace(doc, "    stores: [docs]\n", "", 1)
+	if _, err := loadYAML(t, doc); err == nil || !strings.Contains(err.Error(), "api_keys.app.stores is required when more than one store is configured") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestAPIKeyPrefixWarning(t *testing.T) {
+	_, hash := newKey(t)
+	env := func(prefixes string) []string {
+		return with(devEnv(), "RUMBU_API_KEYS__APP__HASH="+hash, "RUMBU_API_KEYS__APP__SCOPES=objects:read", "RUMBU_API_KEYS__APP__PREFIXES="+prefixes)
+	}
+	_, w := mustLoad(t, env("docs")...)
+	found := false
+	for _, s := range w {
+		if strings.Contains(s, "RUMBU_API_KEYS__APP__PREFIXES element 1 has no trailing /") && strings.Contains(s, "byte prefix") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("warnings = %q", w)
+	}
+	_, w = mustLoad(t, env("docs/")...)
+	for _, s := range w {
+		if strings.Contains(s, "trailing /") {
+			t.Fatalf("unexpected warning %q", s)
+		}
+	}
+}
+
+func TestConfigFileFlagWins(t *testing.T) {
+	var read []string
+	rf := func(p string) ([]byte, error) {
+		read = append(read, p)
+		return []byte(twoStores), nil
+	}
+	if _, _, err := Load(Sources{Environ: []string{"RUMBU_CONFIG=/env.yaml"}, ReadFile: rf, ConfigFile: "/flag.yaml"}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(read, []string{"/flag.yaml"}) {
+		t.Fatalf("read %q", read)
+	}
+	read = nil
+	if _, _, err := Load(Sources{Environ: []string{"RUMBU_CONFIG=/env.yaml"}, ReadFile: rf}); err != nil || !slices.Equal(read, []string{"/env.yaml"}) {
+		t.Fatalf("read %q, %v", read, err)
+	}
+	if _, _, err := Load(Sources{Environ: []string{"RUMBU_CONFIG="}, ReadFile: rf}); err == nil {
+		t.Fatal("an empty RUMBU_CONFIG should be refused")
+	}
+	if _, _, err := Load(Sources{ReadFile: noFiles, ConfigFile: "/missing.yaml"}); err == nil || !strings.Contains(err.Error(), "cannot read the config file") {
+		t.Fatalf("got %v", err)
+	}
+}

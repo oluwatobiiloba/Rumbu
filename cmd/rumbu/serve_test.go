@@ -5,12 +5,19 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,6 +25,7 @@ import (
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
 	"github.com/oluwatobiiloba/rumbu/internal/backend/memfake"
 	"github.com/oluwatobiiloba/rumbu/internal/config"
+	"github.com/oluwatobiiloba/rumbu/internal/obs"
 )
 
 type syncBuf struct {
@@ -108,6 +116,7 @@ func startNode(t *testing.T, extra ...string) *node {
 	env := append([]string{
 		"RUMBU_DEV=true",
 		"RUMBU_SERVER__ADDR=127.0.0.1:0",
+		"RUMBU_STORES__FILES__PRESET=garage",
 		"RUMBU_STORES__FILES__BUCKET=bkt",
 		"RUMBU_STORES__FILES__REGION=eu-west-1",
 		"RUMBU_STORES__FILES__ACCESS_KEY_ID=AKIDEXAMPLEVALUE",
@@ -146,6 +155,49 @@ func (n *node) wait(t *testing.T) int {
 		t.Fatal("serve did not exit")
 		return -1
 	}
+}
+
+func TestServeConfigFlag(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "rumbu.yaml")
+	doc := `dev: true
+server:
+  addr: 127.0.0.1:0
+stores:
+  files:
+    preset: garage
+    bucket: bkt
+    region: eu-west-1
+    access_key_id: AKIDEXAMPLEVALUE
+    secret_access_key: ${TEST_SECRET}
+`
+	if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	n := &node{fake: memfake.New(), out: &syncBuf{}, errOut: &syncBuf{}, done: make(chan int, 1)}
+	listening := make(chan string, 1)
+	hooks := serveHooks{
+		newBackend: func(_ string, c config.Store) (backend.Backend, error) {
+			if string(c.SecretAccessKey.Bytes()) != "expanded" || c.Preset != "garage" {
+				return nil, errors.New("store settings did not come from the file")
+			}
+			return n.fake, nil
+		},
+		listening: func(a string) { listening <- a },
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	n.cancel = cancel
+	t.Cleanup(cancel)
+	go func() {
+		n.done <- dispatch(ctx, []string{"serve", "--config", path}, []string{"TEST_SECRET=expanded"}, n.out, n.errOut, hooks)
+	}()
+	select {
+	case n.addr = <-listening:
+	case code := <-n.done:
+		t.Fatalf("serve exited %d: %s", code, n.errOut.String())
+	case <-time.After(5 * time.Second):
+		t.Fatal("serve did not listen")
+	}
+	eventually(t, "/ready 200", func() bool { return n.status(t, "/ready") == 200 })
 }
 
 func TestServeRefusesBadConfig(t *testing.T) {
@@ -311,7 +363,7 @@ func TestServeShowsBackendCreateError(t *testing.T) {
 	var out, errOut syncBuf
 	env := []string{
 		"RUMBU_DEV=true", "RUMBU_SERVER__ADDR=127.0.0.1:0",
-		"RUMBU_STORES__FILES__BUCKET=bkt", "RUMBU_STORES__FILES__REGION=eu-west-1",
+		"RUMBU_STORES__FILES__PRESET=garage", "RUMBU_STORES__FILES__BUCKET=bkt", "RUMBU_STORES__FILES__REGION=eu-west-1",
 		"RUMBU_STORES__FILES__ACCESS_KEY_ID=AKIDEXAMPLEVALUE", "RUMBU_STORES__FILES__SECRET_ACCESS_KEY=SECRETEXAMPLEVALUE",
 	}
 	hooks := serveHooks{newBackend: func(string, config.Store) (backend.Backend, error) {
@@ -329,5 +381,169 @@ func TestServeShowsBackendCreateError(t *testing.T) {
 		if strings.Contains(got, secret) {
 			t.Fatal("stderr leaks a credential")
 		}
+	}
+}
+
+func TestBackendResultThrottled(t *testing.T) {
+	err := &backend.Error{Op: "Get", Kind: backend.ErrThrottled}
+	if got := backendResult(err); got != "throttled" {
+		t.Fatalf("backendResult = %q, want throttled", got)
+	}
+}
+
+// closeRecorder is a backend whose Close is observable.
+type closeRecorder struct {
+	*memfake.Fake
+	closed *atomic.Int32
+}
+
+func (c closeRecorder) Close() { c.closed.Add(1) }
+
+func TestShutdownClosesDrivers(t *testing.T) {
+	apiKey, stored, err := auth.Generate(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = apiKey
+	env := []string{
+		"RUMBU_DEV=true", "RUMBU_SERVER__ADDR=127.0.0.1:0",
+		"RUMBU_STORES__FILES__PRESET=garage", "RUMBU_STORES__FILES__BUCKET=bkt", "RUMBU_STORES__FILES__REGION=eu-west-1",
+		"RUMBU_STORES__FILES__ACCESS_KEY_ID=AKIDEXAMPLEVALUE", "RUMBU_STORES__FILES__SECRET_ACCESS_KEY=SECRETEXAMPLEVALUE",
+		"RUMBU_API_KEYS__TEST__HASH=" + stored, "RUMBU_API_KEYS__TEST__SCOPES=objects:read", "RUMBU_API_KEYS__TEST__PREFIXES=*",
+	}
+	var closed atomic.Int32
+	listening := make(chan string, 1)
+	hooks := serveHooks{
+		newBackend: func(string, config.Store) (backend.Backend, error) {
+			return closeRecorder{Fake: memfake.New(), closed: &closed}, nil
+		},
+		listening: func(a string) { listening <- a },
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	done := make(chan int, 1)
+	var out, errOut syncBuf
+	go func() { done <- dispatch(ctx, []string{"serve"}, env, &out, &errOut, hooks) }()
+	select {
+	case <-listening:
+	case code := <-done:
+		t.Fatalf("serve exited %d: %s", code, errOut.String())
+	case <-time.After(5 * time.Second):
+		t.Fatal("serve did not listen")
+	}
+	if closed.Load() != 0 {
+		t.Fatal("driver closed before shutdown")
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("serve did not exit")
+	}
+	if got := closed.Load(); got != 1 {
+		t.Fatalf("Close called %d times, want 1", got)
+	}
+}
+
+// An accepted-but-unverified write still answers 201, and the production
+// hooks log the WARN (controller ruling 1).
+func TestServeWarnsOnUnverifiedWrite(t *testing.T) {
+	n := startNode(t)
+	n.fake.Unverified("Put", true)
+	resp := n.req(t, http.MethodPut, "/v1/stores/files/objects/u.txt", strings.NewReader("hello"))
+	_ = resp.Body.Close()
+	if resp.StatusCode != 201 {
+		t.Fatalf("PUT = %d", resp.StatusCode)
+	}
+	var found map[string]any
+	for _, l := range n.out.lines(t) {
+		if l["msg"] == "write result unverified" {
+			found = l
+		}
+	}
+	if found == nil || found["level"] != "WARN" || found["op"] != "Put" {
+		t.Fatalf("no WARN line for the unverified write: %s", n.out.String())
+	}
+	if strings.Contains(n.out.String(), "u.txt") {
+		t.Error("a log line carries the raw key")
+	}
+}
+
+func TestReadDeadlineFailedHookLogsTypeOnly(t *testing.T) {
+	var buf syncBuf
+	log := slog.New(slog.NewJSONHandler(&buf, nil))
+	readDeadlineFailed(log)(errors.New("SENTINEL-DETAIL"))
+	l := buf.lines(t)
+	if len(l) != 1 || l[0]["level"] != "WARN" || l[0]["error_type"] != "*errors.errorString" {
+		t.Fatalf("lines = %v", l)
+	}
+	if strings.Contains(buf.String(), "SENTINEL-DETAIL") {
+		t.Error("the error text was logged")
+	}
+}
+
+func TestServeListsWithSignedCursor(t *testing.T) {
+	n := startNode(t)
+	for _, k := range []string{"a", "b", "c"} {
+		n.fake.PutRaw(k, []byte("x"), nil)
+	}
+	get := func(q string) (int, map[string]any) {
+		resp := n.req(t, http.MethodGet, "/v1/stores/files/objects?"+q, nil)
+		defer func() { _ = resp.Body.Close() }()
+		var m map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&m)
+		return resp.StatusCode, m
+	}
+	st, page := get("limit=2")
+	cur, _ := page["next_cursor"].(string)
+	if st != 200 || cur == "" {
+		t.Fatalf("page 1 = %d %v", st, page)
+	}
+	if st, page = get("limit=2&cursor=" + url.QueryEscape(cur)); st != 200 || page["next_cursor"] != nil {
+		t.Fatalf("page 2 = %d %v", st, page)
+	}
+	if st, page = get("limit=2&cursor=" + url.QueryEscape(cur+"x")); st != 400 || page["code"] != "cursor_invalid" {
+		t.Fatalf("bad cursor = %d %v", st, page)
+	}
+}
+
+func TestNewListingRefusesBadKeyWithoutShowingIt(t *testing.T) {
+	ring := config.Ring{{ID: "k", Key: config.Secret{}}}
+	_, err := newListing(ring, obs.NewMetrics(), slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	if err == nil || !strings.Contains(err.Error(), "RUMBU_CURSOR_KEY") {
+		t.Fatalf("a bad key was accepted or the message lacks the variable: %v", err)
+	}
+}
+
+func TestServeListGuardCountsAndWarns(t *testing.T) {
+	n := startNode(t)
+	n.fake.PutRaw("secret-prefix/a", []byte("x"), nil)
+	calls := 0
+	n.fake.SetListHook(func(backend.ListOptions, backend.ListPage) backend.ListPage {
+		calls++
+		return backend.ListPage{Truncated: true, NextToken: base64.RawURLEncoding.EncodeToString([]byte(fmt.Sprintf("!%03d", calls)))}
+	})
+	lr := n.req(t, http.MethodGet, "/v1/stores/files/objects?prefix=secret-prefix/", nil)
+	_ = lr.Body.Close()
+	if lr.StatusCode != 503 {
+		t.Fatalf("status = %d", lr.StatusCode)
+	}
+	var found map[string]any
+	for _, l := range n.out.lines(t) {
+		if l["msg"] == "list guard tripped" {
+			found = l
+		}
+	}
+	if found == nil || found["level"] != "WARN" || found["guard"] != "hop_limit" || found["store"] != "files" {
+		t.Fatalf("no WARN line for the guard trip: %s", n.out.String())
+	}
+	if strings.Contains(n.out.String(), "secret-prefix") {
+		t.Error("a log line carries the prefix")
+	}
+	resp := n.req(t, http.MethodGet, "/metrics", nil)
+	defer func() { _ = resp.Body.Close() }()
+	b, _ := io.ReadAll(resp.Body)
+	if !strings.Contains(string(b), `rumbu_list_guard_trips_total{guard="hop_limit",store="files"} 1`) {
+		t.Error("the guard metric was not counted")
 	}
 }

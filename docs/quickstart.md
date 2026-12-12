@@ -1,6 +1,6 @@
 # Quickstart
 
-This runs Rumbu 0.1.0-alpha.1 in front of one S3-compatible bucket, then stores, reads and deletes a file through it. You need Docker, `curl`, and a bucket with its endpoint and an access key.
+This runs Rumbu 0.1.0-alpha.2 in front of one S3-compatible bucket, then stores, reads and deletes a file through it. You need Docker, `curl`, and a bucket with its endpoint and an access key.
 
 Set these first. They describe your bucket:
 
@@ -16,12 +16,15 @@ export S3_SECRET_ACCESS_KEY=...
 
 `rumbu apikey new` prints a key and its stored hash. The key is shown once; Rumbu only ever holds the hash.
 
+Every store names a preset with `RUMBU_STORES__<NAME>__PRESET` (`aws`, `b2`, `custom`, `garage`, `gcs`, `r2` or `seaweedfs`). A store without one refuses startup. This guide uses `garage`.
+
 <!-- quickstart:start -->
 ```sh
-eval "$(docker run --rm ghcr.io/oluwatobiiloba/rumbu:0.1.0-alpha.1 apikey new)"
+eval "$(docker run --rm ghcr.io/oluwatobiiloba/rumbu:0.1.0-alpha.2 apikey new)"
 
 docker run -d --name rumbu -p 127.0.0.1:8080:8080 \
   -e RUMBU_DEV=true \
+  -e RUMBU_STORES__FILES__PRESET=garage \
   -e RUMBU_STORES__FILES__ENDPOINT="$S3_ENDPOINT" \
   -e RUMBU_STORES__FILES__REGION="$S3_REGION" \
   -e RUMBU_STORES__FILES__BUCKET="$S3_BUCKET" \
@@ -31,7 +34,7 @@ docker run -d --name rumbu -p 127.0.0.1:8080:8080 \
   -e RUMBU_API_KEYS__QUICKSTART__HASH="$API_KEY_HASH" \
   -e RUMBU_API_KEYS__QUICKSTART__SCOPES=objects:read,objects:write,objects:delete \
   -e RUMBU_API_KEYS__QUICKSTART__PREFIXES='*' \
-  ghcr.io/oluwatobiiloba/rumbu:0.1.0-alpha.1
+  ghcr.io/oluwatobiiloba/rumbu:0.1.0-alpha.2
 ```
 <!-- quickstart:use -->
 

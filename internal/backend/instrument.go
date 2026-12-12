@@ -86,3 +86,20 @@ func (i *instrumented) CheckBucket(ctx context.Context) error {
 	i.observe("CheckBucket", start, err)
 	return err
 }
+
+func (i *instrumented) List(ctx context.Context, o ListOptions) (ListPage, error) {
+	start := time.Now()
+	v, err := i.b.List(ctx, o)
+	i.observe("List", start, err)
+	return v, err
+}
+
+func (i *instrumented) Copy(ctx context.Context, src, dst key.Key, o CopyOptions) (ObjectInfo, error) {
+	start := time.Now()
+	v, err := i.b.Copy(ctx, src, dst, o)
+	i.observe("Copy", start, err)
+	return v, err
+}
+
+// Capabilities passes through unobserved: it makes no backend call.
+func (i *instrumented) Capabilities() Capabilities { return i.b.Capabilities() }

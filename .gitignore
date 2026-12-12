@@ -12,3 +12,4 @@ node_modules/
 # OpenAPI type check (generated)
 api/ts-check/schema.gen.d.ts
 test/gate/out/
+test/compat/out/

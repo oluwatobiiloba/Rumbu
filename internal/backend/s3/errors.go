@@ -43,7 +43,16 @@ func mapError(op string, err error) *backend.Error {
 			if re.Response != nil && re.Response.Response != nil {
 				e.ETag = re.Response.Header.Get("ETag")
 			}
+			lm := ""
+			if re.Response != nil && re.Response.Response != nil {
+				lm = re.Response.Header.Get("Last-Modified")
+			}
+			if t, err := http.ParseTime(lm); err == nil {
+				e.LastModified = t
+			}
 			e.Cause = ""
+		case status == http.StatusTooManyRequests || isThrottleCode(code):
+			e.Kind = backend.ErrThrottled
 		case status == http.StatusPreconditionFailed:
 			e.Kind = backend.ErrPreconditionFailed
 		case status == http.StatusRequestedRangeNotSatisfiable || code == "InvalidRange":
@@ -108,4 +117,13 @@ func apiCode(err error) string {
 		}
 	}
 	return code
+}
+
+// isThrottleCode reports the provider codes that ask the caller to slow down.
+func isThrottleCode(code string) bool {
+	switch code {
+	case "SlowDown", "Throttling", "ThrottlingException", "RequestLimitExceeded", "TooManyRequests", "TooManyRequestsException":
+		return true
+	}
+	return false
 }

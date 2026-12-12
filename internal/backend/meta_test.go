@@ -113,3 +113,41 @@ func TestErrorString(t *testing.T) {
 		t.Fatal("Is must match the kind only")
 	}
 }
+
+func TestFilenameRoundTrip(t *testing.T) {
+	t.Parallel()
+	enc := backend.Meta{Filename: "résumé final.pdf"}.Encode()
+	if enc["rumbu-filename"] != "r%C3%A9sum%C3%A9%20final.pdf" {
+		t.Fatalf("encoded = %q", enc["rumbu-filename"])
+	}
+	if got := backend.DecodeMeta(enc).Filename; got != "résumé final.pdf" {
+		t.Fatalf("decoded = %q", got)
+	}
+	if got := backend.DecodeMeta(map[string]string{"rumbu-filename": "%zz"}).Filename; got != "" {
+		t.Fatalf("invalid encoding decoded to %q", got)
+	}
+	if _, ok := (backend.Meta{}).Encode()["rumbu-filename"]; ok {
+		t.Fatal("an empty filename must not be written")
+	}
+}
+
+func TestMetadataSize(t *testing.T) {
+	t.Parallel()
+	if got := backend.MetadataSize(map[string]string{"ab": "cde"}); got != 5 {
+		t.Fatalf("MetadataSize = %d", got)
+	}
+	if backend.MaxMetadataBytes != 2048 {
+		t.Fatal("MaxMetadataBytes")
+	}
+}
+
+func TestForeign(t *testing.T) {
+	t.Parallel()
+	got := backend.Foreign(map[string]string{
+		"Rumbu-Visibility": "private", "rumbu-owner": "x", "x-team": "a", "RUMBU-FILENAME": "f",
+	})
+	want := map[string]string{"rumbu-owner": "x", "x-team": "a"}
+	if !maps.Equal(got, want) {
+		t.Fatalf("Foreign = %v", got)
+	}
+}
