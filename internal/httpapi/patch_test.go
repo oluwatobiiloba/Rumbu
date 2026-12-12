@@ -132,18 +132,43 @@ func TestPatchMissing404(t *testing.T) {
 	hn.onlyAudit(0)
 }
 
+// idOf returns the rumbu-id of a stored object.
+func (hn *harness) idOf(k string) string {
+	hn.t.Helper()
+	_, meta, _ := hn.mem.Object(k)
+	return backend.DecodeMeta(meta).ID
+}
+
+// wantPatchErrorLine checks the one audit line of a refused PATCH: an error
+// of object.write that names the object by its rumbu-id.
+func (hn *harness) wantPatchErrorLine(id, reason string) {
+	hn.t.Helper()
+	l := hn.onlyAudit(1)[0]
+	if id == "" || l["event"] != audit.EventObjectWrite || l["outcome"] != "error" || l["reason"] != reason || l["object_id"] != id {
+		hn.t.Errorf("audit = %v, want object_id %q", l, id)
+	}
+}
+
+func TestPatchBackendFailure503(t *testing.T) {
+	hn := newHarness(t)
+	hn.put("docs/a", "x")
+	hn.mem.Fail("Copy", &backend.Error{Op: "Copy", Kind: backend.ErrUnavailable})
+	id := hn.idOf("docs/a")
+	hn.audit.Reset()
+	hn.wantProblem(hn.patch("docs/a", `{"cache_control":"x"}`), 503, "backend_unavailable")
+	hn.wantPatchErrorLine(id, "backend_unavailable")
+}
+
 func TestPatchConflict409(t *testing.T) {
 	hn := newHarness(t)
 	hn.put("docs/a", "x")
+	id := hn.idOf("docs/a")
 	hn.mem.IgnoreCopyIfMatch(true)
 	hn.deps.Stores["files"] = changingSource{hn.mem}
 	hn.h = New(hn.deps)
 	hn.audit.Reset()
 	hn.wantProblem(hn.patch("docs/a", `{"cache_control":"x"}`), 409, "copy_conflict")
-	l := hn.onlyAudit(1)[0]
-	if l["event"] != audit.EventObjectWrite || l["outcome"] != "error" || l["reason"] != "copy_conflict" {
-		t.Errorf("audit = %v", l)
-	}
+	hn.wantPatchErrorLine(id, "copy_conflict")
 }
 
 func TestPatchCapability501(t *testing.T) {
@@ -163,10 +188,8 @@ func TestPatchOverLimit501(t *testing.T) {
 	hn.limits.MaxSingleCopy = 3
 	hn.rebuild()
 	hn.put("docs/a", "hello")
+	id := hn.idOf("docs/a")
 	hn.audit.Reset()
 	hn.wantProblem(hn.patch("docs/a", `{"cache_control":"x"}`), 501, "requires_index")
-	l := hn.onlyAudit(1)[0]
-	if l["event"] != audit.EventObjectWrite || l["outcome"] != "error" || l["reason"] != "requires_index" {
-		t.Errorf("audit = %v", l)
-	}
+	hn.wantPatchErrorLine(id, "requires_index")
 }

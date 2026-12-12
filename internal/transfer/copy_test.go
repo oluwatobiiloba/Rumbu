@@ -451,13 +451,17 @@ func TestPatchExpiresRawPreserved(t *testing.T) {
 func TestPatchOverLimitRequiresIndex(t *testing.T) {
 	f := memfake.New()
 	k := mustKey(t, "p")
-	seed(t, f, k, "12345678901", nil, testHeaders)
+	seed(t, f, k, "12345678901", map[string]string{"rumbu-id": "01a26acc-5f60-7000-be11-21e9f5053d8d"}, testHeaders)
 	l := testLimits()
 	l.MaxSingleCopy = 10
 	svc, _ := newSvc(l, Hooks{})
 	base := count(f.Calls(), "Copy")
-	if _, err := svc.PatchHeaders(context.Background(), f, k, HeaderPatch{}); !errors.Is(err, ErrRequiresIndex) {
+	res, err := svc.PatchHeaders(context.Background(), f, k, HeaderPatch{})
+	if !errors.Is(err, ErrRequiresIndex) {
 		t.Fatalf("err = %v", err)
+	}
+	if _, meta, _ := f.Object("p"); res.Meta.ID == "" || res.Meta.ID != backend.DecodeMeta(meta).ID {
+		t.Errorf("error result Meta.ID = %q", res.Meta.ID)
 	}
 	if count(f.Calls(), "Copy") != base {
 		t.Error("Copy must not run")
@@ -467,8 +471,12 @@ func TestPatchOverLimitRequiresIndex(t *testing.T) {
 func TestPatchMissing(t *testing.T) {
 	f := memfake.New()
 	svc, _ := newSvc(testLimits(), Hooks{})
-	if _, err := svc.PatchHeaders(context.Background(), f, mustKey(t, "p"), HeaderPatch{}); !errors.Is(err, backend.ErrNotFound) {
+	res, err := svc.PatchHeaders(context.Background(), f, mustKey(t, "p"), HeaderPatch{})
+	if !errors.Is(err, backend.ErrNotFound) {
 		t.Fatalf("err = %v", err)
+	}
+	if res.Meta.ID != "" {
+		t.Errorf("a missing object gave Meta.ID %q", res.Meta.ID)
 	}
 }
 
@@ -477,12 +485,15 @@ func TestPatchStaleRetriesOnceThenConflict(t *testing.T) {
 	for _, n := range []int{1, 2} {
 		f := memfake.New()
 		k := mustKey(t, "p")
-		seed(t, f, k, "x", nil, testHeaders)
+		seed(t, f, k, "x", map[string]string{"rumbu-id": "01a26acc-5f60-7000-be11-21e9f5053d8d"}, testHeaders)
 		f.FailN("Copy", stale, n)
 		svc, _ := newSvc(testLimits(), Hooks{})
-		_, err := svc.PatchHeaders(context.Background(), f, k, HeaderPatch{CacheControl: ptr("no-cache")})
+		res, err := svc.PatchHeaders(context.Background(), f, k, HeaderPatch{CacheControl: ptr("no-cache")})
 		if (n == 1) != (err == nil) || (n == 2 && !errors.Is(err, ErrCopyConflict)) {
 			t.Errorf("n=%d: err = %v", n, err)
+		}
+		if _, meta, _ := f.Object("p"); n == 2 && (res.Meta.ID == "" || res.Meta.ID != backend.DecodeMeta(meta).ID) {
+			t.Errorf("conflict result Meta.ID = %q", res.Meta.ID)
 		}
 	}
 }

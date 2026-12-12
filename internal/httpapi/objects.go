@@ -28,6 +28,8 @@ type objReq struct {
 	store string
 	be    backend.Backend
 	k     key.Key
+	// objectID is the object's rumbu-id once known; records name it.
+	objectID string
 }
 
 // record starts an audit record for this request.
@@ -48,6 +50,7 @@ func (s *server) objRecord(r *http.Request, o *objReq, event, outcome, reason st
 	if o.k != (key.Key{}) { // a request that failed before its key existed names none.
 		rec.KeyHMAC = key.Ref{Store: o.store, Key: o.k}.HMAC()
 	}
+	rec.ObjectID = o.objectID
 	return rec
 }
 

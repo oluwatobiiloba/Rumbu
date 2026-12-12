@@ -179,12 +179,18 @@ func (s *Service) copyObject(ctx context.Context, be backend.Backend, src, dst k
 
 // PatchHeaders changes the content headers of k with a server-side copy onto
 // itself. The metadata goes back exactly as stored; no object id is stamped.
+// An error after the HEAD succeeded comes with a result that holds the
+// object's Meta, so the caller can name it; before that, and when the HEAD
+// fails, the result is zero.
 func (s *Service) PatchHeaders(ctx context.Context, be backend.Backend, k key.Key, p HeaderPatch) (PatchResult, error) {
-	var res PatchResult
+	var res, seen PatchResult
 	err := retrying(func() (bool, error) {
 		info, err := be.Head(ctx, k, backend.Conditions{})
 		if err != nil {
 			return false, err
+		}
+		if seen.Meta.ID == "" { // a retry may find the object rewritten; the first sight names it.
+			seen = PatchResult{Meta: backend.DecodeMeta(info.Metadata)}
 		}
 		if info.Size > s.l.MaxSingleCopy {
 			return false, ErrRequiresIndex
@@ -214,7 +220,7 @@ func (s *Service) PatchHeaders(ctx context.Context, be backend.Backend, k key.Ke
 		return false, nil
 	})
 	if err != nil {
-		return PatchResult{}, err
+		return seen, err
 	}
 	return res, nil
 }

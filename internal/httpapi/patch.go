@@ -133,6 +133,7 @@ func (s *server) patchObjectMetadata(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := s.transfer.PatchHeaders(r.Context(), o.be, o.k, patch)
 	if err != nil {
+		o.objectID = res.Meta.ID // "" when the object was never read: 404.
 		s.copyFail(w, r, o, audit.EventObjectWrite, err)
 		return
 	}
