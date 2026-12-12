@@ -59,7 +59,7 @@ func Cases() []Case {
 		{"BE-CopyNewKey", "server_side_copy", testCopyNewKey},
 		{"BE-CopySelfReplace", "copy_replace_metadata", testCopySelfReplace},
 		{"BE-CopyStaleIfMatch", "conditional_copy", testCopyStaleIfMatch},
-		{"BE-CopyMissingSource", "", testCopyMissingSource},
+		{"BE-CopyMissingSource", "server_side_copy", testCopyMissingSource},
 		{"BE-CopyAwkwardKeys", "server_side_copy", testCopyAwkwardKeys},
 		{"BE-HeadersRoundTrip", "", testHeadersRoundTrip},
 	}

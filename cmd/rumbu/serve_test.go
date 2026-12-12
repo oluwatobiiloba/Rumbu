@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -375,5 +376,66 @@ func TestServeShowsBackendCreateError(t *testing.T) {
 		if strings.Contains(got, secret) {
 			t.Fatal("stderr leaks a credential")
 		}
+	}
+}
+
+func TestBackendResultThrottled(t *testing.T) {
+	err := &backend.Error{Op: "Get", Kind: backend.ErrThrottled}
+	if got := backendResult(err); got != "throttled" {
+		t.Fatalf("backendResult = %q, want throttled", got)
+	}
+}
+
+// closeRecorder is a backend whose Close is observable.
+type closeRecorder struct {
+	*memfake.Fake
+	closed *atomic.Int32
+}
+
+func (c closeRecorder) Close() { c.closed.Add(1) }
+
+func TestShutdownClosesDrivers(t *testing.T) {
+	apiKey, stored, err := auth.Generate(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = apiKey
+	env := []string{
+		"RUMBU_DEV=true", "RUMBU_SERVER__ADDR=127.0.0.1:0",
+		"RUMBU_STORES__FILES__PRESET=garage", "RUMBU_STORES__FILES__BUCKET=bkt", "RUMBU_STORES__FILES__REGION=eu-west-1",
+		"RUMBU_STORES__FILES__ACCESS_KEY_ID=AKIDEXAMPLEVALUE", "RUMBU_STORES__FILES__SECRET_ACCESS_KEY=SECRETEXAMPLEVALUE",
+		"RUMBU_API_KEYS__TEST__HASH=" + stored, "RUMBU_API_KEYS__TEST__SCOPES=objects:read", "RUMBU_API_KEYS__TEST__PREFIXES=*",
+	}
+	var closed atomic.Int32
+	listening := make(chan string, 1)
+	hooks := serveHooks{
+		newBackend: func(string, config.Store) (backend.Backend, error) {
+			return closeRecorder{Fake: memfake.New(), closed: &closed}, nil
+		},
+		listening: func(a string) { listening <- a },
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	done := make(chan int, 1)
+	var out, errOut syncBuf
+	go func() { done <- dispatch(ctx, []string{"serve"}, env, &out, &errOut, hooks) }()
+	select {
+	case <-listening:
+	case code := <-done:
+		t.Fatalf("serve exited %d: %s", code, errOut.String())
+	case <-time.After(5 * time.Second):
+		t.Fatal("serve did not listen")
+	}
+	if closed.Load() != 0 {
+		t.Fatal("driver closed before shutdown")
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("serve did not exit")
+	}
+	if got := closed.Load(); got != 1 {
+		t.Fatalf("Close called %d times, want 1", got)
 	}
 }

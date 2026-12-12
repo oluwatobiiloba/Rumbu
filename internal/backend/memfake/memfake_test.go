@@ -420,7 +420,13 @@ func TestMemfakePeakConcurrent(t *testing.T) {
 	for range 3 {
 		wg.Go(func() { _ = f.CheckBucket(context.Background()) })
 	}
+	deadline := time.Now().Add(5 * time.Second)
 	for f.PeakConcurrent("CheckBucket") < 3 {
+		if time.Now().After(deadline) {
+			release()
+			wg.Wait()
+			t.Fatalf("peak concurrency %d did not reach 3 in time", f.PeakConcurrent("CheckBucket"))
+		}
 		time.Sleep(time.Millisecond)
 	}
 	release()

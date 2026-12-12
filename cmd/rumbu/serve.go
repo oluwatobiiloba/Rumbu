@@ -38,6 +38,7 @@ func newS3(_ string, c config.Store) (backend.Backend, error) {
 	return s3.New(s3.Config{
 		Endpoint: c.Endpoint, Region: c.Region, Bucket: c.Bucket, PathStyle: c.PathStyle,
 		AccessKeyID: string(c.AccessKeyID.Bytes()), SecretAccessKey: string(c.SecretAccessKey.Bytes()),
+		Caps: c.Caps, Checksums: c.Checksums, MaxConns: c.MaxConnections,
 	})
 }
 
@@ -54,6 +55,8 @@ func backendResult(err error) string {
 		return "precondition_failed"
 	case errors.Is(err, backend.ErrRangeNotSatisfiable):
 		return "range_not_satisfiable"
+	case errors.Is(err, backend.ErrThrottled):
+		return "throttled"
 	case errors.Is(err, backend.ErrUnavailable):
 		return "unavailable"
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
@@ -101,12 +104,14 @@ func serve(ctx context.Context, environ []string, configFile string, stdout, std
 	}
 	stores := map[string]backend.Backend{}
 	checkers := map[string]httpapi.Checker{}
+	var drivers []backend.Backend // the raw drivers, closed after shutdown
 	for name, sc := range cfg.Stores {
 		b, err := newBackend(name, sc)
 		if err != nil {
 			_, _ = fmt.Fprintf(stderr, "rumbu: store %q: cannot create the backend: %v\n", name, err)
 			return exitFailure
 		}
+		drivers = append(drivers, b)
 		b = backend.Instrument(b, func(op string, err error, _ time.Duration) {
 			m.BackendRequests.WithLabelValues(name, op, backendResult(err)).Inc()
 		})
@@ -210,6 +215,11 @@ func serve(ctx context.Context, environ []string, configFile string, stdout, std
 	}
 	stopReady()
 	<-readyDone
+	for _, b := range drivers {
+		if c, ok := b.(interface{ Close() }); ok {
+			c.Close()
+		}
+	}
 	return code
 }
 

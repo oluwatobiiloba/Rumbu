@@ -17,13 +17,13 @@ type Capabilities struct {
 }
 
 var presets = map[string]Capabilities{
-	"aws":       {true, true, true, true},
+	"aws":       {ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true},
 	"b2":        {},
 	"custom":    {},
-	"garage":    {true, true, true, true},
+	"garage":    {ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true},
 	"gcs":       {},
-	"r2":        {true, true, true, true},
-	"seaweedfs": {true, true, true, true},
+	"r2":        {ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true},
+	"seaweedfs": {ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true},
 }
 
 // Preset returns the capabilities of a named provider.

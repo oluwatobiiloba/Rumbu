@@ -22,7 +22,9 @@ import (
 
 func newDriver(t *testing.T, target string) *s3drv.Driver {
 	t.Helper()
+	caps, _ := backend.Preset(target) // the target names are provider presets
 	d, err := s3drv.New(s3drv.Config{
+		Caps:            caps,
 		Endpoint:        env(t, target, "ENDPOINT"),
 		Region:          env(t, target, "REGION"),
 		Bucket:          env(t, target, "BUCKET"),
