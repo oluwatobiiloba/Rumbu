@@ -1277,6 +1277,7 @@ components:
             - bound_meta_too_large
             - visibility_above_ceiling
             - presign_not_allowed
+            - invalid_request
         detail:
           type: string
           description: |
@@ -1319,6 +1320,7 @@ components:
         bound_meta_too_large: {status: [400], title: Bound metadata too large}
         visibility_above_ceiling: {status: [409], title: Visibility above ceiling}
         presign_not_allowed: {status: [409], title: Presign not allowed}
+        invalid_request: {status: [400], title: Invalid request}
       example:
         type: urn:rumbu:problem:scope_missing
         title: Scope missing
@@ -1703,7 +1705,8 @@ components:
     BadRequest:
       description: |
         A 400 problem: `invalid_key`, `cursor_invalid`, `form_field_after_file`, `multiple_files`,
-        `bound_meta_too_large`, `sort_requires_index`, or `requires_index` for a parameter that needs an index.
+        `bound_meta_too_large`, `sort_requires_index`, `invalid_request` for a malformed header, parameter or body that no
+        more specific code covers (R41), or `requires_index` for a parameter that needs an index.
         A malformed body is `400 invalid_key` only when the key is the fault; otherwise the code is the nearest of these.
       headers:
         Cache-Control: {$ref: '#/components/headers/NoStore'}

@@ -122,8 +122,8 @@ Where the ADRs are silent, the simplest option was chosen. These are the choices
 
 ## Where the ADRs overrode the plan
 
-- Error catalogue: 32 codes (the plan's 26 plus `copy_conflict`, `client_timeout`, `multiple_files`,
-  `bound_meta_too_large`, `visibility_above_ceiling`, and owner-ruled `presign_not_allowed`), read from ADR 0017 rather than hard-coded.
+- Error catalogue: 33 codes (the plan's 26 plus `copy_conflict`, `client_timeout`, `multiple_files`,
+  `bound_meta_too_large`, `visibility_above_ceiling`, and owner-ruled `presign_not_allowed` and `invalid_request` (R41)), read from ADR 0017 rather than hard-coded.
 - Public route: 8 responses and three fixed problem bodies (ADR 0017 section 4), not "only 404 and 429".
 - `?key=` is dropped; the key is in the path (ADR 0007). The generated-key and form upload is
   `POST /v1/stores/{store}/objects?prefix=`.

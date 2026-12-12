@@ -1,0 +1,176 @@
+package httpapi
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"net/netip"
+	"runtime/debug"
+	"strconv"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	chimw "github.com/go-chi/chi/v5/middleware"
+
+	"github.com/oluwatobiiloba/rumbu/internal/key"
+)
+
+const unmatched = "unmatched"
+
+type ctxKey int
+
+const (
+	infoKey ctxKey = iota
+	principalKey
+)
+
+// reqInfo is the request-scoped state that the first middleware puts in the
+// context. Handlers fill in the object; the log middleware reads it after the
+// handler returns. One goroutine serves a request, so no lock is needed.
+type reqInfo struct {
+	id    string
+	ww    chimw.WrapResponseWriter
+	store string
+	key   key.Key
+	isObj bool
+}
+
+func infoFrom(ctx context.Context) *reqInfo {
+	i, _ := ctx.Value(infoKey).(*reqInfo)
+	return i
+}
+
+func requestIDFrom(ctx context.Context) string {
+	if i := infoFrom(ctx); i != nil {
+		return i.id
+	}
+	return ""
+}
+
+// setObject records the store and key a handler acts on, for the access log.
+// Task 10 handlers call it once the key has parsed.
+func setObject(r *http.Request, store string, k key.Key) {
+	if i := infoFrom(r.Context()); i != nil {
+		i.store, i.key, i.isObj = store, k, true
+	}
+}
+
+// requestID creates the request-scoped info, mints a UUIDv7 request id (never
+// taken from the client) and wraps the response writer so later middleware
+// can read the status and byte count.
+func (s *server) requestID(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ww := chimw.NewWrapResponseWriter(w, r.ProtoMajor)
+		info := &reqInfo{id: s.newID(), ww: ww}
+		next.ServeHTTP(ww, r.WithContext(context.WithValue(r.Context(), infoKey, info)))
+	})
+}
+
+// recoverer turns a handler panic into 500 internal. http.ErrAbortHandler is
+// passed through, as net/http expects.
+func (s *server) recoverer(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			rec := recover()
+			if rec == nil {
+				return
+			}
+			if rec == http.ErrAbortHandler { //nolint:errorlint // net/http compares the value itself.
+				panic(rec)
+			}
+			s.log.ErrorContext(r.Context(), "handler panic",
+				slog.String("request_id", requestIDFrom(r.Context())),
+				slog.Any("panic", rec),
+				slog.String("stack", string(debug.Stack())))
+			if info := infoFrom(r.Context()); info != nil && info.ww.Status() == 0 {
+				writeProblem(w, r, CodeInternal, "An internal error occurred.")
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}
+
+// routePattern is the chi pattern the request matched, or "unmatched".
+func routePattern(r *http.Request) string {
+	if rc := chi.RouteContext(r.Context()); rc != nil {
+		if p := rc.RoutePattern(); p != "" {
+			return p
+		}
+	}
+	return unmatched
+}
+
+func statusOf(info *reqInfo) int {
+	if st := info.ww.Status(); st != 0 {
+		return st
+	}
+	return http.StatusOK
+}
+
+// accessLog writes one line per request. It never logs the raw path, the
+// query string or any header; a key appears only as its HMAC (key.Ref).
+func (s *server) accessLog(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		next.ServeHTTP(w, r)
+		info := infoFrom(r.Context())
+		if info == nil {
+			return
+		}
+		attrs := []slog.Attr{
+			slog.String("request_id", info.id),
+			slog.String("method", r.Method),
+			slog.String("route", routePattern(r)),
+			slog.Int("status", statusOf(info)),
+			slog.Int("bytes_out", info.ww.BytesWritten()),
+			slog.Float64("duration_ms", float64(time.Since(start).Microseconds())/1000),
+		}
+		if info.store != "" {
+			attrs = append(attrs, slog.String("store", info.store))
+		}
+		if info.isObj {
+			attrs = append(attrs, slog.Any("key", key.Ref{Store: info.store, Key: info.key}))
+		}
+		if ip := s.clientIP(r); ip != "" {
+			attrs = append(attrs, slog.String("client_ip", ip))
+		}
+		s.log.LogAttrs(r.Context(), slog.LevelInfo, "request", attrs...)
+	})
+}
+
+// metricMethod bounds the method label: a client picks its own method string.
+func metricMethod(m string) string {
+	switch m {
+	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut,
+		http.MethodPatch, http.MethodDelete, http.MethodOptions:
+		return m
+	default:
+		return "OTHER"
+	}
+}
+
+// metrics counts requests and observes their duration.
+func (s *server) metrics(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		next.ServeHTTP(w, r)
+		info := infoFrom(r.Context())
+		if info == nil {
+			return
+		}
+		route, method := routePattern(r), metricMethod(r.Method)
+		s.m.HTTPRequests.WithLabelValues(route, method, strconv.Itoa(statusOf(info))).Inc()
+		s.m.HTTPDuration.WithLabelValues(route, method).Observe(time.Since(start).Seconds())
+	})
+}
+
+// clientIP is the audit form of the peer address. Alpha.1 reads RemoteAddr
+// only and never trusts X-Forwarded-For or Forwarded. An IPv4-mapped IPv6
+// address is unmapped first, so ::ffff:a.b.c.d hashes as a.b.c.d.
+func (s *server) clientIP(r *http.Request) string {
+	ap, err := netip.ParseAddrPort(r.RemoteAddr)
+	if err != nil {
+		return ""
+	}
+	return s.audit.ClientIP(ap.Addr().Unmap())
+}
