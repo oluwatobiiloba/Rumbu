@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# Weekly real-provider run: the compat suite against AWS and R2.
+#
+#   test/realprovider/run.sh [env-file]     (default: spikes/.env.spikes)
+#
+# The env file defines SPIKE_{AWS,R2}_{ENDPOINT,REGION,BUCKET,ACCESS_KEY,SECRET_KEY}.
+# It is sourced inside a subshell, mapped to RUMBU_COMPAT_*, and never printed.
+# This script never prints a credential, an endpoint or a bucket name.
+set -euo pipefail
+set +x # never trace: a trace would print the values
+
+arg_file=${1:-}
+if [ -n "$arg_file" ]; then # resolve against the caller's directory before the cd
+	env_file="$(cd "$(dirname "$arg_file")" && pwd)/$(basename "$arg_file")"
+else
+	env_file=spikes/.env.spikes
+fi
+cd "$(dirname "$0")/../.."
+if [ ! -f "$env_file" ]; then
+	echo "run.sh: the env file does not exist: $env_file" >&2
+	exit 2
+fi
+
+(
+	set +u
+	set -a
+	# shellcheck disable=SC1090
+	. "$env_file"
+	set +a
+	set -u
+
+	# Map SPIKE_<P>_<F> to RUMBU_COMPAT_<P>_<F>; fail naming the variable only.
+	mapped=()
+	missing=0
+	for p in AWS R2; do
+		for f in ENDPOINT REGION BUCKET ACCESS_KEY SECRET_KEY; do
+			src="SPIKE_${p}_${f}"
+			dst="RUMBU_COMPAT_${p}_${f}"
+			if [ -z "${!src-}" ]; then
+				echo "run.sh: $src is empty or unset" >&2
+				missing=1
+				continue
+			fi
+			export "$dst=${!src}"
+			# The regions are public words ("auto", "us-east-1"): not leak-checked.
+			[ "$f" = REGION ] || mapped+=("$dst")
+		done
+	done
+	for v in $(compgen -v SPIKE_ || true); do unset "$v"; done
+	[ "$missing" -eq 0 ] || exit 2
+
+	export RUMBU_COMPAT_TARGETS=aws,r2
+	run_prefix="rp/$(date -u +%Y-%m-%d)-$(LC_ALL=C od -An -N4 -tx1 /dev/urandom | tr -d ' \n')/"
+	export RUMBU_COMPAT_RUN_PREFIX="$run_prefix"
+	echo "run prefix: $run_prefix"
+	echo "CP6 not run: no versioned bucket configured"
+
+	out=test/compat/out
+	matrix_out=${MATRIX_OUT:-docs/compat}
+	mkdir -p "$out"
+	rc=0
+
+	finish() {
+		# Whatever happened above, sweep the run prefix, build the matrix, then
+		# check that no value leaked. The sweep refuses an unsafe prefix itself.
+		trap - EXIT
+		local status=$rc
+		echo "== sweep"
+		if RUMBU_COMPAT_SWEEP=1 go test -tags compat -count=1 -run '^TestSweepRunPrefix$' -v ./test/compat/ >"$out/sweep.log" 2>&1; then
+			echo "sweep: ok"
+		else
+			echo "sweep: FAILED"
+			status=1
+		fi
+		grep -E '^\s+sweep_test.go:[0-9]+: sweep ' "$out/sweep.log" | sed -E 's/^[[:space:]]+sweep_test.go:[0-9]+: //' || true
+
+		echo "== matrix"
+		if go run ./test/compat/matrix -in "$out" -out "$matrix_out" >"$out/matrix.log" 2>&1; then
+			echo "matrix: written to $matrix_out"
+		else
+			echo "matrix: FAILED"
+			status=1
+		fi
+
+		echo "== leak check"
+		local leaked=0 name val n
+		for name in "${mapped[@]}"; do
+			val=${!name}
+			n=$(grep -rlF -- "$val" "$out" "$matrix_out" 2>/dev/null | wc -l | tr -d ' ') || n=0
+			if [ "$n" -eq 0 ]; then
+				echo "leak check: $name clean"
+			else
+				echo "leak check: $name FOUND in $n files"
+				leaked=1
+			fi
+		done
+		[ "$leaked" -eq 0 ] || status=1
+
+		# Show the end of each log only when the check found nothing.
+		for log in run1 run2 sweep; do
+			echo "== tail of $out/$log.log"
+			if [ "$leaked" -eq 0 ]; then tail -n 5 "$out/$log.log" 2>/dev/null || true; else echo "(withheld: the leak check failed)"; fi
+		done
+		echo "exit status: $status"
+		exit "$status"
+	}
+	trap finish EXIT
+	trap 'exit 130' INT TERM
+
+	echo "== run 1"
+	RUMBU_COMPAT_SERVER_LOG="$PWD/$out/server-run1.log" \
+		go test -tags compat -count=1 -timeout 45m ./test/compat/... >"$out/run1.log" 2>&1 || {
+		echo "run 1: FAILED"
+		rc=1
+	}
+	[ "$rc" -ne 0 ] || echo "run 1: ok"
+
+	echo "== run 2 (checksums: when_supported)"
+	rc2=0
+	RUMBU_COMPAT_CHECKSUMS=when_supported RUMBU_COMPAT_SERVER_LOG="$PWD/$out/server-run2.log" \
+		go test -tags compat -count=1 -timeout 30m -run '^TestHTTP$' ./test/compat/ >"$out/run2.log" 2>&1 || {
+		echo "run 2: FAILED"
+		rc=1
+		rc2=1
+	}
+	[ "$rc2" -ne 0 ] || echo "run 2: ok"
+)

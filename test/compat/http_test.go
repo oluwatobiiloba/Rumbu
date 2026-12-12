@@ -138,6 +138,9 @@ func startServer(t *testing.T) (*server, error) {
 		}
 		fmt.Fprintf(&y, "  %s:\n    preset: %s\n    endpoint: ${COMPAT_%s_ENDPOINT}\n    region: ${COMPAT_%s_REGION}\n    bucket: ${COMPAT_%s_BUCKET}\n    path_style: true\n    access_key_id: ${COMPAT_%s_ACCESS_KEY}\n    secret_access_key: ${COMPAT_%s_SECRET_KEY}\n",
 			target, target, up, up, up, up, up)
+		if v := os.Getenv("RUMBU_COMPAT_CHECKSUMS"); v != "" {
+			fmt.Fprintf(&y, "    checksums: %s\n", v)
+		}
 	}
 	y.WriteString("api_keys:\n  full:\n    hash: ${COMPAT_FULL_HASH}\n    scopes: [objects:read, objects:write, objects:delete]\n    prefixes: \"*\"\n    stores: \"*\"\n")
 	fmt.Fprintf(&y, "  limited:\n    hash: ${COMPAT_LIMITED_HASH}\n    scopes: [objects:read, objects:write, objects:delete]\n    prefixes: \"*\"\n    stores: [%s]\n", targets[0])

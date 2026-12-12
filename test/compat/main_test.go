@@ -20,6 +20,13 @@ var (
 func TestMain(m *testing.M) { os.Exit(runMain(m)) }
 
 func runMain(m *testing.M) int {
+	if os.Getenv("RUMBU_COMPAT_SWEEP") == "1" { // the sweep records no case and writes no report
+		return m.Run()
+	}
+	if v := os.Getenv("RUMBU_COMPAT_CHECKSUMS"); v != "" && v != "when_required" && v != "when_supported" {
+		fmt.Fprintln(os.Stderr, "compat: RUMBU_COMPAT_CHECKSUMS must be when_required or when_supported")
+		return 1
+	}
 	var targets []string
 	for _, name := range strings.Split(os.Getenv("RUMBU_COMPAT_TARGETS"), ",") {
 		if name = strings.TrimSpace(name); name != "" {

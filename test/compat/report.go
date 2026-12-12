@@ -124,6 +124,18 @@ func gitVersion() string {
 	return "unknown"
 }
 
+// reportLabel is the target name a report is filed under. With
+// RUMBU_COMPAT_CHECKSUMS set to anything but when_required it is
+// <target>-when_supported (the matrix tool refuses dots in a target name), so
+// the plain report of the same target is never overwritten. The report's
+// preset stays the plain target.
+func reportLabel(target string) string {
+	if v := os.Getenv("RUMBU_COMPAT_CHECKSUMS"); v != "" && v != "when_required" {
+		return target + "-" + v
+	}
+	return target
+}
+
 // writeReports writes out/<target>.json for every target, also when cases
 // failed. A target with no recorded case gets an empty list.
 func writeReports(dir string, targets []string) error {
@@ -137,13 +149,13 @@ func writeReports(dir string, targets []string) error {
 		cases := append([]caseResult{}, registry.results[target]...)
 		sort.SliceStable(cases, func(i, j int) bool { return cases[i].ID < cases[j].ID })
 		data, err := json.MarshalIndent(report{
-			Target: target, Preset: target, RumbuVersion: version,
+			Target: reportLabel(target), Preset: target, RumbuVersion: version,
 			Started: registry.started.Format(time.RFC3339), Cases: cases,
 		}, "", "  ")
 		if err != nil {
 			return err
 		}
-		if err := os.WriteFile(filepath.Join(dir, target+".json"), append(data, '\n'), 0o644); err != nil { //nolint:gosec // a report, not a secret.
+		if err := os.WriteFile(filepath.Join(dir, reportLabel(target)+".json"), append(data, '\n'), 0o644); err != nil { //nolint:gosec // a report, not a secret.
 			return err
 		}
 	}
