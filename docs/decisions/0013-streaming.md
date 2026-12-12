@@ -2,6 +2,7 @@
 
 - **Status:** Accepted, 2026-12-09.
 - **Amended 2026-12-09 (fix round 1):** proxied part size capped at 16 MiB (design call); seaweedfs figures separated; error codes named (R29); overview section 7 updated to match.
+- **Amended 2026-12-12 (R79):** the memory bound now covers kernel socket buffers. The Phase 1 CI gate showed that cgroup v2 charges them to the container, and Linux autotuning had grown them to several MiB per connection. Rumbu now sets SO_RCVBUF and SO_SNDBUF to 256 KiB on every client and backend connection.
 - **Related:** [Delivery plan](../delivery-plan.md) (Phase 1 gate: 1 GiB under 128 MiB) · [Architecture overview](../architecture/overview.md) (section 7) · [ADR 0005](0005-implementation-language.md) · [ADR 0011](0011-overwrite-and-copy.md) · [ADR 0012](0012-tokens-and-key-ring.md) · [ADR 0017](0017-state-rule-and-errors.md) · [S5](../spikes/S5-streaming-memory.md)
 
 ## Context

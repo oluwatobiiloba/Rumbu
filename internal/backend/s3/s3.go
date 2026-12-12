@@ -22,6 +22,7 @@ import (
 
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
 	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbu/internal/netx"
 )
 
 // Config describes one store.
@@ -72,7 +73,7 @@ func newDriver(c Config, optFns ...func(*awss3.Options)) (*Driver, error) {
 		baseEndpoint = aws.String(c.Endpoint)
 	}
 	tr := &http.Transport{
-		DialContext:           (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		DialContext:           netx.DialContext(&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}),
 		TLSHandshakeTimeout:   5 * time.Second,
 		ResponseHeaderTimeout: 30 * time.Second,
 		IdleConnTimeout:       90 * time.Second,

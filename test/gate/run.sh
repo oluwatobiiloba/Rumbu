@@ -12,10 +12,12 @@ NAME=rumbu-gate
 PORT=${GATE_PORT:-18080}
 LIMIT=134217728
 mkdir -p "$OUT"
-rm -f "$OUT/gate-report.json" "$OUT/gate-cases.json" "$OUT/bench.json"
+rm -f "$OUT/gate-report.json" "$OUT/gate-cases.json" "$OUT/bench.json" "$OUT/cgroup-max.txt"
 
+SAMPLER=
 cleanup() {
   rc=$?
+  [ -n "$SAMPLER" ] && kill "$SAMPLER" >/dev/null 2>&1 || true
   if [ "$rc" -ne 0 ]; then
     echo "--- gate failed (exit $rc); rumbu logs (tail) ---" >&2
     docker logs --tail 40 "$NAME" >&2 2>&1 || true
@@ -54,6 +56,26 @@ docker run -d --name "$NAME" --network rumbu-backends_default \
   -e RUMBU_API_KEYS__GATE__PREFIXES='*' \
   rumbu:ci >/dev/null
 ID=$(docker inspect -f '{{.Id}}' "$NAME")
+CG=/sys/fs/cgroup/system.slice/docker-$ID.scope
+
+# Sample the container's cgroup while it runs. cgroup v2 charges kernel socket buffers to the
+# container, and an OOM kill removes the cgroup, so the running maxima are kept in a file.
+if [ -d "$CG" ]; then
+  (
+    max_anon=0; max_sock=0
+    while [ -d "$CG" ]; do
+      a=$(awk '$1=="anon"{print $2}' "$CG/memory.stat" 2>/dev/null || true)
+      k=$(awk '$1=="sock"{print $2}' "$CG/memory.stat" 2>/dev/null || true)
+      o=$(awk '$1=="oom_kill"{print $2}' "$CG/memory.events" 2>/dev/null || true)
+      if [ "${a:-0}" -gt "$max_anon" ]; then max_anon=$a; fi
+      if [ "${k:-0}" -gt "$max_sock" ]; then max_sock=$k; fi
+      printf '%s %s %s\n' "$max_anon" "$max_sock" "${o:-0}" >"$OUT/cgroup-max.tmp"
+      mv -f "$OUT/cgroup-max.tmp" "$OUT/cgroup-max.txt"
+      sleep 0.2
+    done
+  ) &
+  SAMPLER=$!
+fi
 
 ready=
 for _ in $(seq 1 60); do
@@ -76,6 +98,14 @@ check() { [ "$1" = true ] || FAIL=1; }
 
 OOM=$(docker inspect -f '{{.State.OOMKilled}}' "$NAME")
 RUNNING=$(docker inspect -f '{{.State.Running}}' "$NAME")
+EXIT_CODE=$(docker inspect -f '{{.State.ExitCode}}' "$NAME")
+echo "container: oom_killed=$OOM running=$RUNNING exit_code=$EXIT_CODE"
+if [ -n "$SAMPLER" ]; then kill "$SAMPLER" >/dev/null 2>&1 || true; wait "$SAMPLER" 2>/dev/null || true; SAMPLER=; fi
+CG_ANON=null; CG_SOCK=null; CG_OOM=null
+if [ -s "$OUT/cgroup-max.txt" ]; then
+  read -r CG_ANON CG_SOCK CG_OOM <"$OUT/cgroup-max.txt"
+  echo "cgroup maxima while running: anon=$CG_ANON sock=$CG_SOCK bytes, oom_kill events=$CG_OOM"
+fi
 MEM=$(docker inspect -f '{{.HostConfig.Memory}}' "$NAME")
 SWAP=$(docker inspect -f '{{.HostConfig.MemorySwap}}' "$NAME")
 OOM_OK=false; [ "$OOM" = false ] && OOM_OK=true
@@ -94,7 +124,7 @@ fi
 PEAK=null
 PEAK_STATE=skipped
 PEAK_OK=true
-PEAKFILE=/sys/fs/cgroup/system.slice/docker-$ID.scope/memory.peak
+PEAKFILE=$CG/memory.peak
 if [ -r "$PEAKFILE" ]; then
   PEAK=$(cat "$PEAKFILE")
   echo "cgroup memory.peak = $PEAK bytes (limit $LIMIT)"
@@ -113,8 +143,8 @@ echo "retries after 503 per case:"
 printf '%s' "$CASES" | grep -oE '"name":"[^"]+"|"retries_after_503":[0-9]+' | paste - - | sed 's/"name":"\([^"]*\)"[[:space:]]*"retries_after_503":/  \1: /' || true
 
 GATE_OK=$(ok "$GATE_RC"); BENCH_OK=$(ok "$BENCH_RC")
-printf '{\n  "memory_limit_bytes": %s,\n  "oom_killed": %s,\n  "memory_peak_bytes": %s,\n  "rumbu_process_max_rss_bytes": %s,\n  "checks": {\n    "gate_tests_passed": %s,\n    "bench_ran": %s,\n    "not_oom_killed": %s,\n    "still_running": %s,\n    "host_config_memory_and_swap_128m": %s,\n    "memory_peak_below_limit": "%s",\n    "rss_scraped_or_not_required": %s\n  },\n  "cases": %s\n}\n' \
-  "$LIMIT" "$OOM" "$PEAK" "$RSS" "$GATE_OK" "$BENCH_OK" "$OOM_OK" "$RUN_OK" "$LIMITS_OK" "$PEAK_STATE" "$RSS_OK" "$CASES" >"$OUT/gate-report.json"
+printf '{\n  "memory_limit_bytes": %s,\n  "oom_killed": %s,\n  "memory_peak_bytes": %s,\n  "rumbu_process_max_rss_bytes": %s,\n  "cgroup_max_anon_bytes": %s,\n  "cgroup_max_sock_bytes": %s,\n  "cgroup_oom_kill_events": %s,\n  "checks": {\n    "gate_tests_passed": %s,\n    "bench_ran": %s,\n    "not_oom_killed": %s,\n    "still_running": %s,\n    "host_config_memory_and_swap_128m": %s,\n    "memory_peak_below_limit": "%s",\n    "rss_scraped_or_not_required": %s\n  },\n  "cases": %s\n}\n' \
+  "$LIMIT" "$OOM" "$PEAK" "$RSS" "$CG_ANON" "$CG_SOCK" "$CG_OOM" "$GATE_OK" "$BENCH_OK" "$OOM_OK" "$RUN_OK" "$LIMITS_OK" "$PEAK_STATE" "$RSS_OK" "$CASES" >"$OUT/gate-report.json"
 echo "report written to $OUT/gate-report.json"
 
 for v in "$GATE_OK" "$BENCH_OK" "$OOM_OK" "$RUN_OK" "$LIMITS_OK" "$PEAK_OK" "$RSS_OK"; do check "$v"; done

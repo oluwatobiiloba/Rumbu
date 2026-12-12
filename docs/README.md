@@ -12,7 +12,7 @@ Rumbu is an open-source Go file service: a REST file API over S3-compatible buck
 | [Quickstart](quickstart.md) | Run Rumbu against a bucket and store, read and delete a file |
 | [Deployment notes](deployment.md) | TLS, proxies, memory, shutdown sizing and backend limits |
 | [API contract](../api/README.md) | The v0.1 OpenAPI operations, scopes and design calls |
-| [Rulings map](decisions/rulings.md) | What the R1 to R78 and N1 to N6 labels in the docs refer to, and what Phase 0 carries forward |
+| [Rulings map](decisions/rulings.md) | What the R1 to R79 and N1 to N6 labels in the docs refer to, and what Phase 0 carries forward |
 
 ## Decision records
 

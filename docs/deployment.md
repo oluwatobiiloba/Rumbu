@@ -50,6 +50,7 @@ example.com {
 - Give the container at least the transfer buffer budget plus 64 MiB. The budget defaults to 64 MiB (`RUMBU_TRANSFER__BUFFER_BUDGET_MIB`), so the default floor is 128 MiB.
 - The budget cannot be set below 16 MiB: the largest part is 16 MiB, and a part larger than the budget could never be acquired. Rumbu refuses to start with a smaller value.
 - Set `GOMEMLIMIT` to about 80% of the container limit, for example `GOMEMLIMIT=100MiB` for a 128 MiB limit.
+- Kernel socket buffers count against the container limit too (cgroup v2 charges them). Rumbu sets every client and backend connection's send and receive buffer to 256 KiB, so Linux cannot grow them to several MiB each. The cost is throughput on high-latency links: a 256 KiB window moves about 250 MB/s per connection at 1 ms round-trip time, but only about 12 MB/s at 20 ms. Run Rumbu close to its reverse proxy and its backend.
 
 ## Orphaned multipart uploads
 
