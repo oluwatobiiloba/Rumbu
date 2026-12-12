@@ -2,6 +2,7 @@ package access
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
@@ -100,5 +101,70 @@ func TestServeHeaders(t *testing.T) {
 		if cc != "private, no-store" {
 			t.Errorf("cache-control = %q", cc)
 		}
+	}
+}
+
+func TestDecideCopy(t *testing.T) {
+	cases := []struct {
+		name     string
+		src      backend.Meta
+		dst      *backend.Meta
+		wantCls  backend.Class
+		wantName string
+	}{
+		{"internal over sensitive", backend.Meta{Class: backend.ClassInternal}, meta(backend.ClassSensitive), backend.ClassSensitive, ""},
+		{"sensitive over none", backend.Meta{Class: backend.ClassSensitive}, meta(backend.ClassNone), backend.ClassSensitive, ""},
+		{"unset over none", backend.Meta{}, meta(backend.ClassNone), backend.ClassNone, ""},
+		{"unset to absent", backend.Meta{}, nil, backend.ClassUnset, ""},
+		{"none to absent", backend.Meta{Class: backend.ClassNone}, nil, backend.ClassNone, ""},
+		{"filename kept for none", backend.Meta{Class: backend.ClassNone, Filename: "a.txt"}, nil, backend.ClassNone, "a.txt"},
+		{"filename kept for internal", backend.Meta{Class: backend.ClassInternal, Filename: "a.txt"}, meta(backend.ClassNone), backend.ClassInternal, "a.txt"},
+		{"filename dropped by pii destination", backend.Meta{Class: backend.ClassNone, Filename: "a.txt"}, meta(backend.ClassPII), backend.ClassPII, ""},
+		{"filename dropped when class unset", backend.Meta{Filename: "a.txt"}, nil, backend.ClassUnset, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			src := tc.src
+			src.KeyGenerated = true
+			src.ID = "keep-out"
+			got := DecideCopy(src, tc.dst)
+			if got.Class != tc.wantCls || got.Filename != tc.wantName {
+				t.Errorf("class %v filename %q, want %v %q", got.Class, got.Filename, tc.wantCls, tc.wantName)
+			}
+			if got.Visibility != backend.Private || got.KeyGenerated || got.ID != "" {
+				t.Errorf("got %+v: want private, not generated, no id", got)
+			}
+		})
+	}
+}
+
+func TestDecideWriteFilename(t *testing.T) {
+	cases := []struct {
+		name string
+		req  WriteRequest
+		want string
+	}{
+		{"none keeps", WriteRequest{Class: backend.ClassNone, Filename: "a.txt"}, "a.txt"},
+		{"internal keeps", WriteRequest{Class: backend.ClassInternal, Filename: "a.txt"}, "a.txt"},
+		{"unset drops", WriteRequest{Filename: "a.txt"}, ""},
+		{"pii drops", WriteRequest{Class: backend.ClassPII, Filename: "a.txt"}, ""},
+		{"256 bytes drops", WriteRequest{Class: backend.ClassNone, Filename: strings.Repeat("a", 256)}, ""},
+		{"255 bytes keeps", WriteRequest{Class: backend.ClassNone, Filename: strings.Repeat("a", 255)}, strings.Repeat("a", 255)},
+		{"invalid utf8 drops", WriteRequest{Class: backend.ClassNone, Filename: "a\xffb"}, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := DecideWrite(nil, tc.req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Filename != tc.want {
+				t.Errorf("filename = %q, want %q", got.Filename, tc.want)
+			}
+		})
+	}
+	got, err := DecideWrite(nil, WriteRequest{Generated: true})
+	if err != nil || !got.KeyGenerated {
+		t.Errorf("Generated: got %+v, %v", got, err)
 	}
 }

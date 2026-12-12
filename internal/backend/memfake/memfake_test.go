@@ -460,3 +460,21 @@ func TestMemfakeConformanceSkipsWithoutCaps(t *testing.T) {
 	t.Parallel()
 	backendtest.Run(t, func(*testing.T) backend.Backend { return memfake.NewWithCaps(backend.Capabilities{}) })
 }
+
+func TestMemfakeFailN(t *testing.T) {
+	t.Parallel()
+	f := memfake.New()
+	boom := &backend.Error{Op: "CheckBucket", Kind: backend.ErrUnavailable}
+	f.FailN("CheckBucket", boom, 2)
+	for i := range 2 {
+		if err := f.CheckBucket(context.Background()); !errors.Is(err, backend.ErrUnavailable) {
+			t.Fatalf("call %d: got %v", i, err)
+		}
+	}
+	if err := f.CheckBucket(context.Background()); err != nil {
+		t.Fatalf("third call: got %v", err)
+	}
+	if got := len(f.Calls()); got != 3 {
+		t.Fatalf("calls = %d, want 3", got)
+	}
+}

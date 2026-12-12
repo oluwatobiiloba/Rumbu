@@ -22,6 +22,9 @@ type Limits struct {
 	AcquireWait     time.Duration
 	AbortTimeout    time.Duration
 	MaxParts        int
+	// MaxSingleCopy is the largest object a server-side Copy may move; above
+	// it the caller needs the index (ErrRequiresIndex).
+	MaxSingleCopy int64
 }
 
 // DefaultLimits returns the ADR 0013 values.
@@ -33,6 +36,7 @@ func DefaultLimits() Limits {
 		AcquireWait:     time.Second,
 		AbortTimeout:    30 * time.Second,
 		MaxParts:        10000,
+		MaxSingleCopy:   5 * 1024 * miB, // 5 GiB
 	}
 }
 
@@ -55,6 +59,9 @@ func (l Limits) withDefaults() Limits {
 	}
 	if l.MaxParts <= 0 {
 		l.MaxParts = d.MaxParts
+	}
+	if l.MaxSingleCopy <= 0 {
+		l.MaxSingleCopy = d.MaxSingleCopy
 	}
 	return l
 }

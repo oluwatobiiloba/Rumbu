@@ -56,6 +56,7 @@ type Fake struct {
 	nextID  int
 	calls   []string
 	fails   map[string]error
+	failsN  map[string]*countedFail
 	blocks  map[string]chan struct{}
 
 	caps       backend.Capabilities
@@ -84,6 +85,7 @@ func NewWithCaps(caps backend.Capabilities) *Fake {
 		objects:    map[string]*object{},
 		uploads:    map[string]*upload{},
 		fails:      map[string]error{},
+		failsN:     map[string]*countedFail{},
 		blocks:     map[string]chan struct{}{},
 	}
 }
@@ -97,6 +99,19 @@ func (f *Fake) Fail(op string, err error) {
 		return
 	}
 	f.fails[op] = err
+}
+
+type countedFail struct {
+	err error
+	n   int
+}
+
+// FailN makes the next n calls to op record themselves and return err; the
+// failure then clears itself. A persistent Fail on op takes precedence.
+func (f *Fake) FailN(op string, err error, n int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.failsN[op] = &countedFail{err: err, n: n}
 }
 
 // Block makes calls to op wait until the returned release runs or the call's
@@ -160,7 +175,16 @@ func (f *Fake) enter(ctx context.Context, op string) (leave func(), err error) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return leave, f.fails[op]
+	if err := f.fails[op]; err != nil {
+		return leave, err
+	}
+	if c, ok := f.failsN[op]; ok {
+		if c.n--; c.n <= 0 {
+			delete(f.failsN, op)
+		}
+		return leave, c.err
+	}
+	return leave, nil
 }
 
 func fail(op string, kind error, cause string) error {
