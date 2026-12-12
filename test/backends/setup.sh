@@ -11,7 +11,9 @@ done
 $G status >/dev/null
 
 NODE_ID=$($G node id -q 2>/dev/null | cut -d@ -f1)
-if ! $G layout show 2>/dev/null | grep -q "${NODE_ID:0:16}"; then
+# Capture first: "grep -q" closing the pipe early makes pipefail flaky.
+LAYOUT=$($G layout show 2>/dev/null || true)
+if ! grep -q "${NODE_ID:0:16}" <<<"$LAYOUT"; then
   $G layout assign -z dc1 -c 1G "$NODE_ID"
   $G layout apply --version 1
 fi
@@ -22,13 +24,24 @@ fi
 $G bucket info rumbu-ci >/dev/null 2>&1 || $G bucket create rumbu-ci >/dev/null
 $G bucket allow --read --write --owner rumbu-ci --key rumbu-ci >/dev/null
 
-# SeaweedFS: create the bucket (weed shell reports an error if it already exists; ignore).
+# SeaweedFS: wait for the S3 gateway, create the bucket, then verify it exists.
+for _ in $(seq 1 60); do
+  curl -s -o /dev/null http://127.0.0.1:8333/ && break
+  sleep 1
+done
+curl -s -o /dev/null http://127.0.0.1:8333/ || { echo "seaweedfs S3 on :8333 did not come up" >&2; exit 1; }
+
 S="docker compose -f compose.yaml exec -T seaweedfs"
 for _ in $(seq 1 60); do
   $S sh -c 'echo "s3.bucket.list" | weed shell -master=localhost:9333' >/dev/null 2>&1 && break
   sleep 1
 done
-$S sh -c 'echo "s3.bucket.create -name rumbu-ci" | weed shell -master=localhost:9333' >/dev/null 2>&1 || true
+# "already exists" counts as success; any other failure stops the script.
+if ! OUT=$($S sh -c 'echo "s3.bucket.create -name rumbu-ci" | weed shell -master=localhost:9333' 2>&1); then
+  grep -qi 'already exist' <<<"$OUT" || { echo "seaweedfs bucket create failed" >&2; exit 1; }
+fi
+LIST=$($S sh -c 'echo "s3.bucket.list" | weed shell -master=localhost:9333' 2>&1)
+grep -q 'rumbu-ci' <<<"$LIST" || { echo "seaweedfs bucket rumbu-ci is missing" >&2; exit 1; }
 
 INFO=$($G key info rumbu-ci --show-secret)
 AK=$(printf '%s\n' "$INFO" | awk -F: '/Key ID/ {gsub(/ /,"",$2); print $2}')

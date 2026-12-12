@@ -56,26 +56,47 @@ func isNotFound(err error) bool {
 	return false
 }
 
-func TestSmoke(t *testing.T) {
-	targets := os.Getenv("RUMBU_COMPAT_TARGETS")
-	if targets == "" {
+// targetList returns the names in RUMBU_COMPAT_TARGETS.
+func targetList(t *testing.T) []string {
+	t.Helper()
+	raw := os.Getenv("RUMBU_COMPAT_TARGETS")
+	if raw == "" {
 		t.Fatal("RUMBU_COMPAT_TARGETS is not set")
 	}
-	for _, target := range strings.Split(targets, ",") {
-		target = strings.TrimSpace(target)
+	var out []string
+	for _, target := range strings.Split(raw, ",") {
+		out = append(out, strings.TrimSpace(target))
+	}
+	return out
+}
+
+// sdkClient builds a raw SDK client for a target (path-style, static keys).
+func sdkClient(t *testing.T, target string) *s3.Client {
+	t.Helper()
+	return s3.New(s3.Options{
+		BaseEndpoint: aws.String(env(t, target, "ENDPOINT")),
+		Region:       env(t, target, "REGION"),
+		Credentials: credentials.NewStaticCredentialsProvider(
+			env(t, target, "ACCESS_KEY"), env(t, target, "SECRET_KEY"), ""),
+		UsePathStyle:               true,
+		RequestChecksumCalculation: aws.RequestChecksumCalculationWhenRequired,
+		ResponseChecksumValidation: aws.ResponseChecksumValidationWhenRequired,
+	})
+}
+
+func TestSmoke(t *testing.T) {
+	for _, target := range targetList(t) {
 		t.Run(target, func(t *testing.T) {
-			client := s3.New(s3.Options{
-				BaseEndpoint: aws.String(env(t, target, "ENDPOINT")),
-				Region:       env(t, target, "REGION"),
-				Credentials: credentials.NewStaticCredentialsProvider(
-					env(t, target, "ACCESS_KEY"), env(t, target, "SECRET_KEY"), ""),
-				UsePathStyle:               true,
-				RequestChecksumCalculation: aws.RequestChecksumCalculationWhenRequired,
-				ResponseChecksumValidation: aws.ResponseChecksumValidationWhenRequired,
-			})
+			client := sdkClient(t, target)
 			ctx := context.Background()
 			bucket := aws.String(env(t, target, "BUCKET"))
 			key := aws.String("smoke/" + newUUID(t))
+			// Deletes even when an assertion below stops the test early.
+			t.Cleanup(func() {
+				if _, err := client.DeleteObject(context.Background(), &s3.DeleteObjectInput{Bucket: bucket, Key: key}); err != nil {
+					t.Errorf("cleanup DeleteObject: %v", err)
+				}
+			})
 
 			if _, err := client.PutObject(ctx, &s3.PutObjectInput{
 				Bucket:   bucket,

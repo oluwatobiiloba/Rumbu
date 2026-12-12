@@ -1,6 +1,6 @@
 VERSION ?= $(shell git describe --tags --always --dirty)
 
-.PHONY: lint test vuln build image check
+.PHONY: lint test vuln build image check fuzz-short
 
 lint:
 	go tool golangci-lint run ./...
@@ -16,5 +16,9 @@ build:
 
 image:
 	docker buildx build --build-arg VERSION=$(VERSION) --platform linux/amd64,linux/arm64 -t rumbu:dev .
+
+fuzz-short:
+	go test ./internal/key -run '^$$' -fuzz FuzzParse -fuzztime 30s
+	go test ./internal/transfer -run '^$$' -fuzz FuzzParseRange -fuzztime 30s
 
 check: lint test vuln

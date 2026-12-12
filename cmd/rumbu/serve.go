@@ -1,0 +1,222 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/oluwatobiiloba/rumbu/internal/audit"
+	"github.com/oluwatobiiloba/rumbu/internal/auth"
+	"github.com/oluwatobiiloba/rumbu/internal/backend"
+	"github.com/oluwatobiiloba/rumbu/internal/backend/s3"
+	"github.com/oluwatobiiloba/rumbu/internal/config"
+	"github.com/oluwatobiiloba/rumbu/internal/httpapi"
+	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbu/internal/obs"
+	"github.com/oluwatobiiloba/rumbu/internal/transfer"
+)
+
+// serveHooks let tests replace the S3 driver and learn the bound address.
+type serveHooks struct {
+	newBackend func(name string, c config.Store) (backend.Backend, error)
+	listening  func(addr string)
+}
+
+func newS3(_ string, c config.Store) (backend.Backend, error) {
+	return s3.New(s3.Config{
+		Endpoint: c.Endpoint, Region: c.Region, Bucket: c.Bucket, PathStyle: c.PathStyle,
+		AccessKeyID: string(c.AccessKeyID.Bytes()), SecretAccessKey: string(c.SecretAccessKey.Bytes()),
+	})
+}
+
+// backendResult is the fixed metric word for a backend call's outcome.
+func backendResult(err error) string {
+	switch {
+	case err == nil:
+		return "ok"
+	case errors.Is(err, backend.ErrNotFound):
+		return "not_found"
+	case errors.Is(err, backend.ErrNotModified):
+		return "not_modified"
+	case errors.Is(err, backend.ErrPreconditionFailed):
+		return "precondition_failed"
+	case errors.Is(err, backend.ErrRangeNotSatisfiable):
+		return "range_not_satisfiable"
+	case errors.Is(err, backend.ErrUnavailable):
+		return "unavailable"
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		return "canceled"
+	default:
+		return "error"
+	}
+}
+
+// inflight counts running handlers so shutdown can wait for them.
+type inflight struct {
+	wg sync.WaitGroup
+	h  http.Handler
+}
+
+func (i *inflight) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	i.wg.Add(1)
+	defer i.wg.Done()
+	i.h.ServeHTTP(w, r)
+}
+
+// closeWait is how long shutdown waits for handlers to unwind after Close,
+// so aborted multipart uploads are cleaned up before the process exits.
+const closeWait = 5 * time.Second
+
+func serve(ctx context.Context, environ []string, stdout, stderr io.Writer, hooks serveHooks) int {
+	host, _ := os.Hostname()
+	cfg, warnings, err := config.Load(environ, os.ReadFile, host)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "rumbu: %v\n", err)
+		return exitFailure
+	}
+	key.Init(cfg.LogHMACKey.Bytes())
+
+	lw := obs.NewLineWriter(stdout)
+	log := obs.NewLogger(lw, cfg.Log.Level)
+	for _, w := range warnings {
+		log.Warn("config warning", slog.String("warning", w))
+	}
+	m := obs.NewMetrics()
+
+	newBackend := hooks.newBackend
+	if newBackend == nil {
+		newBackend = newS3
+	}
+	stores := map[string]backend.Backend{}
+	checkers := map[string]httpapi.Checker{}
+	for name, sc := range cfg.Stores {
+		b, err := newBackend(name, sc)
+		if err != nil {
+			_, _ = fmt.Fprintf(stderr, "rumbu: store %q: cannot create the backend: %v\n", name, err)
+			return exitFailure
+		}
+		b = backend.Instrument(b, func(op string, err error, _ time.Duration) {
+			m.BackendRequests.WithLabelValues(name, op, backendResult(err)).Inc()
+		})
+		stores[name] = b
+		checkers[name] = b
+	}
+
+	entries := make([]auth.Entry, 0, len(cfg.APIKeys))
+	for _, e := range cfg.APIKeys {
+		entries = append(entries, e)
+	}
+	verifier, err := auth.NewVerifier(entries)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "rumbu: %v\n", err)
+		return exitFailure
+	}
+
+	limits := transfer.Limits{
+		BudgetBytes:     int64(cfg.Transfer.BufferBudgetMiB) << 20,
+		MaxUploads:      cfg.Transfer.MaxConcurrentUploads,
+		PartReadTimeout: cfg.Transfer.PartReadTimeout,
+	}
+	budget := transfer.NewBudget(limits, transfer.Hooks{
+		InUse:     func(n int64) { m.BufferInUse.Set(float64(n)) },
+		Exhausted: m.BudgetExhausted.Inc,
+		Aborted:   func(reason string) { m.UploadsAborted.WithLabelValues(reason).Inc() },
+		AbortFailed: func(err error) {
+			// Only the error's type: the message could carry driver detail.
+			log.Warn("multipart abort failed", slog.String("error_type", fmt.Sprintf("%T", err)))
+		},
+		InFlight: func(n int) { m.UploadsInFlight.Set(float64(n)) },
+	})
+	svc := transfer.NewService(budget, limits, func() string { return uuid.Must(uuid.NewV7()).String() })
+
+	aud := audit.NewLogger(lw, cfg.Audit.Replica, cfg.Audit.RawIP, time.Now)
+	aud.Emit(audit.Record{
+		Event: "config.load", Outcome: audit.OutcomeAllow,
+		Actor: audit.Actor{Type: "system", ID: "startup"},
+	})
+
+	ln, err := net.Listen("tcp", cfg.Server.Addr)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "rumbu: cannot listen on %s\n", cfg.Server.Addr)
+		return exitFailure
+	}
+	if hooks.listening != nil {
+		hooks.listening(ln.Addr().String())
+	}
+
+	ready := httpapi.NewReadiness(checkers, func(store string, degraded bool) {
+		v := 0.0
+		if degraded {
+			v = 1
+		}
+		m.StoreDegraded.WithLabelValues(store).Set(v)
+	})
+	readyCtx, stopReady := context.WithCancel(context.Background())
+	readyDone := make(chan struct{})
+	go func() { defer close(readyDone); ready.Run(readyCtx) }()
+
+	handler := &inflight{h: httpapi.New(httpapi.Deps{
+		Stores: stores, Verifier: verifier, Transfer: svc, Audit: aud, Log: log,
+		Metrics: m, Readiness: ready, Version: version,
+	})}
+	srv := &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    64 << 10,
+		// Requests must outlive the signal context so a drain lets them finish.
+		BaseContext: func(net.Listener) context.Context { return context.Background() },
+	}
+
+	sigCtx, stopSig := signal.NotifyContext(ctx, syscall.SIGTERM, syscall.SIGINT)
+	defer stopSig()
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- srv.Serve(ln) }()
+
+	code := exitOK
+	select {
+	case err := <-serveErr:
+		if !errors.Is(err, http.ErrServerClosed) {
+			log.Error("server stopped", slog.String("error_type", fmt.Sprintf("%T", err)))
+			code = exitFailure
+		}
+	case <-sigCtx.Done():
+		// Restore default signal handling now, so a second SIGTERM or SIGINT
+		// terminates the process during the drain or shutdown.
+		stopSig()
+		log.Info("shutting down")
+		ready.Drain()
+		time.Sleep(cfg.Server.DrainDelay)
+		shCtx, cancel := context.WithTimeout(context.Background(), cfg.Server.ShutdownTimeout)
+		if err := srv.Shutdown(shCtx); err != nil {
+			log.Warn("shutdown timed out; closing connections")
+			_ = srv.Close()
+			waitFor(&handler.wg, closeWait)
+		}
+		cancel()
+	}
+	stopReady()
+	<-readyDone
+	return code
+}
+
+// waitFor waits for wg for at most d.
+func waitFor(wg *sync.WaitGroup, d time.Duration) {
+	done := make(chan struct{})
+	go func() { wg.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(d):
+	}
+}

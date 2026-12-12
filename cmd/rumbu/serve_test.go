@@ -1,0 +1,333 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/oluwatobiiloba/rumbu/internal/auth"
+	"github.com/oluwatobiiloba/rumbu/internal/backend"
+	"github.com/oluwatobiiloba/rumbu/internal/backend/memfake"
+	"github.com/oluwatobiiloba/rumbu/internal/config"
+)
+
+type syncBuf struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuf) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuf) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
+
+// lines returns the stdout lines decoded as JSON objects.
+func (s *syncBuf) lines(t *testing.T) []map[string]any {
+	t.Helper()
+	var out []map[string]any
+	sc := bufio.NewScanner(strings.NewReader(s.String()))
+	for sc.Scan() {
+		m := map[string]any{}
+		if err := json.Unmarshal(sc.Bytes(), &m); err != nil {
+			t.Fatalf("stdout line is not JSON: %q", sc.Text())
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
+type node struct {
+	addr   string
+	apiKey string
+	fake   *memfake.Fake
+	out    *syncBuf
+	errOut *syncBuf
+	cancel context.CancelFunc
+	done   chan int
+}
+
+func (n *node) url(p string) string { return "http://" + n.addr + p }
+
+func (n *node) req(t *testing.T, method, path string, body io.Reader) *http.Response {
+	t.Helper()
+	r, err := http.NewRequest(method, n.url(path), body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Header.Set("Authorization", "Bearer "+n.apiKey)
+	resp, err := http.DefaultClient.Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp
+}
+
+func (n *node) status(t *testing.T, path string) int {
+	t.Helper()
+	resp, err := http.Get(n.url(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode
+}
+
+func eventually(t *testing.T, what string, f func() bool) {
+	t.Helper()
+	for i := 0; i < 400; i++ {
+		if f() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s", what)
+}
+
+func startNode(t *testing.T, extra ...string) *node {
+	t.Helper()
+	apiKey, stored, err := auth.Generate(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := append([]string{
+		"RUMBU_DEV=true",
+		"RUMBU_SERVER__ADDR=127.0.0.1:0",
+		"RUMBU_STORES__FILES__BUCKET=bkt",
+		"RUMBU_STORES__FILES__REGION=eu-west-1",
+		"RUMBU_STORES__FILES__ACCESS_KEY_ID=AKIDEXAMPLEVALUE",
+		"RUMBU_STORES__FILES__SECRET_ACCESS_KEY=SECRETEXAMPLEVALUE",
+		"RUMBU_API_KEYS__TEST__HASH=" + stored,
+		"RUMBU_API_KEYS__TEST__SCOPES=objects:read,objects:write,objects:delete",
+		"RUMBU_API_KEYS__TEST__PREFIXES=*",
+	}, extra...)
+	n := &node{apiKey: apiKey, fake: memfake.New(), out: &syncBuf{}, errOut: &syncBuf{}, done: make(chan int, 1)}
+	listening := make(chan string, 1)
+	hooks := serveHooks{
+		newBackend: func(string, config.Store) (backend.Backend, error) { return n.fake, nil },
+		listening:  func(a string) { listening <- a },
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	n.cancel = cancel
+	t.Cleanup(cancel)
+	go func() { n.done <- dispatch(ctx, []string{"serve"}, env, n.out, n.errOut, hooks) }()
+	select {
+	case n.addr = <-listening:
+	case code := <-n.done:
+		t.Fatalf("serve exited %d: %s", code, n.errOut.String())
+	case <-time.After(5 * time.Second):
+		t.Fatal("serve did not listen")
+	}
+	eventually(t, "/ready 200", func() bool { return n.status(t, "/ready") == 200 })
+	return n
+}
+
+func (n *node) wait(t *testing.T) int {
+	t.Helper()
+	select {
+	case code := <-n.done:
+		return code
+	case <-time.After(10 * time.Second):
+		t.Fatal("serve did not exit")
+		return -1
+	}
+}
+
+func TestServeRefusesBadConfig(t *testing.T) {
+	var out, errOut bytes.Buffer
+	code := run(context.Background(), []string{"serve"}, []string{"RUMBU_SERVER__ADDR=:8080", "RUMBU_BOGUS=1"}, &out, &errOut)
+	if code != 1 {
+		t.Fatalf("exit %d", code)
+	}
+	if !strings.Contains(errOut.String(), "RUMBU_BOGUS") {
+		t.Fatalf("stderr %q does not name the variable", errOut.String())
+	}
+	if strings.Contains(out.String(), "config.load") {
+		t.Fatalf("stdout has config.load: %q", out.String())
+	}
+	// No args means serve.
+	out.Reset()
+	errOut.Reset()
+	if code := run(context.Background(), nil, []string{"RUMBU_BOGUS=1"}, &out, &errOut); code != 1 {
+		t.Fatalf("default command: exit %d", code)
+	}
+}
+
+func TestServeEndToEnd(t *testing.T) {
+	n := startNode(t)
+
+	resp := n.req(t, http.MethodPut, "/v1/stores/files/objects/a/b.txt", strings.NewReader("hello"))
+	_ = resp.Body.Close()
+	if resp.StatusCode != 201 {
+		t.Fatalf("PUT = %d", resp.StatusCode)
+	}
+	resp = n.req(t, http.MethodGet, "/v1/stores/files/objects/a/b.txt", nil)
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != 200 || string(body) != "hello" {
+		t.Fatalf("GET = %d %q", resp.StatusCode, body)
+	}
+	resp = n.req(t, http.MethodDelete, "/v1/stores/files/objects/a/b.txt", nil)
+	_ = resp.Body.Close()
+	if resp.StatusCode != 204 {
+		t.Fatalf("DELETE = %d", resp.StatusCode)
+	}
+
+	var firstEvent map[string]any
+	var warnings []string
+	for _, l := range n.out.lines(t) {
+		if _, ok := l["event"]; ok && firstEvent == nil {
+			firstEvent = l
+		}
+		if l["msg"] == "config warning" {
+			warnings = append(warnings, l["warning"].(string))
+		}
+	}
+	if firstEvent == nil || firstEvent["event"] != "config.load" {
+		t.Fatalf("first audit line = %v", firstEvent)
+	}
+	actor, _ := firstEvent["actor"].(map[string]any)
+	if actor["type"] != "system" || actor["id"] != "startup" {
+		t.Fatalf("actor = %v", actor)
+	}
+	all := strings.Join(warnings, "|")
+	if !strings.Contains(all, "RUMBU_DEV") || !strings.Contains(all, "RUMBU_LOG_HMAC_KEY") {
+		t.Fatalf("warnings = %q", all)
+	}
+	for _, s := range []string{"SECRETEXAMPLEVALUE", "AKIDEXAMPLEVALUE", n.apiKey} {
+		if strings.Contains(n.out.String(), s) || strings.Contains(n.errOut.String(), s) {
+			t.Fatal("a secret reached the logs")
+		}
+	}
+
+	n.cancel()
+	if code := n.wait(t); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+}
+
+// slowPut starts a PUT whose body the test feeds through a pipe.
+func slowPut(t *testing.T, n *node, key string) (pw *io.PipeWriter, result chan int) {
+	t.Helper()
+	pr, pw := io.Pipe()
+	result = make(chan int, 1)
+	go func() {
+		r, err := http.NewRequest(http.MethodPut, n.url("/v1/stores/files/objects/"+key), pr)
+		if err != nil {
+			result <- -1
+			return
+		}
+		r.Header.Set("Authorization", "Bearer "+n.apiKey)
+		resp, err := http.DefaultClient.Do(r)
+		if err != nil {
+			result <- -1
+			return
+		}
+		_ = resp.Body.Close()
+		result <- resp.StatusCode
+	}()
+	return pw, result
+}
+
+func TestServeDrainsOnCancel(t *testing.T) {
+	n := startNode(t, "RUMBU_SERVER__DRAIN_DELAY=300ms")
+	pw, result := slowPut(t, n, "slow.bin")
+	if _, err := pw.Write([]byte("part one,")); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(50 * time.Millisecond)
+
+	n.cancel()
+	eventually(t, "/ready 503", func() bool { return n.status(t, "/ready") == 503 })
+	select {
+	case code := <-n.done:
+		t.Fatalf("exited early with %d", code)
+	default:
+	}
+	if _, err := pw.Write([]byte(" part two")); err != nil {
+		t.Fatal(err)
+	}
+	_ = pw.Close()
+	select {
+	case st := <-result:
+		if st != 201 {
+			t.Fatalf("in-flight PUT = %d", st)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("PUT did not finish")
+	}
+	if code := n.wait(t); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	data, _, ok := n.fake.Object("slow.bin")
+	if !ok || string(data) != "part one, part two" {
+		t.Fatalf("stored %q ok=%v", data, ok)
+	}
+}
+
+func TestShutdownAbortsInFlightUpload(t *testing.T) {
+	n := startNode(t, "RUMBU_SERVER__SHUTDOWN_TIMEOUT=100ms")
+	pw, _ := slowPut(t, n, "stalled.bin")
+	// More than one 8 MiB part, so the multipart upload is open, then stall.
+	go func() { _, _ = pw.Write(make([]byte, 9<<20)) }()
+	eventually(t, "open multipart upload", func() bool { return n.fake.OpenUploads() == 1 })
+
+	// A slow abort: serve must wait for it, not exit while it is pending.
+	release := n.fake.Block("AbortMultipart")
+	time.AfterFunc(300*time.Millisecond, release)
+	start := time.Now()
+	n.cancel()
+	code := n.wait(t)
+	elapsed := time.Since(start)
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	// Nothing may be left behind once serve has returned: no polling.
+	if got := n.fake.OpenUploads(); got != 0 {
+		t.Fatalf("OpenUploads = %d right after exit, want 0", got)
+	}
+	if elapsed > 3*time.Second {
+		t.Fatalf("shutdown took %v, want well inside ShutdownTimeout+closeWait", elapsed)
+	}
+	_ = pw.CloseWithError(io.ErrClosedPipe)
+}
+
+func TestServeShowsBackendCreateError(t *testing.T) {
+	var out, errOut syncBuf
+	env := []string{
+		"RUMBU_DEV=true", "RUMBU_SERVER__ADDR=127.0.0.1:0",
+		"RUMBU_STORES__FILES__BUCKET=bkt", "RUMBU_STORES__FILES__REGION=eu-west-1",
+		"RUMBU_STORES__FILES__ACCESS_KEY_ID=AKIDEXAMPLEVALUE", "RUMBU_STORES__FILES__SECRET_ACCESS_KEY=SECRETEXAMPLEVALUE",
+	}
+	hooks := serveHooks{newBackend: func(string, config.Store) (backend.Backend, error) {
+		return nil, errors.New("s3: endpoint must be an http or https URL")
+	}}
+	code := dispatch(context.Background(), []string{"serve"}, env, &out, &errOut, hooks)
+	if code != 1 {
+		t.Fatalf("exit %d", code)
+	}
+	got := errOut.String()
+	if !strings.Contains(got, "s3: endpoint must be an http or https URL") {
+		t.Fatalf("driver error missing: %q", got)
+	}
+	for _, secret := range []string{"AKIDEXAMPLEVALUE", "SECRETEXAMPLEVALUE"} {
+		if strings.Contains(got, secret) {
+			t.Fatal("stderr leaks a credential")
+		}
+	}
+}

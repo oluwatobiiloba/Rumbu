@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fails if any workflow action, compose image or Dockerfile base is not pinned by digest/SHA,
+# Fails if any workflow action or image: line, compose image or Dockerfile base is not pinned by digest/SHA,
 # or if .gitignore lacks the secret-file ignore lines. Run from anywhere; ROOT overrides the repo root.
 set -uo pipefail
 ROOT="${ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
@@ -14,6 +14,11 @@ for f in .github/workflows/*.yml .github/workflows/*.yaml; do
     case "$ref" in ./*) continue ;; esac
     [[ "$ref" =~ @[0-9a-f]{40}$ ]] || bad "$f" "$n" "uses not pinned to a 40-hex SHA: $ref"
   done < <(grep -nE '^[[:space:]-]*uses:' "$f")
+  while IFS=: read -r n line; do
+    ref=$(printf '%s' "$line" | sed -E 's/^[[:space:]-]*image:[[:space:]]*//; s/[[:space:]]*#.*$//; s/^["'"'"']//; s/["'"'"']$//')
+    case "$ref" in '${{'*) continue ;; esac
+    [[ "$ref" =~ @sha256:[0-9a-f]{64}$ ]] || bad "$f" "$n" "workflow image not pinned by @sha256:<64 hex>: $ref"
+  done < <(grep -nE '^[[:space:]-]*image:[[:space:]]*[^[:space:]#]' "$f")
 done
 
 while IFS= read -r f; do

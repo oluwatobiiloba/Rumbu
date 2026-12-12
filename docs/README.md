@@ -1,6 +1,6 @@
 # Rumbu docs
 
-Rumbu is an open-source Go file service: a REST file API over S3-compatible buckets, stateless by default, with per-object visibility and classification. Nothing is built yet. Phase 0 decisions are accepted; Phase 1 starts on the owner's go-ahead.
+Rumbu is an open-source Go file service: a REST file API over S3-compatible buckets, stateless by default, with per-object visibility and classification. Phase 0 decisions are accepted. Phase 1 (0.1.0-alpha.1, the walking skeleton) is implemented and pending release; run it with the [quickstart](quickstart.md).
 
 | Document | What it answers |
 | --- | --- |
@@ -9,8 +9,10 @@ Rumbu is an open-source Go file service: a REST file API over S3-compatible buck
 | [PII and visibility](architecture/pii-and-visibility.md) | How classes, visibility and the public route behave, with and without rules |
 | [Compliance and HIPAA readiness](architecture/compliance-and-hipaa.md) | What Rumbu does for HIPAA, GDPR, NDPA and SOC 2, and what the operator owns |
 | [Threat model v1](security/threat-model.md) | Assets, trust boundaries, STRIDE, and the risks accepted or still open |
+| [Quickstart](quickstart.md) | Run Rumbu against a bucket and store, read and delete a file |
+| [Deployment notes](deployment.md) | TLS, proxies, memory, shutdown sizing and backend limits |
 | [API contract](../api/README.md) | The v0.1 OpenAPI operations, scopes and design calls |
-| [Rulings map](decisions/rulings.md) | What the R1 to R40 and N1 to N6 labels in the docs refer to, and what Phase 0 carries forward |
+| [Rulings map](decisions/rulings.md) | What the R1 to R78 and N1 to N6 labels in the docs refer to, and what Phase 0 carries forward |
 
 ## Decision records
 

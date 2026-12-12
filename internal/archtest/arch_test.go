@@ -1,0 +1,129 @@
+// Package archtest holds the import-boundary rules of the internal packages.
+package archtest
+
+import (
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+const modPath = "github.com/oluwatobiiloba/rumbu/internal/"
+
+// imports maps a package directory under internal/ (slash form, for example
+// "backend/s3") to the import paths of its non-test files.
+func imports(t *testing.T) map[string]map[string]bool {
+	t.Helper()
+	out := map[string]map[string]bool{}
+	fset := token.NewFileSet()
+	err := filepath.WalkDir("..", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
+			return err
+		}
+		f, err := parser.ParseFile(fset, p, nil, parser.ImportsOnly)
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel("..", filepath.Dir(p))
+		if err != nil {
+			return err
+		}
+		dir := filepath.ToSlash(rel)
+		if out[dir] == nil {
+			out[dir] = map[string]bool{}
+		}
+		for _, im := range f.Imports {
+			path, err := strconv.Unquote(im.Path.Value)
+			if err != nil {
+				return err
+			}
+			out[dir][path] = true
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"key", "access", "backend", "backend/s3", "httpapi"} {
+		if out[want] == nil {
+			t.Fatalf("the walk found no package internal/%s", want)
+		}
+	}
+	return out
+}
+
+// under reports whether dir is pkg or one of its sub-packages.
+func under(dir, pkg string) bool { return dir == pkg || strings.HasPrefix(dir, pkg+"/") }
+
+func isNet(p string) bool { return p == "net" || strings.HasPrefix(p, "net/") }
+
+func TestImportBoundaries(t *testing.T) {
+	all := imports(t)
+
+	t.Run("key imports no net, os or io/fs", func(t *testing.T) {
+		for dir, set := range all {
+			if !under(dir, "key") {
+				continue
+			}
+			for p := range set {
+				if p == "os" || p == "io/fs" || strings.HasPrefix(p, "os/") || isNet(p) {
+					t.Errorf("internal/%s imports %s", dir, p)
+				}
+			}
+		}
+	})
+
+	t.Run("only backend/s3 imports aws", func(t *testing.T) {
+		for dir, set := range all {
+			for p := range set {
+				if strings.HasPrefix(p, "github.com/aws/") && dir != "backend/s3" {
+					t.Errorf("internal/%s imports %s", dir, p)
+				}
+			}
+		}
+	})
+
+	t.Run("backend and access stay below the service layers", func(t *testing.T) {
+		banned := []string{"httpapi", "auth", "transfer", "config", "obs"}
+		for dir, set := range all {
+			if !under(dir, "backend") && !under(dir, "access") {
+				continue
+			}
+			for p := range set {
+				for _, b := range banned {
+					if p == modPath+b || strings.HasPrefix(p, modPath+b+"/") {
+						t.Errorf("internal/%s imports internal/%s", dir, b)
+					}
+				}
+			}
+		}
+	})
+
+	t.Run("access does no I/O", func(t *testing.T) {
+		banned := map[string]bool{
+			"os": true, "io": true, "io/fs": true, "io/ioutil": true, "bufio": true, "syscall": true,
+			"log": true, "log/slog": true, "database/sql": true, "embed": true,
+		}
+		for dir, set := range all {
+			if !under(dir, "access") {
+				continue
+			}
+			for p := range set {
+				if banned[p] || isNet(p) || strings.HasPrefix(p, "os/") {
+					t.Errorf("internal/%s imports %s", dir, p)
+				}
+			}
+		}
+	})
+
+	t.Run("nothing imports httpapi", func(t *testing.T) {
+		for dir, set := range all {
+			if !under(dir, "httpapi") && set[modPath+"httpapi"] {
+				t.Errorf("internal/%s imports httpapi", dir)
+			}
+		}
+	})
+}

@@ -1,0 +1,51 @@
+package key
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"log/slog"
+	"sync/atomic"
+)
+
+var secret atomic.Pointer[[]byte]
+
+// Init sets the HMAC secret used by Sum. It is safe to call more than once;
+// a later call replaces the secret.
+func Init(s []byte) {
+	c := append([]byte(nil), s...)
+	secret.Store(&c)
+}
+
+// Sum returns "hmac:" plus the first 32 hex characters of HMAC-SHA256 of
+// input, or "redacted" before Init.
+func Sum(input string) string {
+	p := secret.Load()
+	if p == nil || len(*p) == 0 {
+		return redacted
+	}
+	m := hmac.New(sha256.New, *p)
+	m.Write([]byte(input))
+	return "hmac:" + hex.EncodeToString(m.Sum(nil))[:32]
+}
+
+// Ref names an object for logs and errors: a store and a key.
+type Ref struct {
+	Store string
+	Key   Key
+}
+
+// HMAC returns Sum of "store:key".
+func (r Ref) HMAC() string { return Sum(r.Store + ":" + r.Key.s) }
+
+// String returns the HMAC form.
+func (r Ref) String() string { return r.HMAC() }
+
+// GoString returns the HMAC form.
+func (r Ref) GoString() string { return r.HMAC() }
+
+// LogValue returns the HMAC form.
+func (r Ref) LogValue() slog.Value { return slog.StringValue(r.HMAC()) }
+
+// MarshalJSON returns the HMAC form as a JSON string.
+func (r Ref) MarshalJSON() ([]byte, error) { return []byte(`"` + r.HMAC() + `"`), nil }
