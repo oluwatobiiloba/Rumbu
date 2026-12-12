@@ -15,3 +15,14 @@ Allowed types: `feat`, `fix`, `docs`, `test`, `build`, `ci`, `refactor`, `perf`,
 ## Before you open a pull request
 
 Run `make check` and make sure it passes.
+
+## Releasing
+
+Only the owner releases. Releases are cut from `main` by pushing a signed tag that starts with `v`,
+for example `v0.1.0-alpha.1`. The `release` workflow then runs goreleaser (binaries for linux and
+darwin on amd64 and arm64, `checksums.txt`, changelog and the GitHub release, marked pre-release for
+tags such as `-alpha.1`) and pushes the image to `ghcr.io/oluwatobiiloba/rumbu` for `linux/amd64` and
+`linux/arm64`. A pre-release image gets only its full-version tag. `X.Y.Z`, `X.Y` and `X` tags start
+at `v0.1.0`. A final step runs `scripts/image-check.sh` against the pushed tag. The `release-check`
+CI job runs `goreleaser check` and a snapshot build on every push, so a broken release config shows up
+before the tag.

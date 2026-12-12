@@ -1,0 +1,56 @@
+version: 2
+
+project_name: rumbu
+
+before:
+  hooks:
+    - go mod download
+
+builds:
+  - id: rumbu
+    main: ./cmd/rumbu
+    binary: rumbu
+    env:
+      - CGO_ENABLED=0
+    goos: [linux, darwin]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{.Version}}
+
+archives:
+  - id: rumbu
+    formats: [tar.gz]
+    name_template: "rumbu_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - NOTICE
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  sort: asc
+  use: git
+  groups:
+    - title: Features
+      regexp: '^.*?feat(\([[:word:]]+\))??!?:.+$'
+      order: 0
+    - title: Fixes
+      regexp: '^.*?fix(\([[:word:]]+\))??!?:.+$'
+      order: 1
+    - title: Performance
+      regexp: '^.*?perf(\([[:word:]]+\))??!?:.+$'
+      order: 2
+    - title: Other
+      order: 999
+  filters:
+    exclude:
+      - '^docs(\([[:word:]]+\))??:'
+      - '^test(\([[:word:]]+\))??:'
+      - '^ci(\([[:word:]]+\))??:'
+      - '^chore(\([[:word:]]+\))??:'
+
+release:
+  prerelease: auto

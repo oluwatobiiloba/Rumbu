@@ -7,10 +7,15 @@
 # and a docker-container buildx builder that can reach it. If CHECK_BUILDER is unset, the script
 # creates a throwaway builder with host networking and removes it on exit. BUILDER_EXTRA_OPTS adds
 # `docker buildx create` options (for example --driver-opt env.http_proxy=... behind a proxy).
+#
+# Remote mode: if IMAGE_REF is set (for example ghcr.io/owner/rumbu:0.1.0-alpha.1), nothing is built
+# or pushed. The script inspects that existing multi-platform image with the same checks. The release
+# workflow uses this on the tag it just pushed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 REGISTRY=${REGISTRY:-127.0.0.1:5000}
-REF=$REGISTRY/rumbu:image-check
+REMOTE=${IMAGE_REF:-}
+REF=${REMOTE:-$REGISTRY/rumbu:image-check}
 MAX=30000000
 BUILDER=${CHECK_BUILDER:-}
 created=
@@ -27,7 +32,13 @@ bad() { echo "image-check: $*" >&2; fail=1; }
 
 if grep -q 'RUMBU_DEV' Dockerfile; then bad "RUMBU_DEV appears in the Dockerfile"; fi
 
-if [ -z "$BUILDER" ]; then
+# Repository part of REF (no tag, no digest), used to address platform manifests by digest.
+REPO=${REF%%@*}
+case "${REPO##*/}" in *:*) REPO=${REPO%:*} ;; esac
+
+if [ -n "$REMOTE" ]; then
+  :
+elif [ -z "$BUILDER" ]; then
   BUILDER=rumbu-image-check
   docker buildx rm "$BUILDER" >/dev/null 2>&1 || true
   docker buildx create --name "$BUILDER" --driver docker-container --driver-opt network=host ${BUILDER_EXTRA_OPTS:-} \
@@ -35,8 +46,10 @@ if [ -z "$BUILDER" ]; then
   created=$BUILDER
 fi
 
-docker buildx build --builder "$BUILDER" --build-arg VERSION=ci \
-  --platform linux/amd64,linux/arm64 -t "$REF" --push .
+if [ -z "$REMOTE" ]; then
+  docker buildx build --builder "$BUILDER" --build-arg VERSION=ci \
+    --platform linux/amd64,linux/arm64 -t "$REF" --push .
+fi
 
 INDEX=$(docker buildx imagetools inspect --raw "$REF")
 # Platform manifest digests; attestation manifests (platform unknown/unknown) are skipped.
@@ -49,11 +62,16 @@ while IFS= read -r entry; do
   os=$(printf '%s' "$entry" | grep -oE '"os":"[^"]+"' | cut -d'"' -f4)
   arch=$(printf '%s' "$entry" | grep -oE '"architecture":"[^"]+"' | cut -d'"' -f4)
   [ "$os" != unknown ] || continue
-  man=$(docker buildx imagetools inspect --raw "$REGISTRY/rumbu@$digest")
+  man=$(docker buildx imagetools inspect --raw "$REPO@$digest")
   size=$(printf '%s' "$man" | tr -d '\n ' | grep -oE '"layers":\[.*\]' | grep -oE '"size":[0-9]+' | cut -d: -f2 | awk '{s+=$1} END{printf "%d", s}')
   cfgdigest=$(printf '%s' "$man" | tr -d '\n ' | grep -oE '"config":\{[^}]*\}' | grep -oE 'sha256:[0-9a-f]{64}')
   # A config is a blob, not a manifest, so imagetools cannot fetch it; read it from the registry API.
-  cfg=$(curl -fsS "http://$REGISTRY/v2/rumbu/blobs/$cfgdigest")
+  if [ -n "$REMOTE" ]; then
+    # Remote registries may need credentials; imagetools uses the docker login, and prints the config.
+    cfg=$(docker buildx imagetools inspect --format '{{json .Image}}' "$REPO@$digest")
+  else
+    cfg=$(curl -fsS "http://$REGISTRY/v2/rumbu/blobs/$cfgdigest")
+  fi
   cfgc=$(printf '%s' "$cfg" | tr -d '\n ')
   user=$(printf '%s' "$cfgc" | grep -oE '"User":"[^"]*"' | head -1 | cut -d'"' -f4)
   echo "image-check: $os/$arch layers=$size bytes (max $MAX) user=${user:-<none>}"
