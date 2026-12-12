@@ -192,6 +192,9 @@ func serve(ctx context.Context, environ []string, stdout, stderr io.Writer, hook
 			code = exitFailure
 		}
 	case <-sigCtx.Done():
+		// Restore default signal handling now, so a second SIGTERM or SIGINT
+		// terminates the process during the drain or shutdown.
+		stopSig()
 		log.Info("shutting down")
 		ready.Drain()
 		time.Sleep(cfg.Server.DrainDelay)

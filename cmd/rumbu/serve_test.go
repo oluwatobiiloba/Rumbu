@@ -286,10 +286,22 @@ func TestShutdownAbortsInFlightUpload(t *testing.T) {
 	go func() { _, _ = pw.Write(make([]byte, 9<<20)) }()
 	eventually(t, "open multipart upload", func() bool { return n.fake.OpenUploads() == 1 })
 
+	// A slow abort: serve must wait for it, not exit while it is pending.
+	release := n.fake.Block("AbortMultipart")
+	time.AfterFunc(300*time.Millisecond, release)
+	start := time.Now()
 	n.cancel()
-	if code := n.wait(t); code != 0 {
+	code := n.wait(t)
+	elapsed := time.Since(start)
+	if code != 0 {
 		t.Fatalf("exit %d", code)
 	}
-	eventually(t, "upload aborted", func() bool { return n.fake.OpenUploads() == 0 })
+	// Nothing may be left behind once serve has returned: no polling.
+	if got := n.fake.OpenUploads(); got != 0 {
+		t.Fatalf("OpenUploads = %d right after exit, want 0", got)
+	}
+	if elapsed > 3*time.Second {
+		t.Fatalf("shutdown took %v, want well inside ShutdownTimeout+closeWait", elapsed)
+	}
 	_ = pw.CloseWithError(io.ErrClosedPipe)
 }
