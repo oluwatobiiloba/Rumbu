@@ -73,8 +73,32 @@ func TestCompare(t *testing.T) {
 			t.Fatalf("14%% RSS growth should pass: %+v", res)
 		}
 	})
-	t.Run("median of 3 ignores one outlier", func(t *testing.T) {
-		nw := []Run{run(80, 80, 50e6), run(10, 80, 500e6), run(80, 80, 50e6)}
+	t.Run("RSS compares the peak over the runs, not the median", func(t *testing.T) {
+		// rumbu_process_max_rss_bytes only grows within one container, so the runs
+		// are not independent samples. Figures from a local gate run on 2026-12-12:
+		// the medians differ by +19.9%, the peaks by +3.5%.
+		od := []Run{run(80, 80, 63991808), run(80, 80, 64086016), run(80, 80, 79495168)}
+		nw := []Run{run(80, 80, 67837952), run(80, 80, 76816384), run(80, 80, 82321408)}
+		res, err := Compare(od, nw, limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !res.Pass || res.RSS == nil || res.RSS.Old != 79495168 || res.RSS.New != 82321408 {
+			t.Fatalf("peak RSS 79.5 MB -> 82.3 MB should pass: %+v", res.RSS)
+		}
+	})
+	t.Run("RSS growth in the last run alone fails", func(t *testing.T) {
+		nw := []Run{run(80, 80, 50e6), run(80, 80, 50e6), run(80, 80, 50e6*1.16)}
+		res, err := Compare(old, nw, limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Pass || res.RSS == nil || res.RSS.Pass {
+			t.Fatalf("a 16%% higher peak should fail: %+v", res.RSS)
+		}
+	})
+	t.Run("median of 3 ignores one throughput outlier", func(t *testing.T) {
+		nw := []Run{run(80, 80, 50e6), run(10, 80, 50e6), run(80, 80, 50e6)}
 		res, err := Compare(old, nw, limit)
 		if err != nil {
 			t.Fatal(err)
