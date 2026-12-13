@@ -14,6 +14,10 @@ import (
 	"github.com/oluwatobiiloba/rumbu/internal/transfer"
 )
 
+// generatedID makes the id inside a generated key. A test replaces it to know
+// the key in advance.
+var generatedID = newV7
+
 // isForm reports whether the request body is multipart/form-data.
 func isForm(r *http.Request) bool {
 	mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
@@ -58,7 +62,7 @@ func (s *server) createObject(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, r, CodeInvalidKey, "The prefix is not valid.")
 		return
 	}
-	k, err := key.Generated(prefix, newV7())
+	k, err := key.Generated(prefix, generatedID())
 	if err != nil {
 		writeProblem(w, r, CodeInvalidKey, "The prefix is not valid.")
 		return

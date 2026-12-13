@@ -95,12 +95,17 @@ func TestCanaryNeverEscapes(t *testing.T) {
 // the write, read, access, listing and public routes.
 func TestCanaryMailKeyNeverEscapes(t *testing.T) {
 	hn := newHarness(t)
+	hn.public.NegativeTTL = 0 // every public 404 must reach the backend path
 	hn.setRules(access.Rule{Match: "kyc/**", Class: backend.ClassPII})
 	authz := hn.publicKey()
 	var seen []resp
 	do := func(method, target string, body []byte, hdr ...string) resp {
+		before := len(hn.mem.Calls())
 		r := hn.obj(method, target, body, hdr...)
 		seen = append(seen, r)
+		if strings.HasPrefix(target, pubBase) && r.Status == 404 && len(hn.mem.Calls()) == before {
+			t.Errorf("public %s %v answered 404 without reaching the backend", method, hdr)
+		}
 		return r
 	}
 	target := objBase + canaryMailKey

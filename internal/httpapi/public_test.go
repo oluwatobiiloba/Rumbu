@@ -14,6 +14,7 @@ import (
 
 	"github.com/oluwatobiiloba/rumbu/internal/auth"
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
+	"github.com/oluwatobiiloba/rumbu/internal/key"
 	"github.com/oluwatobiiloba/rumbu/internal/publicroute"
 	"github.com/oluwatobiiloba/rumbu/internal/ratelimit"
 )
@@ -66,22 +67,68 @@ func headOf(raw []byte) []byte {
 
 // TestPublicWire404Identical: a missing, a private and an unstamped object,
 // two invalid keys, an unknown store, HEAD and a missing key answer the same
-// bytes, with and without Range and If-None-Match.
+// bytes, with and without Range and If-None-Match. The first run has the
+// negative cache off, so every variant reaches the backend path (asserted by
+// counting calls); the second has it on and must answer the same bytes.
 func TestPublicWire404Identical(t *testing.T) {
+	uncached := wire404(t, 0, nil)
+	wire404(t, 5*time.Second, uncached)
+}
+
+// wire404 runs the comparison against a fresh harness. With ttl 0 it also
+// asserts that each backend-bound request made a call (Head for a Range or
+// If-Range request, Get otherwise). want, when set, is the uncached baseline.
+func wire404(t *testing.T, ttl time.Duration, want []byte) []byte {
+	t.Helper()
 	hn := newHarness(t)
+	hn.public.NegativeTTL = ttl
+	hn.rebuild()
 	hn.put("priv", "x")
 	hn.mem.PutRaw("unstamped", []byte("x"), nil)
 	addr := liveServer(t, hn).Listener.Addr().String()
 
 	extras := [][]string{nil, {"Range", "bytes=0-1"}, {"If-None-Match", `"a"`}, {"Range", "bytes=0-1", "If-None-Match", `"a"`}}
 	for _, ex := range extras {
-		want := rawPublicBytes(t, addr, "GET", pubBase+"missing", ex...)
+		ranged := len(ex) > 0 && ex[0] == "Range"
+		// reached asserts the request hit the backend when the cache is off.
+		reached := func(method, what string, f func() []byte) []byte {
+			before := len(hn.mem.Calls())
+			got := f()
+			if ttl == 0 && method == "GET" {
+				calls := hn.mem.Calls()[before:]
+				wantCall := "Get"
+				if ranged {
+					wantCall = "Head"
+				}
+				if !containsCall(calls, wantCall) {
+					t.Errorf("%s %v: backend calls = %v, want %s", what, ex, calls, wantCall)
+				}
+			}
+			return got
+		}
+		missing := reached("GET", "missing", func() []byte { return rawPublicBytes(t, addr, "GET", pubBase+"missing", ex...) })
+		if want == nil {
+			want = missing
+		}
 		if !bytes.HasPrefix(want, []byte("HTTP/1.1 404 ")) || !bytes.Contains(want, []byte(`"code":"not_found"`)) {
 			t.Fatalf("missing object answered %q", want)
 		}
-		for _, p := range []string{"priv", "unstamped", "%2E%2E", "a%2F..%2Fb", "missing"} {
+		if !bytes.Equal(missing, want) {
+			t.Errorf("missing %v:\n%q\nwant\n%q", ex, missing, want)
+		}
+		for _, p := range []string{"priv", "unstamped", "missing"} {
+			got := reached("GET", p, func() []byte { return rawPublicBytes(t, addr, "GET", pubBase+p, ex...) })
+			if !bytes.Equal(got, want) {
+				t.Errorf("GET %s %v:\n%q\nwant\n%q", p, ex, got, want)
+			}
+		}
+		for _, p := range []string{"%2E%2E", "a%2F..%2Fb"} { // refused before any backend call.
+			before := len(hn.mem.Calls())
 			if got := rawPublicBytes(t, addr, "GET", pubBase+p, ex...); !bytes.Equal(got, want) {
 				t.Errorf("GET %s %v:\n%q\nwant\n%q", p, ex, got, want)
+			}
+			if len(hn.mem.Calls()) != before {
+				t.Errorf("GET %s reached the backend", p)
 			}
 		}
 		if got := rawPublicBytes(t, addr, "GET", "/p/nostore/x", ex...); !bytes.Equal(got, want) {
@@ -102,7 +149,6 @@ func TestPublicWire404Identical(t *testing.T) {
 
 	// The fixed answer carries exactly its own headers: no request id header
 	// or anything else a middleware could add.
-	want := rawPublicBytes(t, addr, "GET", pubBase+"missing")
 	rs, err := http.ReadResponse(bufio.NewReader(bytes.NewReader(want)), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -116,6 +162,7 @@ func TestPublicWire404Identical(t *testing.T) {
 	if got := strings.Join(names, ","); got != "Cache-Control,Content-Length,Content-Type" {
 		t.Errorf("404 headers = %s", got)
 	}
+	return want
 }
 
 // TestPublicAfterFlipSameReplica: a miss is cached, and a write that makes
@@ -149,6 +196,39 @@ func TestPublicAfterFlipSameReplica(t *testing.T) {
 	}
 	if r := hn.obj(http.MethodGet, pubBase+"flip2", nil, "Authorization", "-"); r.Status != 200 || string(r.Body) != "hi" {
 		t.Fatalf("after PATCH = %d %s", r.Status, r.Body)
+	}
+}
+
+// TestPublicAfterCreateSameReplica: a generated key that was cached as a
+// miss is served at once after a createObject leaves it public. The id of the
+// generated key is fixed for the test so the key can be primed.
+func TestPublicAfterCreateSameReplica(t *testing.T) {
+	const id = "01a26e86-6044-7b94-8dc0-80bc24d0f595"
+	old := generatedID
+	generatedID = func() string { return id }
+	t.Cleanup(func() { generatedID = old })
+
+	hn := newHarness(t)
+	authz := hn.publicKey()
+	k, err := key.Generated(key.Prefix{}, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // the second miss comes from the cache.
+		if r := hn.obj(http.MethodGet, pubBase+k.Raw(), nil, "Authorization", "-"); r.Status != 404 {
+			t.Fatalf("before = %d", r.Status)
+		}
+	}
+	if n := len(hn.mem.Calls()); n != 1 {
+		t.Fatalf("backend calls = %v, want one (the second miss cached)", hn.mem.Calls())
+	}
+	cr := hn.obj(http.MethodPost, "/v1/stores/files/objects", []byte("hello"), "Authorization", authz,
+		"Rumbu-Visibility", "public", "Content-Type", "text/plain")
+	if cr.Status != 201 || !strings.Contains(string(cr.Body), k.Raw()) {
+		t.Fatalf("create = %d %s, want key %s", cr.Status, cr.Body, k.Raw())
+	}
+	if r := hn.obj(http.MethodGet, pubBase+k.Raw(), nil, "Authorization", "-"); r.Status != 200 || string(r.Body) != "hello" {
+		t.Fatalf("after create = %d %s", r.Status, r.Body)
 	}
 }
 
