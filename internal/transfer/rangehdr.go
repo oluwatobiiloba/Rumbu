@@ -76,3 +76,27 @@ func (r ByteRange) Header() string {
 		return "bytes=" + strconv.FormatInt(r.Start, 10) + "-" + strconv.FormatInt(r.End, 10)
 	}
 }
+
+// Resolve turns the range into absolute offsets for an object of size bytes.
+// ok is false when the range cannot be satisfied (416): a zero-byte object, a
+// start at or past the end, or an empty suffix. An end past the last byte
+// clamps to size-1, and a suffix longer than the object gives all of it. When
+// ok, 0 <= start <= end < size.
+func (r ByteRange) Resolve(size int64) (start, end int64, ok bool) {
+	if size <= 0 {
+		return 0, 0, false
+	}
+	if r.Suffix > 0 {
+		return max(size-r.Suffix, 0), size - 1, true
+	}
+	if r.Start < 0 || r.Start >= size {
+		return 0, 0, false
+	}
+	if r.End < 0 {
+		return r.Start, size - 1, true
+	}
+	if r.End < r.Start {
+		return 0, 0, false
+	}
+	return r.Start, min(r.End, size-1), true
+}

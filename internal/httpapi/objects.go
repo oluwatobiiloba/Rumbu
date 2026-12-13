@@ -6,7 +6,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"strconv"
 	"time"
 
@@ -66,20 +65,10 @@ func (s *server) deny(w http.ResponseWriter, r *http.Request, rec audit.Record, 
 	writeProblem(w, r, c, detail)
 }
 
-// objectKey takes the key from the chi wildcard. chi routes on RawPath when
-// it is set, so the wildcard is then still encoded: it is decoded exactly
-// once. Without a RawPath, URL.Path was decoded once by net/http already and
-// is used as it is, so %252F stays the literal text %2F.
+// objectKey takes the key from the chi wildcard; see key.FromPath for how a
+// raw path is decoded.
 func objectKey(r *http.Request) (key.Key, error) {
-	raw := chi.URLParam(r, "*")
-	if r.URL.RawPath != "" {
-		dec, err := url.PathUnescape(raw)
-		if err != nil {
-			return key.Key{}, key.ErrInvalid
-		}
-		raw = dec
-	}
-	return key.Parse(raw)
+	return key.FromPath(chi.URLParam(r, "*"), r.URL.RawPath != "")
 }
 
 // prepareStore runs steps 1 to 3 of the check order for a route with no key:
