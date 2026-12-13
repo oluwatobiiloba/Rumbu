@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 ROOT=$PWD
-IMAGE=ghcr.io/oluwatobiiloba/rumbu:0.1.0-alpha.2
+IMAGE=ghcr.io/oluwatobiiloba/rumbu:0.1.0-alpha.3
 DOC=docs/quickstart.md
 
 WORK=

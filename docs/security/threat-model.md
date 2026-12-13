@@ -115,7 +115,7 @@ The operator is trusted. The threats here are mistakes and a compromised config 
 | B4-2 | T | Rule combinations weaken protection | Ceilings: every matching rule applies, strictest wins; class is the highest of all matching rules; `public_cache_ttl` over 1 h and `tokens.ttl_cap.*` above defaults refuse startup (ADR 0010 s4, s5; ADR 0012 s5) | alpha.3 |
 | B4-3 | T | Dev mode in production | Generated keys and plain HTTP only with exactly `RUMBU_DEV=true`; loud warning; image check (ADR 0015 s3) | alpha.1 |
 | B4-4 | R | Config changes cannot be attributed | `config.load` audit event at start and reload (ADR 0016 s4) | alpha.1 |
-| B4-5 | I | Operator cannot see the effective policy of a key | `rumbu policy explain <store> <key>` (ADR 0001 s2; ADR 0010 s7, proposed) | alpha.3 |
+| B4-5 | I | Operator cannot see the effective policy of a key | `rumbu policy explain <store> <key>` (ADR 0001 s2; ADR 0010 s7, settled by R158) | alpha.3 |
 | B4-6 | I | A secret is committed or exposed in a config file | `*_FILE` secrets; API keys stored hashed; `rmb_` prefix for scanners (ADR 0015 s2, s4) | alpha.1 |
 | B4-7 | D | Missing secret leaves a half-working service | Any of the three secrets missing refuses startup outside dev mode (ADR 0015 s3) | alpha.1 |
 | B4-8 | E | A wrong provider preset claims a capability the provider lacks | Presets are declared truth; `rumbu probe` checks them; `501 capability_not_supported` at use; b2 and gcs flags unset until run (ADR 0015 s6; owner ruling R40) | alpha.2 |
@@ -160,13 +160,13 @@ Covered in full in section 6.
 | P-2 | T | Unstamped or hand-edited metadata makes an object public | Only the exact value `public` counts; unknown, mixed-case or malformed values are `private`; an object stamped `public` with an unknown class is `sensitive` and gets the 404 (ADR 0009 s3) | alpha.3 |
 | P-3 | T | A client-supplied `If-*` or Range header drives backend behaviour | Never forwarded. Conditions are evaluated in Rumbu after visibility is known (SP5, SP6) | alpha.3 |
 | P-4 | R | Public reads of `pii` cannot be traced | Every public read of a `pii` object is audited; actor type `public` with a hashed `client_ip`. Public 404s and 429s are counted in metrics, not audited (ADR 0001 s4; ADR 0016 s3, s4) | alpha.3 |
-| P-5 | I | Telling private from missing (existence oracle) | One backend call each (HEAD first for Range and `If-Range`), byte-identical 404s, `Cache-Control: no-store` on problem bodies, 412 and 416 only after visibility is known (ADR 0011 s6; S2). Latency of an existing versus a missing object was not measured (U7) | alpha.3 |
+| P-5 | I | Telling private from missing (existence oracle) | One backend call each (HEAD first for Range and `If-Range`), byte-identical 404s, `Cache-Control: no-store` on problem bodies, 412 and 416 only after visibility is known (ADR 0011 s6; S2). Latency of an existing versus a missing object is to be measured in Task 16 (U7) | alpha.3 |
 | P-6 | I | **Public PII**: a `pii` object that is public is crawled, guessed, cached or embedded | Only under a generated key (`rumbu-key: generated`), else `409 public_pii_needs_opaque_key`; `X-Robots-Tag: noindex, nofollow`; `Referrer-Policy: no-referrer`; `Cache-Control: no-store` unless a rule sets `public_cache_ttl` of at most 1 h; inline only for PNG, JPEG, WebP and GIF, attachment otherwise, never SVG or HTML; every read audited; per-IP rate limit (ADR 0001 s4; PII and visibility s6) | alpha.3 |
 | P-7 | I | `sensitive` object served publicly | Never: `409 sensitive_cannot_be_public` on any attempt; the route returns 404 for it even if the stamp says `public` (ADR 0001 s4; ADR 0009 s3) | alpha.3 |
 | P-8 | I | A CDN copy of public PII outlives a flip to private | `no-store` by default, TTL capped at 1 h; the docs state the lag; CDN purge webhook in v0.7 (ADR 0001 s4) | alpha.3 (default); v0.7 (purge) |
 | P-9 | I | Backend headers or bodies reach the visitor | Never relayed (R19); a 304 from aws or r2 carries visibility metadata and is still discarded (SP4) | alpha.3 |
-| P-10 | I | A flip to private is not seen by a replica | Visibility is read from the object on every request; only a size-bounded negative cache (private or missing) is held, so a flip to private takes effect at once. A flip to public may stay a 404 for the negative-cache lifetime (not set in the ADRs; fail-closed direction) | alpha.3 |
-| P-11 | D | Flood on the public route | Per-IP limiter with size-bounded LRU; bounded negative cache; backend and internal errors are not cached (ADR 0017 s4; overview s7). The limiter is per replica and keyed by an IP whose source behind a proxy is undefined (U1) | alpha.3 |
+| P-10 | I | A flip to private is not seen by a replica | Visibility is read from the object on every request; only a size-bounded negative cache (private or missing) is held, so a flip to private takes effect at once. A flip to public may stay a 404 on another replica for the negative-cache TTL (5 s by default, `public.negative_cache.ttl`; fail-closed direction). The replica that performed the write, create or flip forgets the key at once. The cache is keyed by the key's HMAC ref, holds no raw key and never holds an error (R173). A CDN in front adds its own lag up to `public_cache_ttl` | alpha.3 |
+| P-11 | D | Flood on the public route | Per-IP limiter with size-bounded LRU; bounded negative cache; backend and internal errors are not cached (ADR 0017 s4; overview s7). The limiter is per replica and keyed by the address the trusted-proxy resolver returns (U1, closed). It bounds Rumbu's memory (10,000 clients, IPv6 by `/64`), not an adversary who controls more than 10,000 `/64` prefixes: an evicted bucket refills, so that attacker is the CDN's or proxy's to stop | alpha.3 |
 | P-12 | D | Every public hit costs a backend call | Accepted: a ranged GET costs HEAD plus GET; a conditional request may start a transfer Rumbu discards (ADR 0011 consequences). Caching in front is the operator's | alpha.3 |
 | P-13 | E | A file's own content attacks the visitor's browser | Attachment by default, `nosniff`, sandboxing CSP, no inline HTML or SVG (plan v0.1 blockers) | alpha.3 |
 | P-14 | E | Visibility changes through the public route | None: `GET` only (API README call 13); no `HEAD`, no `versionId` accepted or forwarded (ADR 0011 s3) | alpha.3 |
@@ -254,13 +254,13 @@ No record contained a mitigation for these when the model was drafted. The owner
 
 | ID | Threat | Boundary | Severity | Release | Adopted decision |
 | --- | --- | --- | --- | --- | --- |
-| U1 | **Client IP source behind proxies.** Per-IP limits (public route, intake) and the audit `client_ip` need an address, and ADR 0016 says "the one Rumbu uses for rate limiting", but no record says how it is found. Trusting `X-Forwarded-For` blindly lets a client pick any address, so it dodges the limiter; ignoring it makes every visitor behind a CDN share one bucket | B5, B6, B1 | Medium | alpha.3 | Use the socket address by default; add an opt-in `trusted_proxies` list of CIDRs from which one forwarding header is read, rightmost untrusted entry; decide before alpha.3. Recorded in [ADR 0015](../decisions/0015-config-health-capabilities.md) section 7 |
+| U1 | **Client IP source behind proxies.** Per-IP limits (public route, intake) and the audit `client_ip` need an address, and ADR 0016 says "the one Rumbu uses for rate limiting", but no record says how it is found. Trusting `X-Forwarded-For` blindly lets a client pick any address, so it dodges the limiter; ignoring it makes every visitor behind a CDN share one bucket | B5, B6, B1 | Medium | alpha.3 | Use the socket address by default; add an opt-in `trusted_proxies` list of CIDRs from which one forwarding header is read, rightmost untrusted entry; decide before alpha.3. Recorded in [ADR 0015](../decisions/0015-config-health-capabilities.md) section 7. **Closed 2026-12-13 (alpha.3, Task 10):** the header is read only when the socket peer is in `trusted_proxies`, every line is read and split on commas, and Rumbu walks right to left skipping trusted entries and takes the first untrusted one (R174). With no trusted proxy the socket address is used. See section 13 |
 | U2 | **No rate limit on authenticated routes until `0.5.0-beta.1`** (overview: all-routes limiter lands then), although the contract declares 429 | B1 | Medium | v0.1 guide | State in the v0.1 deployment guide that operators rate-limit at the proxy; or add a simple per-key limiter in alpha.2 |
 | U3 | **Storage cost of an unbounded presigned PUT.** Size is bounded only at `complete`; a holder can upload up to the provider's maximum (and repeat the PUT within the token's life) before `complete` deletes it. No quota until v0.7. The sweeper age is not set | B2, B7 | Medium | beta.1 | Set the sweeper's default age; try signing `Content-Length` when the client knows it (ADR 0011 s5 allows it as an extra); cap direct-upload token lifetimes. The sweeper default age and the token-lifetime cap are set when presign ships |
 | U4 | **A direct upload's type is the client's declared (signed) `Content-Type`.** MIME sniffing is specified for intake only (ADR 0011 s5), so a script can be stored as `image/png` in a prefix whose `types` allow images. Serving stays attachment-only for non-raster types, so impact is bounded | B2, B7 | Low | beta.1 | Sniff the first bytes at `complete` for every direct upload that sets `types`. Recorded in [ADR 0011](../decisions/0011-overwrite-and-copy.md) section 5 |
-| U5 | **Out-of-band writers.** Anyone with bucket credentials can stamp `rumbu-visibility: public` or alter classes without Rumbu; v0.1 has no detection (`audit-public` is v0.2) | B3 | Medium | v0.1 guide | Move a minimal `audit-public` earlier, or state in the v0.1 guide that bucket write access equals access-admin |
+| U5 | **Out-of-band writers.** Anyone with bucket credentials can stamp `rumbu-visibility: public` or alter classes without Rumbu; v0.1 has no detection (`audit-public` is v0.2) | B3 | Medium | v0.1 guide | Move a minimal `audit-public` earlier, or state in the v0.1 guide that bucket write access equals access-admin. **Stated 2026-12-13 (alpha.3):** the [deployment notes](../deployment.md#bucket-write-access-equals-access-admin-u5) say it. Detection stays v0.2 |
 | U6 | **Flip side effects on untested attributes.** REPLACE may reset storage class, SSE, tagging, website redirect and checksums; untested on every provider (ADR 0011 s2; S3 untested). A flip could silently drop encryption or tags | B3 | Medium | Phase 2 compat test; document until then | Phase 2 compat test per provider; until it passes, refuse flips on objects that carry those attributes, or document |
-| U7 | **Public-route timing oracle not measured.** HEAD-first equalises call counts, but backend latency for an existing versus a missing object may differ (S2 Range rule 5). The negative cache also answers faster on a hit | B5 | Low | alpha.3 measurement | Measure in the alpha.3 compat run; record the result in an ADR amendment |
+| U7 | **Public-route timing oracle not measured.** HEAD-first equalises call counts, but backend latency for an existing versus a missing object may differ (S2 Range rule 5). The negative cache also answers faster on a hit | B5 | Low | alpha.3 measurement | Measure in the alpha.3 compat run; record the result in an ADR amendment. **To be measured in Task 16** on AWS and R2 (`PUB-TIMING`). Interim, local observation only (n=40 each, negative cache off): garage private median 0.56 ms and p90 0.91 ms against missing 0.59 and 0.91; seaweedfs private 0.89 and 1.05 against missing 0.60 and 1.03. See section 13 |
 | U8 | **Versioned buckets.** A flip rewrites only the current version; old versions keep their old metadata and may stay reachable outside Rumbu; erasure on versioned buckets is v0.7 work. Nothing was run (S3 C5) | B3 | Medium | "unsupported" in the v0.1 guide until CP6 runs | Run CP6 on a versioned AWS bucket; until then say "unsupported" in the guide |
 | U9 | **Provider credential scope.** No record says which permissions Rumbu's credential needs, and `HeadBucket` under minimal permissions was not tested (ADR 0015 open question 2). An over-privileged credential widens B3-11 | B3 | Medium | v0.1 guide, with a minimal policy per provider, tested with `rumbu probe` | Publish a minimal policy per provider in the v0.1 guide and test `/ready` and `rumbu probe` under it |
 | U10 | **Transport from client to Rumbu.** No record requires TLS on Rumbu's listener, though API keys and tokens travel in headers and URLs. ADR 0004 asks for TLS on every hop only in the v0.7 HIPAA guide | B1, B5, B7 | Medium | v0.1 guide plus the alpha.1 startup warning | Document "terminate TLS in front of Rumbu" in v0.1; add a startup warning for a non-loopback plain-HTTP listener without an explicit setting (`server.allow_plain_http`). Recorded in [ADR 0015](../decisions/0015-config-health-capabilities.md) section 7 |
@@ -328,3 +328,99 @@ Section 11 covers alpha.1, so this section follows it. Each alpha.2 mitigation m
 **U8 (versioned buckets).** CP6 is not run unless a versioned bucket is configured; unsupported in the guide.
 
 **Known limitation (listing, Garage, AWS, R2).** One key with a control byte (0x1f or 0x7f), written outside Rumbu, makes ListObjectsV2 XML unparseable on Garage, AWS and R2 (`LC-CTRLKEY`, alpha.2 compat run), so that folder answers an error through Rumbu. SeaweedFS lists such keys and Rumbu omits them. Sending `EncodingType=url` would fix it and needs the owner's decision (ADR 0014 s5). Impact is availability of one folder, not disclosure.
+
+## 13. alpha.3 evidence
+
+Section 12 covers alpha.2, so this section follows it. Each alpha.3 mitigation maps to the tests that prove it. Names are `package.TestName`; `cmd` is `cmd/rumbu`; `HTTP-*` and `PUB-TIMING` are cases of the compat suite (`test/compat`, build tag `compat`, a real-store run described in the [compat README](../compat/README.md)). A mitigation with no dedicated test says so.
+
+### Client and Rumbu (B1)
+
+| ID | Test(s) |
+| --- | --- |
+| B1-3 | `httpapi.TestPutClientMetaIgnored`, `httpapi.TestPutIgnoresClientMetadata`; `transfer.TestPutStampsMetadata`; `backend.TestForeign` |
+| B1-4 | `access.TestDecideWriteRules`, `access.TestDecideCopy`, `access.TestDecideFlip`; `transfer.TestPutKeepsExistingExplicitClass`, `transfer.TestCopyClassIsHigher`, `transfer.TestCopyCarriesRuleClass`; `httpapi.TestAccessPatch409s`; `HTTP-PUB-COPY` |
+| B1-5 | `httpapi.TestPutAccessHeaders`, `httpapi.TestPutPublicAccessWrite` |
+| B1-7 | `httpapi.TestAudit`, `httpapi.TestAuditPolicyDeny`, `httpapi.TestAuditBackendErrors`, `httpapi.TestAccessPatchNoop`, `httpapi.TestPutWriteConflict409` (audited as `error`, not `policy.deny`); `httpapi.TestFlipFinishesAfterClientGone`, `httpapi.TestMoveFinishesAfterClientGone` (the audit line survives a client that leaves); `publicroute.TestServePublicPII` (actor `public`, no `id`, hashed `client_ip`) |
+| B1-8 | `httpapi.TestCanaryNeverEscapes`, `httpapi.TestCanaryMailKeyNeverEscapes`, `httpapi.TestPublicAccessLogNoPath`, `httpapi.TestCopyLogsCarryNoKey`, `httpapi.TestCreateLogsCarryNoKeyOrFilename`, `httpapi.TestRecovererLogsOnlyPanicType`; `publicroute.TestNegativeCacheWithoutSecret`; `HTTP-CANARY`, `HTTP-ZERO-1` (the key appears only as its HMAC, for every class) |
+| B1-9 | `access.TestServeHeaders`, `access.TestPublicHeaders`; `httpapi.TestGetHeadersUseRules`; `publicroute.TestServePublicNone` |
+| B1-10 | The class rules: `httpapi.TestCopyCarriesRuleClass`, `httpapi.TestCopyNeedsReplaceMetadata`, `httpapi.TestCopyRuleLimits`; `HTTP-PUB-COPY`. The flow part is in section 12 |
+| B1-11 | `httpapi.TestAccessGet`, `httpapi.TestListIncludeAccess`, `httpapi.TestListScopeAndStore` |
+| B1-15 | `httpapi.TestPutPublicNeedsAccessWrite`, `httpapi.TestPutPublicWithRuleDefault`, `httpapi.TestPutPublicAccessWrite`, `httpapi.TestPutAboveCeiling`, `httpapi.TestPutPublicPIICallerKey`, `httpapi.TestCreatePublicPIIGenerated`, `httpapi.TestPutSensitivePublic`, `httpapi.TestAccessPatchScope`, `httpapi.TestAccessPatch409s`; `HTTP-PUB-PII` |
+
+### Provider (B3)
+
+| ID | Test(s) |
+| --- | --- |
+| B3-2 | `backend.TestDecodeMeta`, `access.TestEffective`; `publicroute.TestIdentical404s` (unknown `rumbu-v`, a `public` stamp with class `sensitive`) |
+| B3-3 | `publicroute.TestPublicConditions`, `publicroute.TestPublicRange`, `publicroute.TestStaleIfRangeBeforeUnsatisfiable`, `publicroute.TestIfRangeWithoutRange`, `publicroute.TestRangeMismatchFromBackend503`; `transfer.TestEvalPreconditions` |
+| B3-4 | `transfer.TestSetAccessFlipKeepsEverything`, `transfer.TestSetAccessStaleRetriesOnceThenConflict`; `httpapi.TestAccessPatchFlip`, `httpapi.TestAccessPatchConflict`; `HTTP-FLIP-KEEP` |
+| B3-5 | The public route part: `publicroute.TestBackendFailure503`, `httpapi.TestPublicWire404Identical`, `httpapi.TestPublicContract`. The rest is in section 11 |
+
+### Operator config (B4)
+
+| ID | Test(s) |
+| --- | --- |
+| B4-2 | `access.TestCeilingsAndTypes`, `access.TestEvaluateRuleLists`, `access.TestShuffleInvariant`, `access.TestOverlap`, `access.TestNewPolicyErrors`, `access.TestNewPolicyWarnsDisjointTypes`; `config.TestRulesYAMLErrors`, `config.TestRulesConflictText`, `config.TestRulesPublicCacheTTLZero` |
+| B4-5 | `cmd.TestPolicyExplainCLI`, `cmd.TestPolicyExplainRefusedConfig`, `cmd.TestPolicyUsage`; `access.TestExplainGolden`, `access.TestExplainAgreesWithEngine`, `access.TestExplainADRExamplesMatchGoldens`, `access.TestExplainSubSecondTTL` |
+| B4-9 | `config.TestDefaultClassification`, `access.TestParseDefaultClass`; the [quickstart](../quickstart.md) (run by `test/quickstart/run.sh`) states the opt-out. There is no startup advisory |
+| Rules are YAML only | `config.TestRulesEnvRefused`, `config.TestRulesYAML`, `config.TestRulesEnvExpansion`, `config.TestRulesMaxBytesUnits` |
+
+### Public route (P)
+
+| ID | Test(s) |
+| --- | --- |
+| P-1 | `httpapi.TestPublicContract`, `publicroute.TestServePublicNone` (no credential is read) |
+| P-2 | `access.TestEffective`, `backend.TestDecodeMeta`, `publicroute.TestIdentical404s`; `HTTP-PUB-404` (a wrong-case `Public` and a `public` object with class `PII` both get the 404) |
+| P-3 | `publicroute.TestPublicConditions`, `publicroute.TestBackendCallsPerRequest` (no `If-*` or Range reaches the store on the first call) |
+| P-4 | `publicroute.TestServePublicPII`; `httpapi.TestPublicAccessLogNoPath`. The 404 and 429 counts are metrics: no dedicated test |
+| P-5 | `publicroute.TestIdentical404s`, `publicroute.TestBackendCallsPerRequest`, `httpapi.TestPublicWire404Identical`; `HTTP-PUB-404` (byte-identical, bar the `Date` line, for a plain, Range, `If-None-Match`, `If-Match`, `If-Modified-Since` and `If-Range` request). The timing part is U7, below |
+| P-6 | `publicroute.TestServePublicPII`, `publicroute.TestPublicCacheTTL`, `access.TestPublicHeaders`, `httpapi.TestPutPublicPIICallerKey`, `httpapi.TestCreatePublicPIIGenerated`; `HTTP-PUB-PII` (a generated-key PNG inline, an SVG as an attachment, both `noindex` and `no-store`) |
+| P-7 | `httpapi.TestPutSensitivePublic`, `httpapi.TestAccessPatch409s`, `publicroute.TestIdentical404s`; `HTTP-PUB-PII` |
+| P-8 | `publicroute.TestPublicCacheTTL`, `access.TestPublicHeaders`, `config.TestRulesPublicCacheTTLZero`, `access.TestExplainSubSecondTTL`. The CDN lag is the operator's, and is stated in the deployment notes |
+| P-9 | `publicroute.TestBackendFailure503`, `publicroute.TestRangeMismatchFromBackend503`, `httpapi.TestPublicContract`; `HTTP-PUB-SERVE` |
+| P-10 | `publicroute.TestNegCacheUnit`, `publicroute.TestNegativeCache`, `publicroute.TestRangeRaceFlippedPrivate`, `publicroute.TestRangeRaceChanged`, `httpapi.TestPublicAfterFlipSameReplica`, `httpapi.TestPublicAfterCreateSameReplica`. Another replica's lag is not tested: it needs two processes |
+| P-11 | `ratelimit.TestLimiterBurstThenRefuse`, `ratelimit.TestLimiterRefill`, `ratelimit.TestLimiterIPv6Slash64`, `ratelimit.TestLimiterUnmapsIPv4`, `ratelimit.TestLimiterBounded`; `lru.TestLRUEvictsOldest`, `lru.TestLRUConcurrent`; `publicroute.TestRateLimited`, `publicroute.TestBackendFailure503` (errors are not cached); `config.TestPublicConfig`, `config.TestPublicConfigRefused`. No test attacks the limiter with more than 10,000 `/64` prefixes: it is accepted, as the row says |
+| P-12 | Accepted. `publicroute.TestBackendCallsPerRequest` records the calls per request |
+| P-13 | `access.TestPublicHeaders`, `publicroute.TestServePublicNone`; `HTTP-PUB-SERVE` |
+| P-14 | `publicroute.TestIdentical404s` (every method but GET is the fixed 404), `httpapi.TestPublicContract` |
+
+### Spike-derived (SP)
+
+| ID | Test(s) |
+| --- | --- |
+| SP3 | `backend.TestDecodeMeta`, `backend.TestForeign` |
+| SP4 | `publicroute.TestPublicConditions`, `publicroute.TestBackendCallsPerRequest`; `HTTP-PUB-SERVE` (an empty 304 built locally) |
+| SP5 | `publicroute.TestPublicConditions`, `transfer.TestEvalPreconditions`, `transfer.TestIfRangeMatches` |
+| SP6 | `publicroute.TestPublicRange`, `publicroute.TestBackendCallsPerRequest`, `publicroute.TestStaleIfRangeBeforeUnsatisfiable`; `HTTP-PUB-SERVE` (a local 416 with `bytes */<size>`) |
+| SP7 | `publicroute.TestPublicRange` (multi-range and malformed Range are a full 200), `transfer.TestParseRange`, `transfer.TestResolveRange` |
+| SP16 | `transfer.TestSetAccessFlipKeepsEverything`, `transfer.TestPatchHeadersMergesAndPreservesMeta`; `HTTP-FLIP-KEEP` |
+| SP17 | `transfer.TestSetAccessStaleRetriesOnceThenConflict`, `transfer.TestCopyHeadCompareWithoutConditionalCopy`; `httpapi.TestAccessPatchConflict` |
+
+### Conditional writes (R159)
+
+`transfer.TestPutConditionalSinglePart`, `transfer.TestPutConditionalNoRaceSucceeds`, `transfer.TestConditionalCompleteAbortsOnConflict`, `transfer.TestPutNoConditionWithoutFlag`, `transfer.TestGeneratedKeySendsNoCondition`, `transfer.TestRetriedConditionalWriteIsOurs`, `transfer.TestPreconditionFailedWithForeignIDIsConflict`; `httpapi.TestPutWriteConflict409`; `backend.TestPresets`, `backend.TestFlags`, `config.TestCapabilityOverride`; `cmd.TestProbeReportsIgnoredPutCondition`; compat `CPUT-OBS`.
+
+### U1: client address behind proxies (closed)
+
+Closed by the resolver: the header is read only from a trusted peer, and Rumbu walks it right to left. The decision is [ADR 0015](../decisions/0015-config-health-capabilities.md) section 7 and R174.
+
+`clientip.TestClientIPUntrustedIgnoresHeader` (a client that is not a trusted peer cannot pick its address), `clientip.TestClientIPRightmostUntrusted`, `clientip.TestClientIPMultipleLines`, `clientip.TestClientIPAllTrustedFallsBack`, `clientip.TestClientIPMalformedFallsBack`, `clientip.TestClientIPWithPort`, `clientip.TestClientIPUnmaps`, `clientip.TestClientIPBadRemote`; `config.TestPublicConfig`, `config.TestPublicConfigRefused` (the names and defaults, `Forwarded` refused, a malformed trusted-proxy element refused); `archtest.TestImportBoundaries` (`clientip` imports nothing internal).
+
+What stays open: an operator who lists a proxy that does not append the visitor's address lets a client choose its address, and the limiter is per replica. Both are in the deployment notes.
+
+### U5: out-of-band writers
+
+Stated, not detected. The [deployment notes](../deployment.md#bucket-write-access-equals-access-admin-u5) say that bucket write access equals access-admin. `audit-public` is v0.2.
+
+### U7: timing difference on the public route
+
+**To be measured in Task 16** on AWS and R2, with `PUB-TIMING` (40 sequential public GETs each of a private and a missing key, negative cache off; the median and the 90th percentile of each). The result goes into an ADR 0011 amendment.
+
+Interim, from the local Garage and SeaweedFS runs only (n=40, negative cache off; milliseconds; not a result for any real provider):
+
+| Store | Private median | Private p90 | Missing median | Missing p90 |
+| --- | --- | --- | --- | --- |
+| garage | 0.56 | 0.91 | 0.59 | 0.91 |
+| seaweedfs | 0.89 | 1.05 | 0.60 | 1.03 |
+
+On garage the two are within noise. On seaweedfs a private object's median is higher than a missing one's by about 0.3 ms with the 90th percentiles close; that is an observation, not a proven oracle. A negative cache hit answers faster than either, which is a second way to tell a repeat probe from a first one; set `public.negative_cache.ttl` to `0s` if that matters more to you than the backend load.

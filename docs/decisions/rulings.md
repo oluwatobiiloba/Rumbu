@@ -207,10 +207,10 @@ The final whole-branch review triaged every deferred minor. These are the ones m
 | 1 | Verify the nginx `proxy_pass` wording, written from memory in ADR 0007, when writing the deployment guide. **Done in Phase 1** (wording verified against nginx.org on 2026-12-12 in `docs/deployment.md`). |
 | 2 | An authenticated `not_found` may reveal store existence to a scoped caller. Decide with store scoping in the auth package. **Done in Phase 2** (R88: one identical `404`, no audit line; `httpapi.TestStoreScopingIdentical404`). |
 | 2 | Add a HEAD-and-resend case for `Expires` (string versus time) in the copy-to-self handling. **Done in Phase 2** (R103: a stored `Expires` is resent as its raw string; `transfer.TestPatchExpiresRawPreserved`, `httpapi.TestPatchExpiresIsHTTPDate`). |
-| 3 | `actor.id` may be absent for the `public` actor. Say so in the audit record section 2 when implementing ADR 0016. **Phase 3 Task 7** (C17). |
-| 3 | Settle which 404 and 501 outcomes are audited (audit record section 5) when writing the audit lines. **Phase 3 Task 7** (C17). |
-| 3 | Name the class and visibility fields on `policy.deny` for a missing object and on `auth.fail`. **Phase 3 Task 7** (C17). |
-| 3 | The untested public-route Range cases (zero-byte object, start beyond end) listed in ADR 0011 section 6. **Phase 3 Tasks 9 and 11**. |
+| 3 | `actor.id` may be absent for the `public` actor. Say so in the audit record section 2 when implementing ADR 0016. **Done in Phase 3** (C17; ADR 0016 section 3). |
+| 3 | Settle which 404 and 501 outcomes are audited (audit record section 5) when writing the audit lines. **Done in Phase 3** (C17; ADR 0016, 2026-12-13 amendment). |
+| 3 | Name the class and visibility fields on `policy.deny` for a missing object and on `auth.fail`. **Done in Phase 3** (C17; ADR 0016, 2026-12-13 amendment). |
+| 3 | The untested public-route Range cases (zero-byte object, start beyond end) listed in ADR 0011 section 6. **Done in Phase 3** (`publicroute.TestPublicRange`; ADR 0011 section 6). |
 | 4 | Multipart `AbortMultipartUpload` must use a background context with its own deadline in the transfer code (ADR 0013). **Done in Phase 1** (`internal/transfer`, `TestAbortUsesFreshContext`). |
 
 ## Carried to Phase 5
@@ -219,8 +219,8 @@ Findings of the Phase 2 final review that alpha.2 does not fix.
 
 - Treat a provider rejecting a token it issued mid-walk, or in sorted mode, as 503 rather than `cursor_invalid` (R149's any-4xx mapping widens this).
 - Cursor Encode over 4,096 bytes for pathological keys gives a 500.
-- Copy and move should also require `copy_replace_metadata`.
-- Audit a move cut short by a client going away.
+- Copy and move should also require `copy_replace_metadata`. **Done in Phase 3** (`httpapi.TestCopyNeedsReplaceMetadata`).
+- Audit a move cut short by a client going away. **Done in Phase 3** (R169; `httpapi.TestMoveFinishesAfterClientGone`).
 - Add `recover` in the DeleteMany workers.
 - Cap or aggregate the logging for a batch-wide outage.
 - Log at ERROR when a GET's backend read fails mid-stream.
@@ -229,7 +229,7 @@ Findings of the Phase 2 final review that alpha.2 does not fix.
 - `bytes=-0` with a stale If-Range.
 - `probe` can exit 3 falsely on stores that normalise headers.
 - Bench Compare NaN guard for an old share of 0.
-- OpenAPI 304 and 200 header lists, and the `putObject` 409 text, for alpha.3.
+- OpenAPI 304 and 200 header lists, and the `putObject` 409 text, for alpha.3. **Done in Phase 3** ([API contract](../../api/README.md), "alpha.3 contract additions").
 - Revisit `EncodingType=url` (R151).
 - Missing tests:
   - a cursor with a 31-byte key;

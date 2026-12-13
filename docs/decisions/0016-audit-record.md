@@ -3,6 +3,7 @@
 - **Status:** Accepted, 2026-12-09.
 - **Amended 2026-12-12 (Phase 2, C29, C30):** the audit decisions for copy, move, batch delete, 501s, listings and a client that is gone (section 4, end).
 - **Amended 2026-12-12 (Phase 3, C17):** `access.change` (section 4, end) and its fields and outcomes (sections 2 and 5).
+- **Amended 2026-12-13 (R172, R176; C13, C17):** the public read audit and the Phase 3 carry items (sections 3, 4 and 5).
 - **Related:** [ADR 0004](0004-compliance-readiness-and-audit-integrity.md) (zero-PII audit, hash chain) · [ADR 0001](0001-classification-defaults-and-public-pii.md) (keyed HMAC, classes) · [ADR 0003](0003-write-only-intake-and-redacted-copies.md) (intake) · [ADR 0017](0017-state-rule-and-errors.md) (error codes used in `reason`) · [Delivery plan](../delivery-plan.md) · [Architecture overview](../architecture/overview.md) (section 3 flows)
 
 ## Context
@@ -86,6 +87,14 @@ Not audited: public-route 404s and every 429, which metrics count; requests that
 - **A permitted change that fails** writes `access.change` with `outcome: error` and the code as `reason`: `capability_not_supported` (no `object_id`, no backend call), `requires_index` (object over 5 GB), `copy_conflict` (the ETag changed twice) and `backend_unavailable`. Once the object was read, the record names it by `object_id`.
 - **Not audited:** a `404` for a missing object, a 400, 413 or 415 on the body, and the access `GET`, which reads state only and writes no record.
 - **Client gone:** a flip, a copy, a move and a metadata PATCH finish on the server when the client leaves, and their record is written as for any other request.
+
+**Amended 2026-12-13 (R172, C13).** A public read of an `internal` or `pii` object that returns a body (`200` or `206`) writes `object.read` with actor `{"type":"public"}`, no actor `id`, and the hashed `client_ip`. Public `304`, `412`, `416`, `404`, `429` and `503` answers are not audited; metrics count them under the route pattern `/p/*`.
+
+**Amended 2026-12-13 (R176, C17).** Carry items from Phases 0 to 2, settled:
+- `actor.id` is absent for `public` (section 3).
+- A `404` is never audited.
+- `capability_not_supported` and `requires_index` are audited as `outcome: error` of the operation, not as `policy.deny`.
+- `policy.deny` and `auth.fail` leave out `class` and `visibility` when the object was not read, so those fields appear only when a HEAD or GET had already read it.
 
 ### 5. Outcome and reason
 - **One refused request, one record.** A failed credential writes `auth.fail`; a refusal by scope, prefix or rule writes `policy.deny`. Both always have `outcome: deny`, and `reason` is the code returned to the caller:

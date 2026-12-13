@@ -1,6 +1,6 @@
 # Rumbu docs
 
-Rumbu is an open-source Go file service: a REST file API over S3-compatible buckets, stateless by default, with per-object visibility and classification. Phase 0 decisions are accepted. Phase 1 (0.1.0-alpha.1, the walking skeleton) is implemented and pending release; run it with the [quickstart](quickstart.md).
+Rumbu is an open-source Go file service: a REST file API over S3-compatible buckets, stateless by default, with per-object visibility and classification. Phase 0 decisions are accepted. Phases 1 to 3 (0.1.0-alpha.1 to 0.1.0-alpha.3: the walking skeleton, object operations, and access, privacy and the public route) are built on their branches; run the current one with the [quickstart](quickstart.md).
 
 | Document | What it answers |
 | --- | --- |
@@ -11,7 +11,8 @@ Rumbu is an open-source Go file service: a REST file API over S3-compatible buck
 | [Threat model v1](security/threat-model.md) | Assets, trust boundaries, STRIDE, and the risks accepted or still open |
 | [Quickstart](quickstart.md) | Run Rumbu against a bucket and store, read and delete a file |
 | [Uploads and downloads](uploads-and-downloads.md) | How a PUT, a form upload and a GET move bytes: checks, parts, memory budget, ranges, deadlines, failures and audit |
-| [Deployment notes](deployment.md) | TLS, proxies, memory, shutdown sizing and backend limits |
+| [Deployment notes](deployment.md) | Config, rules and default classification, the public route, trusted proxies, TLS, memory, shutdown sizing and backend limits |
+| [Upgrading to 0.1.0-alpha.3](upgrade/0.1.0-alpha.3.md) | What changes from alpha.2, and the new settings (the [alpha.2 note](upgrade/0.1.0-alpha.2.md) covers alpha.1) |
 | [API contract](../api/README.md) | The v0.1 OpenAPI operations, scopes and design calls |
 | [Rulings map](decisions/rulings.md) | What the R1 to R79 and N1 to N6 labels in the docs refer to, and what Phase 0 carries forward |
 

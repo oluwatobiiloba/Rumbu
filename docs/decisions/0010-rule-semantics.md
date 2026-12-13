@@ -2,6 +2,7 @@
 
 - **Status:** Accepted, 2026-12-09.
 - **Amended 2026-12-09 (fix round 1):** section 6 split into the access-change API and the content PUT (R26); example 2 names its generated-key route (ADR 0007).
+- **Amended 2026-12-13 (R161, R163, R164, R165; C2, C4, C5, C6):** a trailing `**` matches one or more segments (section 1); `classification_source` (section 5); rule config in YAML only, with `allowed_types` matching (section 2); which ceilings alpha.3 enforces (section 4).
 - **Related:** [ADR 0001](0001-classification-defaults-and-public-pii.md) (classes) · [ADR 0009](0009-metadata-format.md) (metadata) · [PII and visibility](../architecture/pii-and-visibility.md) (example config) · [Architecture overview, section 8](../architecture/overview.md#8-safety-design) (fail-closed parsing) · [Delivery plan](../delivery-plan.md)
 
 ## Context
@@ -16,6 +17,7 @@ A store's `rules` list gives prefix patterns settings. Rules overlap, and the so
 - `*` matches exactly one segment, including an empty one, because keys may contain `//`.
 - `**` matches zero or more segments. A trailing `p/**` matches every key that begins with `p/`, including `p/` itself, but not `p` (design call). `a/**/c` matches `a/c`, `a/x/c` and `a/x/y/c`.
 - A pattern with no wildcard matches exactly that key.
+- **Amended 2026-12-13 (R163, C4):** a trailing `**` matches one or more segments, and any other `**` matches zero or more. That is how "`p/**` matches `p/` but not `p`" holds: `p/` is the segments `p` and an empty one.
 - Literals are compared byte for byte. Keys are already Unicode NFC (ADRs 0006 to 0008, key grammar), so a pattern literal that is not NFC is refused at startup (design call).
 - Refused at startup: an empty pattern, a leading `/`, a `.` or `..` segment, and `**` next to `**` (design call).
 - **Rule order never matters.** The result is the same for any ordering of the list.
@@ -32,6 +34,8 @@ Every setting in a rule falls into exactly one kind, and each kind combines over
 | Ceiling | `max_visibility`, `presign_direct`, `signed_url_max_ttl`, `public_cache_ttl`, `max_bytes`, `allowed_types` | Every matching rule applies; the strictest wins (section 4) |
 
 A rule that does not set a field says nothing about it. It never counts as zero, `false` or empty for that field.
+
+**Amended 2026-12-13 (R164, C5).** Rules are set only in YAML (`stores.<name>.rules`); the environment name `RUMBU_STORES__<NAME>__RULES` refuses startup, saying so. A rule that sets nothing beyond `match`, and an unknown field, refuse startup. `allowed_types` entries are lowercase `type/subtype` or `type/*`, and a request's type is compared as the media type without parameters, lowercased. A type is allowed when every matching rule's list allows it, `type/*` matching any subtype. A pair of overlapping rules whose lists share no type logs a startup warning; only pairs are checked. Rule numbers, in messages and in `explain`, and the numbers in YAML paths such as `stores.media.rules[1]`, count from 1.
 
 ### 3. Defaults: most specific wins
 
@@ -57,6 +61,7 @@ A rule that does not set a field says nothing about it. It never counts as zero,
 
 - Class handling (ADR 0001 section 3) is a floor. A ceiling can only make it stricter. For example, a `presign_direct: true` rule cannot restore a presign that class `sensitive` removes.
 - Ceilings are evaluated at request time against the current config, so a ceiling change applies to existing objects without rewriting them.
+- **Amended 2026-12-13 (R165, C6).** alpha.3 enforces `max_visibility` on writes, flips and the public route; `public_cache_ttl` on the public route; and `max_bytes` and `allowed_types` on the proxy PUT, `createObject`, the destination of a copy or move, and the metadata PATCH `content_type`. `presign_direct` and `signed_url_max_ttl` are parsed, validated and shown by `rumbu policy explain`, and take effect in beta.1. A refusal by a rule writes `policy.deny` with the code returned.
 
 ### 5. Classification: the highest, never lowered
 
@@ -64,6 +69,7 @@ A rule that does not set a field says nothing about it. It never counts as zero,
 - When an object is written, the stamped class is the highest of the classes of all matching rules, the caller's requested class, and the object's existing explicit class. Specificity plays no part. A broad rule's class cannot be lowered by a narrower rule; to carve out an exception, change the broad rule (design call, follows from "never lowered" in ADR 0001).
 - **A rule's class is stamped as explicit,** including `none`. A `classification: none` rule is how an operator opts a prefix out of the derived `pii`. It cannot lower a class that is already explicit.
 - **At decision time** the effective class is the highest of the stamped class and the classes of the rules that match now. If neither exists, it is derived from visibility (ADR 0001). A rule added later therefore protects existing objects at once; stamping follows at the next write or flip. Removing a rule never lowers a stamped class (design call).
+- **Amended 2026-12-13 (R161, C2).** The access GET and `include=access` report `classification_source`: `object` when the stamped class is at least every matching rule's class, `rule` when a matching rule's class is higher or there is no stamp, and `default` when neither a stamp nor a rule class exists.
 
 ### 6. Access changes need `access:write`
 

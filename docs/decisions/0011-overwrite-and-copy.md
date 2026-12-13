@@ -5,6 +5,7 @@
 - **Amended 2026-12-12 (Phase 2, C15 to C17, C19, C20, C25):** copy and move semantics, the metadata PATCH rules and conditional PUT as a compat observation (new section 7).
 - **Amended 2026-12-12 (alpha.2 compat run, Task 16):** the `CPUT-OBS` and `CP-ATTRS` results are recorded in section 7 (the `CPUT-OBS` note concerns section 1, the `CP-ATTRS` note section 2).
 - **Amended 2026-12-12 (R159):** conditional writes are adopted where the store honours them (section 1).
+- **Amended 2026-12-13 (R171, C12):** the public route's flow, as built, in section 6.
 - **Related:** [Delivery plan](../delivery-plan.md) (Phase 0 "overwrite and copy") · [Architecture overview](../architecture/overview.md) (section 3 flows) · [ADR 0001](0001-classification-defaults-and-public-pii.md) · [ADR 0003](0003-write-only-intake-and-redacted-copies.md) · [ADR 0012](0012-tokens-and-key-ring.md) · [ADR 0013](0013-streaming.md) · [ADR 0017](0017-state-rule-and-errors.md) · spikes [S1](../spikes/S1-presign-signed-headers.md), [S2](../spikes/S2-conditional-responses.md), [S3](../spikes/S3-copy-to-self.md)
 
 ## Context
@@ -75,7 +76,15 @@ Chosen on garage and seaweedfs and re-checked on aws and r2 (S2 conclusion and r
 - **Multi-range and malformed Range** are answered by Rumbu (serve the full object with 200, or a local 416; policy is an S2-R5 test case, chosen at Phase 1).
 - **aws and r2 return `x-amz-meta-rumbu-visibility` on 304** while garage and seaweedfs do not (S2 real-provider findings). No rule depends on it, and a backend 304 is never relayed.
 - Not run: zero-byte objects, start-beyond-end ranges on large objects, `If-Unmodified-Since`, and several validators at once (S2 notes and Task 7 minors). These become Phase 1 tests.
-- The residual timing difference between an existing and a missing object's backend latency is not measured (S2 Range rule 5).
+- The residual timing difference between an existing and a missing object's backend latency is not measured (S2 Range rule 5). **Amended 2026-12-13:** the local observation and the AWS and R2 measurement are recorded in the threat model (U7, sections 9 and 13).
+
+**Amended 2026-12-13 (R171, C12).** The route, as built:
+- **Order.** Rate limit (`429`); any method but GET, an unknown store, an invalid key or a reserved prefix (the fixed `404`); the negative cache (`404`); the backend call; effective visibility (`404`, cached); preconditions; Range; serve.
+- **Ranged path.** A Range or `If-Range` request does a HEAD, then the local checks, then a ranged GET. The GET's metadata must still be servable (else `404`), and its ETag must equal the HEAD's (else the fixed `503`).
+- **Evaluation.** An `If-Modified-Since` later than now is ignored. A multi-range or malformed `Range` is served as a full `200`, which settles the earlier "chosen at Phase 1" note.
+- **Answers.** `412` and `416` have empty bodies, and `416` carries `Content-Range: bytes */<size>`. `304` carries `ETag`, `Last-Modified` and `Cache-Control`.
+- **Mid-stream failure** aborts the connection with `http.ErrAbortHandler`; the status is already sent.
+- **Tested.** A zero-byte object and a start beyond the end are now cases of `publicroute.TestPublicRange`. `If-Unmodified-Since` and several validators at once stay untested.
 
 ### 7. Copy, move and metadata PATCH (Phase 2)
 
