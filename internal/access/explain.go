@@ -75,11 +75,11 @@ func (p *Policy) Explain(k key.Key, generated bool) string {
 		if !ev.PublicCacheTTL.Set {
 			line("public_cache_ttl", "no-store", "no rule sets it")
 		} else {
-			src := p.ceilingSource(ev.PublicCacheTTL, func(r compiled) string { return fmtTTL(*r.PublicCacheTTL) })
+			src := p.ceilingSource(ev.PublicCacheTTL, func(r compiled) string { return fmtCacheTTL(*r.PublicCacheTTL) })
 			if eff.Visibility != backend.Public {
 				src += " (applies only while public)"
 			}
-			line("public_cache_ttl", fmtTTL(ev.PublicCacheTTL.Value), src)
+			line("public_cache_ttl", fmtCacheTTL(ev.PublicCacheTTL.Value), src)
 		}
 	}
 	if ev.SignedURLMaxTTL.Set {
@@ -101,12 +101,16 @@ func (p *Policy) Explain(k key.Key, generated bool) string {
 			p.ceilingSource(ev.PresignDirect, func(r compiled) string { return strconv.FormatBool(*r.PresignDirect) }))
 	}
 
+	// The public line gives the engine's first reason (publicBlock).
 	switch {
 	case pubClass == backend.ClassSensitive:
+		// Never is permanent: removing a ceiling would not help.
 		line("public", "never", "class sensitive")
-	case pubClass == backend.ClassPII && !generated:
+	case errors.Is(block, ErrVisibilityAboveCeiling):
+		line("public", "refused", p.clampReason(ev, block))
+	case errors.Is(block, ErrPublicPIINeedsOpaqueKey):
 		line("public", "refused", "pii needs a generated key")
-	case pubClass == backend.ClassPII && block == nil:
+	case pubClass == backend.ClassPII:
 		line("public", "allowed", "generated key; hardened serving")
 	}
 	return b.String()
@@ -188,6 +192,15 @@ func (p *Policy) ceilingSource(s interface{ ruleNumbers() []int }, val func(comp
 }
 
 func (s Setting[T]) ruleNumbers() []int { return s.Rules }
+
+// fmtCacheTTL is fmtTTL for public_cache_ttl: the public route sends no-store
+// below one second, so that is what is printed.
+func fmtCacheTTL(d time.Duration) string {
+	if d < time.Second {
+		return "no-store"
+	}
+	return fmtTTL(d)
+}
 
 // fmtTTL is a compact duration: 10m, 1h30m, 45s. Zero is no-store.
 func fmtTTL(d time.Duration) string {

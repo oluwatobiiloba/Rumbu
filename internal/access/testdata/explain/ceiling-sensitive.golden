@@ -1,0 +1,7 @@
+key             a/x
+rules matched   1  a/**                 prefix "a/"
+visibility      private      store default
+max_visibility  private      rule 1
+classification  sensitive    rule 1; stamped on write
+presign_direct  none         class sensitive
+public          never        class sensitive

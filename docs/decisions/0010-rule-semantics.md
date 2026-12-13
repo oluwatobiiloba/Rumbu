@@ -197,6 +197,7 @@ rules matched   1  public/**            prefix "public/"
 visibility      private      rule 2 (14) over rule 1 (7)
 max_visibility  private      rule 2
 classification  pii          derived (private, auto); not stamped
+public          refused      max_visibility private (rule 2)
 ```
 
 **`public/ids/a.png`** matches rules 1 and 3. Rule 1 is the only visibility setter, so the default is `public`. Rule 3 stamps `pii`, and the key is caller-chosen, so `public` is illegal and the default is clamped to `private` (section 3). A caller asking for `public` explicitly would get `409 public_pii_needs_opaque_key`.

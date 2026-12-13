@@ -4,3 +4,4 @@ rules matched   1  public/**            prefix "public/"
 visibility      private      rule 2 (14) over rule 1 (7)
 max_visibility  private      rule 2
 classification  pii          derived (private, auto); not stamped
+public          refused      max_visibility private (rule 2)
