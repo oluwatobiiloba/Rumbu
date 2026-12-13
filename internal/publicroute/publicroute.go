@@ -202,6 +202,10 @@ func (q *request) fail(err error) {
 		notFound(q.w)
 		return
 	}
+	if q.r.Context().Err() != nil {
+		unavailable(q.w) // the client left: nothing to log.
+		return
+	}
 	attrs := []slog.Attr{slog.String("request_id", q.h.requestID(q.r)), slog.String("code", "backend_unavailable")}
 	var be *backend.Error
 	if errors.As(err, &be) {
@@ -300,6 +304,10 @@ func (q *request) serveRanged() {
 	ranged := false
 	var start, end int64
 	br, res := transfer.ParseRange(q.r.Header.Get("Range"))
+	ir, hasIR := q.r.Header["If-Range"]
+	if hasIR && !transfer.IfRangeMatches(ir[0], info.ETag, info.LastModified) {
+		res = transfer.RangeNone // a stale If-Range means a full 200, before any 416 (RFC 9110 13.1.5).
+	}
 	switch res {
 	case transfer.RangeUnsatisfiable:
 		writeEmpty(q.w, http.StatusRequestedRangeNotSatisfiable, info.Size)
@@ -310,11 +318,8 @@ func (q *request) serveRanged() {
 			writeEmpty(q.w, http.StatusRequestedRangeNotSatisfiable, info.Size)
 			return
 		}
-		ir, hasIR := q.r.Header["If-Range"]
-		if !hasIR || transfer.IfRangeMatches(ir[0], info.ETag, info.LastModified) {
-			ranged, start, end = true, s, e
-			opts.Range = "bytes=" + strconv.FormatInt(s, 10) + "-" + strconv.FormatInt(e, 10)
-		}
+		ranged, start, end = true, s, e
+		opts.Range = "bytes=" + strconv.FormatInt(s, 10) + "-" + strconv.FormatInt(e, 10)
 	case transfer.RangeNone:
 	}
 	obj, err := q.be.Get(q.r.Context(), q.k, opts)

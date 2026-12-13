@@ -35,6 +35,7 @@ type hookBE struct {
 	beforeGet func()
 	panicOn   string
 	bodyErr   error
+	tweak     func(*backend.Object)
 }
 
 func (h *hookBE) Head(ctx context.Context, k key.Key, c backend.Conditions) (backend.ObjectInfo, error) {
@@ -54,6 +55,9 @@ func (h *hookBE) Get(ctx context.Context, k key.Key, o backend.GetOptions) (*bac
 	obj, err := h.Backend.Get(ctx, k, o)
 	if err == nil && h.bodyErr != nil {
 		obj.Body = io.NopCloser(errReader{h.bodyErr})
+	}
+	if err == nil && h.tweak != nil {
+		h.tweak(obj)
 	}
 	return obj, err
 }
@@ -632,4 +636,92 @@ func hits(t *testing.T, m *obs.Metrics) float64 {
 	}
 	t.Fatal("metric not registered")
 	return 0
+}
+
+func TestNegativeCacheWithoutSecret(t *testing.T) {
+	r := newRig(t, opts{ttl: time.Minute})
+	r.put(t, "pub", "x", "text/plain", pub(backend.ClassNone))
+	key.Init(nil)
+	t.Cleanup(func() { key.Init([]byte("publicroute-test-secret-0123456789")) })
+	assertFixed(t, "missing a", r.do("GET", "/p/s/gone-a"), 404, want404)
+	assertFixed(t, "missing b", r.do("GET", "/p/s/gone-b"), 404, want404)
+	if w := r.do("GET", "/p/s/pub"); w.Code != 200 || w.Body.String() != "x" {
+		t.Errorf("public object after 404s: %d %q", w.Code, w.Body.String())
+	}
+	if r.h.neg.c.Len() != 0 {
+		t.Error("cache filled without a secret")
+	}
+}
+
+func TestStaleIfRangeBeforeUnsatisfiable(t *testing.T) {
+	r := newRig(t, opts{})
+	r.put(t, "o", "0123456789", "text/plain", pub(backend.ClassNone))
+	etag := r.do("GET", "/p/s/o").Header().Get("ETag")
+	w := r.do("GET", "/p/s/o", "Range", "bytes=100-", "If-Range", `"stale"`)
+	if w.Code != 200 || w.Body.String() != "0123456789" {
+		t.Errorf("stale: %d %q", w.Code, w.Body.String())
+	}
+	w = r.do("GET", "/p/s/o", "Range", "bytes=100-", "If-Range", etag)
+	if w.Code != 416 || w.Header().Get("Content-Range") != "bytes */10" {
+		t.Errorf("matching: %d %v", w.Code, w.Header())
+	}
+	w = r.do("GET", "/p/s/o", "Range", "bytes=-0", "If-Range", `"stale"`)
+	if w.Code != 200 {
+		t.Errorf("bytes=-0 stale: %d", w.Code)
+	}
+}
+
+func TestIfRangeWithoutRange(t *testing.T) {
+	r := newRig(t, opts{})
+	r.put(t, "o", "0123456789", "text/plain", pub(backend.ClassNone))
+	for _, v := range []string{`"stale"`, r.do("GET", "/p/s/o").Header().Get("ETag")} {
+		w := r.do("GET", "/p/s/o", "If-Range", v)
+		if w.Code != 200 || w.Body.String() != "0123456789" || w.Header().Get("Content-Length") != "10" ||
+			w.Header().Get("Content-Range") != "" {
+			t.Errorf("If-Range %q: %d %q %v", v, w.Code, w.Body.String(), w.Header())
+		}
+	}
+}
+
+func TestRangeMismatchFromBackend503(t *testing.T) {
+	r := newRig(t, opts{})
+	r.put(t, "o", "0123456789", "text/plain", pub(backend.ClassNone))
+	r.be.tweak = func(o *backend.Object) {
+		if o.Range != nil {
+			o.Range = &backend.ContentRange{Start: 1, End: 4, Total: 10}
+		}
+	}
+	w := r.do("GET", "/p/s/o", "Range", "bytes=0-3")
+	assertFixed(t, "mismatch", w, 503, want503)
+	r.be.tweak = func(o *backend.Object) { o.Range = nil }
+	assertFixed(t, "nil range", r.do("GET", "/p/s/o", "Range", "bytes=0-3"), 503, want503)
+}
+
+func TestShortBodyAborts(t *testing.T) {
+	r := newRig(t, opts{})
+	r.put(t, "o", "0123456789", "text/plain", pub(backend.ClassNone))
+	r.be.tweak = func(o *backend.Object) { o.Body = io.NopCloser(strings.NewReader("012")) }
+	defer func() {
+		if p := recover(); p != http.ErrAbortHandler { //nolint:errorlint // net/http compares by identity.
+			t.Fatalf("recovered %v, want ErrAbortHandler", p)
+		}
+	}()
+	r.do("GET", "/p/s/o")
+	t.Fatal("no panic")
+}
+
+func TestClientGoneLogsNothing(t *testing.T) {
+	r := newRig(t, opts{})
+	r.put(t, "o", "x", "text/plain", pub(backend.ClassNone))
+	r.mem.Fail("Get", context.Canceled)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	req := httptest.NewRequest("GET", "/p/s/o", nil).WithContext(ctx)
+	req.RemoteAddr = "192.0.2.1:1234"
+	w := httptest.NewRecorder()
+	r.h.ServeHTTP(w, req)
+	assertFixed(t, "gone", w, 503, want503)
+	if r.logs.Len() != 0 {
+		t.Errorf("logged: %s", r.logs.String())
+	}
 }

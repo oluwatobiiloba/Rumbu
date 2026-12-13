@@ -3,9 +3,12 @@ package publicroute
 import (
 	"testing"
 	"time"
+
+	"github.com/oluwatobiiloba/rumbu/internal/key"
 )
 
 func TestNegCacheUnit(t *testing.T) {
+	key.Init([]byte("negcache-test-secret"))
 	clk := &clock{t: time.Unix(1000, 0)}
 	c := newNegCache(time.Second, 2, clk.Now, nil)
 	c.add("a")

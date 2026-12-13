@@ -3,6 +3,7 @@ package publicroute
 import (
 	"time"
 
+	"github.com/oluwatobiiloba/rumbu/internal/key"
 	"github.com/oluwatobiiloba/rumbu/internal/lru"
 )
 
@@ -26,7 +27,7 @@ func newNegCache(ttl time.Duration, entries int, now func() time.Time, onHit fun
 
 // hit reports whether ref is cached and still fresh, and counts the hit.
 func (n *negCache) hit(ref string) bool {
-	if n == nil {
+	if n == nil || !key.HasSecret() {
 		return false
 	}
 	exp, ok := n.c.Get(ref)
@@ -44,7 +45,9 @@ func (n *negCache) hit(ref string) bool {
 }
 
 func (n *negCache) add(ref string) {
-	if n == nil {
+	// Without a secret every ref is the same constant: one entry would hide
+	// every object.
+	if n == nil || !key.HasSecret() {
 		return
 	}
 	n.c.Add(ref, n.now().Add(n.ttl))
