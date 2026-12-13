@@ -6,6 +6,7 @@
 - **Amended 2026-12-12 (alpha.2 compat run, Task 16):** the `CPUT-OBS` and `CP-ATTRS` results are recorded in section 7 (the `CPUT-OBS` note concerns section 1, the `CP-ATTRS` note section 2).
 - **Amended 2026-12-12 (R159):** conditional writes are adopted where the store honours them (section 1).
 - **Amended 2026-12-13 (R171, C12):** the public route's flow, as built, in section 6.
+- **Amended 2026-12-13 (alpha.3 compat run, Task 16):** the `PUB-TIMING` result on AWS and R2 (U7) is recorded in section 6.
 - **Related:** [Delivery plan](../delivery-plan.md) (Phase 0 "overwrite and copy") · [Architecture overview](../architecture/overview.md) (section 3 flows) · [ADR 0001](0001-classification-defaults-and-public-pii.md) · [ADR 0003](0003-write-only-intake-and-redacted-copies.md) · [ADR 0012](0012-tokens-and-key-ring.md) · [ADR 0013](0013-streaming.md) · [ADR 0017](0017-state-rule-and-errors.md) · spikes [S1](../spikes/S1-presign-signed-headers.md), [S2](../spikes/S2-conditional-responses.md), [S3](../spikes/S3-copy-to-self.md)
 
 ## Context
@@ -76,7 +77,7 @@ Chosen on garage and seaweedfs and re-checked on aws and r2 (S2 conclusion and r
 - **Multi-range and malformed Range** are answered by Rumbu (serve the full object with 200, or a local 416; policy is an S2-R5 test case, chosen at Phase 1).
 - **aws and r2 return `x-amz-meta-rumbu-visibility` on 304** while garage and seaweedfs do not (S2 real-provider findings). No rule depends on it, and a backend 304 is never relayed.
 - Not run: zero-byte objects, start-beyond-end ranges on large objects, `If-Unmodified-Since`, and several validators at once (S2 notes and Task 7 minors). These become Phase 1 tests.
-- The residual timing difference between an existing and a missing object's backend latency is not measured (S2 Range rule 5). **Amended 2026-12-13:** the local observation and the AWS and R2 measurement are recorded in the threat model (U7, sections 9 and 13).
+- The residual timing difference between an existing and a missing object's backend latency is not measured (S2 Range rule 5). **Amended 2026-12-13 (alpha.3 compat run, Task 16):** measured with `PUB-TIMING` (n=40 each, negative cache off, two runs per provider). On AWS and R2 a private key answered more slowly than a missing one in all four samples: by 7 to 58 ms at the median and 7 to 24 ms at the 90th percentile. The medians were 212 to 280 ms and include the round trip from the test workstation. One class varied by up to 50 ms between runs, so the size of the gap is not established, and its cause was not isolated. Equal call counts therefore do not remove a latency difference, and the oracle is not ruled out. The residual risk is the threat model's U7 (Low, open). The per-run figures are in the threat model, section 13, and in the [compat matrix](../compat/matrix.md).
 
 **Amended 2026-12-13 (R171, C12).** The route, as built:
 - **Order.** Rate limit (`429`); any method but GET, an unknown store, an invalid key or a reserved prefix (the fixed `404`); the negative cache (`404`); the backend call; effective visibility (`404`, cached); preconditions; Range; serve.

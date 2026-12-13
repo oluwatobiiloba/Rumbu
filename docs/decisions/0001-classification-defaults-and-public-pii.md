@@ -2,6 +2,7 @@
 
 - **Status:** Accepted, 2026-12-09 (accepted for scoping 2026-12-07). Locks in Phase 0.
 - **Amended 2026-12-13 (R157, R160, R166):** the exit-gate verification runs on AWS and R2, and B2 moves to the beta.1 gate (R157); public serving headers are made exact in section 4 (R166, C7); "public" means effectively public (R160, C1).
+- **Amended 2026-12-13 (alpha.3 compat run):** the exit-gate verification passed on AWS and R2 (Verification).
 - **Related:** [Delivery plan](../delivery-plan.md) · [PII and visibility](../architecture/pii-and-visibility.md)
 
 ## Context
@@ -96,6 +97,8 @@ For `pii` objects, explicit or derived:
 ## Verification (`0.1.0-alpha.3` exit gate, on AWS, R2 and B2)
 
 **Amended 2026-12-13 (R157, owner):** the alpha.3 gate runs on AWS and R2. B2 moves to the beta.1 gate; the b2 preset is unchanged. The cases are `HTTP-ZERO-1` (1), `HTTP-PUB-PII` (2 to 4), `HTTP-PUB-COPY` (5) and `HTTP-PUB-404` (6) in the compat suite.
+
+**Verified 2026-12-13 (alpha.3 compat run):** these four cases, with `HTTP-PUB-SERVE` and `HTTP-CANARY`, pass on AWS and R2 in both checksum modes, and on Garage and SeaweedFS. The results are in the [compat matrix](../compat/matrix.md).
 
 1. With zero rules, a private object never gets a provider-presigned GET; its reads are audited; its key is hashed in logs.
 2. With zero rules, an unclassified private object can be flipped to public and is then served as class `none`.
