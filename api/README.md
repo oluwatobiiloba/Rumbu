@@ -101,11 +101,11 @@ Where the ADRs are silent, the simplest option was chosen. These are the choices
    `201` too. Deleting a missing key is `204` (S3 semantics).
 10. **Listing parameters.** `delimiter` is a single character with no default (absent means flat); `order` is `asc` or
     `desc`; `limit` defaults to and is capped at 1,000. `next_cursor` is absent on the last page. Folder entries have
-    `kind: folder`. `include=access` is offered on list only, and answers `400 invalid_request` until alpha.3; one object's access state is read with `GET /v1/stores/{store}/access/{key}` (R36). The result is a nested `access` object ({`visibility`, `classification`, `classification_source`}); ADR 0001 lists only the last two, so the nesting and `visibility` are design calls. A `visibility` list filter and `max_downloads` are declared only to answer `400 requires_index` (ADR 0017 section 1).
+    `kind: folder`. `include=access` is offered on list only (alpha.3 serves it, C11); one object's access state is read with `GET /v1/stores/{store}/access/{key}` (R36). The result is a nested `access` object ({`visibility`, `classification`, `classification_source`}); ADR 0001 lists only the last two, so the nesting and `visibility` are design calls. A `visibility` list filter and `max_downloads` are declared only to answer `400 requires_index` (ADR 0017 section 1).
 11. **Copy semantics.** An existing destination is replaced. The ADRs are silent on this. The destination's visibility was first proposed as its rule default; alpha.2 fixes it as `private` (R98, ADR 0011 section 7). The same source and destination key is `400 invalid_request`, for copy and for move.
 12. **Batch delete.** Up to 1,000 keys (the S3 limit); partial failures are reported per key and the request still
     returns 200.
-13. **Public route.** `GET` only (no `HEAD`). The `412` and `416` bodies are empty (the ADRs give none).
+13. **Public route.** `GET` only (no `HEAD`; every other method gets the fixed `404`, C12). The `412` and `416` bodies are empty (the ADRs give none).
 14. **`/metrics`** has no authentication (owner decision R38, 2026-12-09); restrict it at the network.
 15. **Operator routes** have no 4xx response, and the Go test and a Redocly ignore entry exempt them. `/health` is
     `{"status":"ok"}`, `/ready` is `{"status":"ok|starting|draining","degraded":[...]}`, `/version` is `{"version":...}`.
@@ -128,8 +128,20 @@ The owner approved these with the Phase 2 plan. Without them the handlers would 
 - `copyObject` and `moveObject` gain `413` (user metadata over 2,048 bytes, or a body over 16 KiB) and `415` (a body that is not JSON).
 - `patchObjectMetadata` and `batchDeleteObjects` gain `415`.
 - `copyObject` and `moveObject` answer `400 invalid_request` when the source and destination key are the same.
-- `include=access` on `listObjects` answers `400 invalid_request` until alpha.3.
+- `include=access` on `listObjects` answered `400 invalid_request` in alpha.2; alpha.3 serves it (see below).
 - `Idempotency-Key` is accepted and ignored on every route that lists it (R82; call 20).
+
+## alpha.3 contract additions
+
+These are the Phase 3 calls (`calls.md`) that change the wire. Each is described in `openapi.yaml`.
+
+- **C7, public serving headers.** Every public `200`, `206` and `304` carries `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`; a `200` and a `206` also carry `Content-Type` and `Content-Length`. A public object of class `pii` adds `X-Robots-Tag: noindex, nofollow` and `Referrer-Policy: no-referrer`. `Cache-Control` is `no-store` unless a rule sets `public_cache_ttl` (class `none`: `public, max-age=<s>`; `internal` and `pii`: `private, max-age=<s>`).
+- **C12, public route flow.** `304` carries `ETag`, `Last-Modified` and `Cache-Control`. `412` and `416` have empty bodies, `Content-Length: 0`, `Cache-Control: no-store` and `X-Content-Type-Options`; the `416` adds `Content-Range: bytes */<size>`. Any method other than GET, an unknown store, an invalid key and a reserved key are the same fixed `404` as a private or missing object. A mid-stream failure closes the connection.
+- **Fixed bodies.** The `404`, `429` and `503` carry `Content-Type: application/problem+json`, `Cache-Control: no-store` and `Content-Length`, and nothing else from a middleware (no request-id header). The `429` adds `Retry-After: 1`.
+- **C11, `include=access`.** `listObjects` serves it: `limit` defaults to and is capped at 100, and each file entry has an `access` member.
+- **C9, access routes.** `getObjectAccess` (`objects:read`, not audited) and `patchObjectAccess` (`access:write`) are served; an unchanged state is still `200`.
+- **getObject and headObject.** Their `200`, `206` and `304` header lists now match what the code sends: `X-Content-Type-Options` and `Content-Security-Policy` on `200` and `206`, `Accept-Ranges` on `206`, and `Last-Modified` and `Cache-Control` on `304`; `headObject` also lists `Content-Type`, `Content-Disposition` and `Cache-Control`.
+- **C16.** Keys stay hashed in every log and audit line; the public route's access line carries the route pattern `/p/*` and no key.
 
 ## Where the ADRs overrode the plan
 

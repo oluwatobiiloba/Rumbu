@@ -2,16 +2,24 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
 
+	"github.com/oluwatobiiloba/rumbu/internal/access"
 	"github.com/oluwatobiiloba/rumbu/internal/auth"
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
 	"github.com/oluwatobiiloba/rumbu/internal/key"
 )
 
 const canary = "canary-7f3a9c2e"
+
+// canaryMail is the key of the brief: a file name that holds an address.
+const (
+	canaryMailKey = "kyc/canary-7f3a@example.com.pdf"
+	canaryMail    = "canary-7f3a"
+)
 
 func mustKey(t testing.TB, s string) key.Key {
 	t.Helper()
@@ -79,6 +87,81 @@ func TestCanaryNeverEscapes(t *testing.T) {
 	}
 	_, mb := hn.serve(http.MethodGet, "/metrics", "", "192.0.2.10:4000")
 	if strings.Contains(string(mb), canary) {
+		t.Error("metrics carry the canary")
+	}
+}
+
+// TestCanaryMailKeyNeverEscapes sends kyc/canary-7f3a@example.com.pdf through
+// the write, read, access, listing and public routes.
+func TestCanaryMailKeyNeverEscapes(t *testing.T) {
+	hn := newHarness(t)
+	hn.setRules(access.Rule{Match: "kyc/**", Class: backend.ClassPII})
+	authz := hn.publicKey()
+	var seen []resp
+	do := func(method, target string, body []byte, hdr ...string) resp {
+		r := hn.obj(method, target, body, hdr...)
+		seen = append(seen, r)
+		return r
+	}
+	target := objBase + canaryMailKey
+	do(http.MethodGet, pubBase+canaryMailKey, nil, "Authorization", "-") // public 404, missing
+	if r := hn.obj(http.MethodPut, target, []byte("x"), "Authorization", authz, "Rumbu-Visibility", "public"); r.Status != 409 {
+		t.Fatalf("public PUT = %d %s", r.Status, r.Body) // refused: a pii name needs an opaque key.
+	} else {
+		seen = append(seen, r)
+	}
+	if r := hn.obj(http.MethodPut, target, []byte("0123456789"), "Authorization", authz); r.Status != 201 {
+		t.Fatalf("PUT = %d %s", r.Status, r.Body)
+	}
+	do(http.MethodGet, target, nil, "Range", "bytes=0-3")
+	do(http.MethodGet, pubBase+canaryMailKey, nil, "Authorization", "-")                                      // private: 404
+	do(http.MethodGet, pubBase+canaryMailKey, nil, "Authorization", "-", "Range", "bytes=0-3")                // 404
+	do(http.MethodGet, pubBase+canaryMailKey, nil, "Authorization", "-", "If-None-Match", `"a"`)              // 404
+	do(http.MethodGet, accessBase+canaryMailKey, nil, "Authorization", authz)                                 // access GET
+	do(http.MethodPatch, accessBase+canaryMailKey, []byte(`{"visibility":"public"}`), "Authorization", authz, // 409
+		"Content-Type", "application/json")
+	do(http.MethodPatch, accessBase+canaryMailKey, []byte(`{"classification":"internal"}`), "Authorization", authz,
+		"Content-Type", "application/json")
+	do(http.MethodGet, "/v1/stores/files/objects?prefix=kyc/&include=access", nil, "Authorization", authz)
+	seen = seen[:len(seen)-1] // a listing names its keys by design.
+
+	// A flip under a generated key serves publicly.
+	cr := do(http.MethodPost, "/v1/stores/files/objects?prefix=kyc/", []byte("hello"), "Authorization", authz,
+		"Rumbu-Visibility", "public", "Content-Type", "text/plain")
+	if cr.Status != 201 {
+		t.Fatalf("create = %d %s", cr.Status, cr.Body)
+	}
+	seen = seen[:len(seen)-1] // the 201 body names the generated key by design.
+	var made struct {
+		Key string `json:"key"`
+	}
+	if err := json.Unmarshal(cr.Body, &made); err != nil || made.Key == "" {
+		t.Fatalf("create body %s", cr.Body)
+	}
+	if r := hn.obj(http.MethodGet, pubBase+made.Key, nil, "Authorization", "-"); r.Status != 200 || string(r.Body) != "hello" {
+		t.Fatalf("public GET of the generated key = %d %s", r.Status, r.Body)
+	}
+
+	for i, r := range seen {
+		if strings.Contains(string(r.Body), canaryMail) {
+			t.Errorf("response %d body carries the canary: %s", i, r.Body)
+		}
+		for n, v := range r.Header {
+			if strings.Contains(strings.Join(v, ","), canaryMail) {
+				t.Errorf("response %d header %s carries the canary", i, n)
+			}
+		}
+	}
+	for name, s := range map[string]string{"log": hn.logs.String(), "audit": hn.audit.String()} {
+		if strings.Contains(s, canaryMail) || strings.Contains(s, "example.com") {
+			t.Errorf("%s carries the canary", name)
+		}
+		if s == "" {
+			t.Errorf("%s is empty: the test saw nothing", name)
+		}
+	}
+	_, mb := hn.serve(http.MethodGet, "/metrics", "", "192.0.2.10:4000")
+	if strings.Contains(string(mb), canaryMail) {
 		t.Error("metrics carry the canary")
 	}
 }

@@ -126,6 +126,7 @@ func (s *server) patchObjectAccess(w http.ResponseWriter, r *http.Request) {
 	rec := s.objRecord(r, o, audit.EventAccessChange, audit.OutcomeAllow, "")
 	rec.ObjectID, rec.Class, rec.Visibility = res.Meta.ID, res.Eff.Class.String(), res.Eff.Visibility.String()
 	s.audit.Emit(rec)
+	s.forgetPublic(o.store, o.k, res.Eff.Visibility)
 
 	out, err := accessInfoJSON(res.Eff)
 	if err != nil {

@@ -28,6 +28,7 @@ import (
 	"github.com/oluwatobiiloba/rumbu/internal/listing"
 	"github.com/oluwatobiiloba/rumbu/internal/netx"
 	"github.com/oluwatobiiloba/rumbu/internal/obs"
+	"github.com/oluwatobiiloba/rumbu/internal/publicroute"
 	"github.com/oluwatobiiloba/rumbu/internal/transfer"
 )
 
@@ -234,6 +235,9 @@ func serve(ctx context.Context, environ []string, configFile string, stdout, std
 		Metrics: m, Readiness: ready, Version: version, Listing: listSvc,
 		Timeouts: httpapi.Timeouts(cfg.Server.Timeouts),
 		ClientIP: clientip.New(cfg.Server.TrustedProxies, cfg.Server.ClientIPHeader),
+		Public: publicroute.Settings{
+			RateLimit: cfg.Public.RateLimit, NegativeTTL: cfg.Public.NegativeTTL, NegativeEntries: cfg.Public.NegativeEntries,
+		},
 	})}
 	srv := &http.Server{
 		Handler:           handler,

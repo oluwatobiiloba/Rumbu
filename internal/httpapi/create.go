@@ -100,6 +100,7 @@ func (s *server) createObject(w http.ResponseWriter, r *http.Request) {
 	rec := s.objRecord(r, o, audit.EventObjectWrite, audit.OutcomeAllow, "")
 	rec.ObjectID, rec.Class, rec.Visibility = res.Meta.ID, res.Class.String(), res.Visibility.String()
 	s.audit.Emit(rec)
+	s.forgetPublic(o.store, k, res.Visibility)
 
 	if res.Info.ContentType == "" {
 		res.Info.ContentType = contentType

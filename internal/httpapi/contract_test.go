@@ -31,6 +31,8 @@ import (
 	"github.com/oluwatobiiloba/rumbu/internal/key"
 	"github.com/oluwatobiiloba/rumbu/internal/listing"
 	"github.com/oluwatobiiloba/rumbu/internal/obs"
+	"github.com/oluwatobiiloba/rumbu/internal/publicroute"
+	"github.com/oluwatobiiloba/rumbu/internal/ratelimit"
 	"github.com/oluwatobiiloba/rumbu/internal/transfer"
 )
 
@@ -76,6 +78,7 @@ type harness struct {
 	entries  []auth.Entry
 	limits   transfer.Limits
 	policies map[string]*access.Policy
+	public   publicroute.Settings
 }
 
 func newHarness(t *testing.T) *harness {
@@ -97,6 +100,10 @@ func newHarness(t *testing.T) *harness {
 		}},
 	}
 	hn.limits.AcquireWait = 50 * time.Millisecond
+	hn.public = publicroute.Settings{
+		RateLimit:   ratelimit.Config{PerSecond: 1000, Burst: 1000, Clients: 100},
+		NegativeTTL: 5 * time.Second, NegativeEntries: 100,
+	}
 	hn.ready = NewReadiness(map[string]Checker{"files": hn.mem}, func(store string, degraded bool) {
 		val := 0.0
 		if degraded {
@@ -147,6 +154,7 @@ func (hn *harness) rebuild() {
 		Readiness: hn.ready,
 		Version:   "0.0.0-test",
 		Policies:  hn.policies,
+		Public:    hn.public,
 	}
 	hn.h = New(hn.deps)
 }
@@ -322,7 +330,7 @@ func checkProblemResponse(t *testing.T, resp reply, body []byte) {
 	}
 	_, hasRetry := resp.Header["Retry-After"]
 	// backend_unavailable carries Retry-After only when the store throttled.
-	if want := m["code"] == "budget_exhausted"; hasRetry != want && (!hasRetry || m["code"] != "backend_unavailable") {
+	if want := m["code"] == "budget_exhausted" || m["code"] == "rate_limited"; hasRetry != want && (!hasRetry || m["code"] != "backend_unavailable") {
 		t.Errorf("Retry-After present = %v, want %v for code %v", hasRetry, want, m["code"])
 	}
 	if hasRetry && resp.Header.Get("Retry-After") != "1" {

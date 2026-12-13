@@ -213,7 +213,6 @@ func TestAuthenticatedObjectRouteReachesHandler(t *testing.T) {
 //
 //nolint:gosec // operation ids and release names, not credentials.
 var notYetImplemented = map[string]string{
-	"getPublicObject":      "0.1.0-alpha.3",
 	"presignPut":           "0.1.0-beta.1",
 	"presignGet":           "0.1.0-beta.1",
 	"createMultipart":      "0.1.0-beta.1",
@@ -240,6 +239,14 @@ func TestRoutesMatchSpec(t *testing.T) {
 	hn := newHarness(t)
 	registered := map[string]bool{}
 	err := chi.Walk(hn.h.(chi.Routes), func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+		if route == "/p/*" {
+			// One handler takes every method and answers all but GET with the
+			// fixed 404 itself, so only GET is a spec operation.
+			if method != http.MethodGet {
+				return nil
+			}
+			route = "/p/{store}/{key}"
+		}
 		route = strings.Replace(route, "/*", "/{key}", 1)
 		id, ok := specOps[method+" "+route]
 		if !ok {
@@ -258,8 +265,8 @@ func TestRoutesMatchSpec(t *testing.T) {
 	if !registered["headObject"] {
 		t.Error("HEAD is not matched to headObject")
 	}
-	if len(notYetImplemented) != 11 {
-		t.Fatalf("notYetImplemented has %d entries, want 11", len(notYetImplemented))
+	if len(notYetImplemented) != 10 {
+		t.Fatalf("notYetImplemented has %d entries, want 10", len(notYetImplemented))
 	}
 	specIDs := map[string]bool{}
 	for _, id := range specOps {

@@ -14,8 +14,10 @@ import (
 	"github.com/oluwatobiiloba/rumbu/internal/auth"
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
 	"github.com/oluwatobiiloba/rumbu/internal/clientip"
+	"github.com/oluwatobiiloba/rumbu/internal/key"
 	"github.com/oluwatobiiloba/rumbu/internal/listing"
 	"github.com/oluwatobiiloba/rumbu/internal/obs"
+	"github.com/oluwatobiiloba/rumbu/internal/publicroute"
 	"github.com/oluwatobiiloba/rumbu/internal/transfer"
 )
 
@@ -41,6 +43,8 @@ type Deps struct {
 	// ClientIP resolves the client address. The zero value uses the socket
 	// address only and never reads a forwarding header.
 	ClientIP clientip.Resolver
+	// Public holds the public route's rate limit and negative cache.
+	Public publicroute.Settings
 }
 
 type server struct {
@@ -57,6 +61,15 @@ type server struct {
 	timeouts   Timeouts
 	listing    *listing.Service
 	clientAddr clientip.Resolver
+	public     *publicroute.Handler
+}
+
+// forgetPublic drops the public route's negative-cache entry for an object a
+// write or flip on this replica just left public (C14).
+func (s *server) forgetPublic(store string, k key.Key, v backend.Visibility) {
+	if v == backend.Public {
+		s.public.Forget(store, k)
+	}
 }
 
 // policy returns the access policy of a store.
@@ -78,6 +91,11 @@ func newServer(d Deps) *server {
 	if s.newID == nil {
 		s.newID = newV7
 	}
+	s.public = publicroute.New(publicroute.Deps{
+		Stores: d.Stores, Policies: d.Policies, Settings: d.Public, ClientIP: d.ClientIP,
+		Audit: d.Audit, Log: d.Log, Metrics: d.Metrics, WriteIdle: s.timeouts.WriteIdle,
+		RequestID: requestIDFrom,
+	})
 	return s
 }
 
@@ -98,6 +116,11 @@ func New(d Deps) http.Handler {
 	r.Get("/ready", s.ready)
 	r.Get("/version", s.versionInfo)
 	r.Method(http.MethodGet, "/metrics", s.metricsHandler())
+
+	// The public route is anonymous and streams like getObject: no route
+	// timeout, WriteIdle bounds each write. It parses the whole path itself,
+	// so it is mounted without stripping the prefix (C7, C12).
+	r.Handle("/p/*", s.public)
 
 	r.Group(func(r chi.Router) {
 		r.Use(s.authn)
