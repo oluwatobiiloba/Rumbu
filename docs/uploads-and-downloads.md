@@ -79,7 +79,7 @@ The access PATCH (`PATCH /v1/stores/{store}/access/{key}`) follows the same orde
 
 Two things to know:
 
-- The HEAD at step 10 is the one store call that precedes the access decision. A PUT that asks for `public` costs that HEAD, then gets `409 visibility_above_ceiling`. A generated key skips the HEAD, so `createObject` makes no store call before the body.
+- The HEAD at step 10 is the one store call that precedes the post-HEAD `409`s of step 11. A refusal from config alone, such as `409 visibility_above_ceiling` from a `max_visibility` rule, is answered at step 8a before it, with no store call. A generated key skips the HEAD, so `createObject` makes no store call before the body.
 - Steps 8a to 11 run before the first byte of the body is read. For a form, the fields (step 4) have already been read by then.
 
 ### Single PUT or multipart
