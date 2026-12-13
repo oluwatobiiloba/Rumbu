@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"net/netip"
 	"strconv"
 	"time"
 
@@ -205,15 +204,15 @@ func (s *server) metrics(next http.Handler) http.Handler {
 	})
 }
 
-// clientIP is the audit form of the peer address. Alpha.1 reads RemoteAddr
-// only and never trusts X-Forwarded-For or Forwarded. An IPv4-mapped IPv6
-// address is unmapped first, so ::ffff:a.b.c.d hashes as a.b.c.d.
+// clientIP is the audit form of the client address, as resolved by
+// Deps.ClientIP: the socket peer, or the forwarded address when the peer is
+// a trusted proxy. It is "" when the peer address does not parse.
 func (s *server) clientIP(r *http.Request) string {
-	ap, err := netip.ParseAddrPort(r.RemoteAddr)
-	if err != nil {
+	a := s.clientAddr.Addr(r)
+	if !a.IsValid() {
 		return ""
 	}
-	return s.audit.ClientIP(ap.Addr().Unmap())
+	return s.audit.ClientIP(a)
 }
 
 // headerWritten reports whether the response status has been sent.

@@ -13,6 +13,7 @@ import (
 	"github.com/oluwatobiiloba/rumbu/internal/audit"
 	"github.com/oluwatobiiloba/rumbu/internal/auth"
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
+	"github.com/oluwatobiiloba/rumbu/internal/clientip"
 	"github.com/oluwatobiiloba/rumbu/internal/listing"
 	"github.com/oluwatobiiloba/rumbu/internal/obs"
 	"github.com/oluwatobiiloba/rumbu/internal/transfer"
@@ -37,21 +38,25 @@ type Deps struct {
 	Listing *listing.Service
 	// NewID returns a fresh request id. Nil means a UUIDv7.
 	NewID func() string
+	// ClientIP resolves the client address. The zero value uses the socket
+	// address only and never reads a forwarding header.
+	ClientIP clientip.Resolver
 }
 
 type server struct {
-	stores    map[string]backend.Backend
-	policies  map[string]*access.Policy
-	verifier  *auth.Verifier
-	transfer  *transfer.Service
-	audit     *audit.Logger
-	log       *slog.Logger
-	m         *obs.Metrics
-	readiness *Readiness
-	version   string
-	newID     func() string
-	timeouts  Timeouts
-	listing   *listing.Service
+	stores     map[string]backend.Backend
+	policies   map[string]*access.Policy
+	verifier   *auth.Verifier
+	transfer   *transfer.Service
+	audit      *audit.Logger
+	log        *slog.Logger
+	m          *obs.Metrics
+	readiness  *Readiness
+	version    string
+	newID      func() string
+	timeouts   Timeouts
+	listing    *listing.Service
+	clientAddr clientip.Resolver
 }
 
 // policy returns the access policy of a store.
@@ -68,7 +73,7 @@ func newServer(d Deps) *server {
 	s := &server{
 		stores: d.Stores, policies: d.Policies, verifier: d.Verifier, transfer: d.Transfer, audit: d.Audit, log: d.Log,
 		m: d.Metrics, readiness: d.Readiness, version: d.Version, newID: d.NewID,
-		timeouts: d.Timeouts.withDefaults(), listing: d.Listing,
+		timeouts: d.Timeouts.withDefaults(), listing: d.Listing, clientAddr: d.ClientIP,
 	}
 	if s.newID == nil {
 		s.newID = newV7

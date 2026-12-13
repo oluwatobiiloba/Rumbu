@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/netip"
 	"sort"
 	"strings"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/oluwatobiiloba/rumbu/internal/access"
 	"github.com/oluwatobiiloba/rumbu/internal/auth"
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
+	"github.com/oluwatobiiloba/rumbu/internal/ratelimit"
 )
 
 // Config is the loaded configuration.
@@ -27,6 +29,7 @@ type Config struct {
 	Log      Log
 	Audit    Audit
 	Transfer Transfer
+	Public   Public
 	Stores   map[string]Store
 	// APIKeys is keyed by entry name.
 	APIKeys map[string]auth.Entry
@@ -40,6 +43,20 @@ type Server struct {
 	AllowPlainHTTP              bool
 	DrainDelay, ShutdownTimeout time.Duration
 	Timeouts                    Timeouts
+	// TrustedProxies are the peers whose ClientIPHeader is believed. Each
+	// prefix is masked.
+	TrustedProxies []netip.Prefix
+	// ClientIPHeader names the header read from a trusted peer.
+	ClientIPHeader string
+}
+
+// Public holds the public route's settings.
+type Public struct {
+	RateLimit ratelimit.Config
+	// NegativeTTL is how long a missing or private answer is remembered; 0
+	// disables the negative cache.
+	NegativeTTL     time.Duration
+	NegativeEntries int
 }
 
 // Timeouts are the per-route deadlines. WriteIdle is the GET write-idle
@@ -149,12 +166,16 @@ func Load(s Sources) (*Config, []string, error) {
 	l := &loader{
 		cfg: &Config{
 			Server: Server{
-				Addr: ":8080", ShutdownTimeout: 20 * time.Second,
+				Addr: ":8080", ShutdownTimeout: 20 * time.Second, ClientIPHeader: "X-Forwarded-For",
 				Timeouts: Timeouts{List: 30 * time.Second, Object: 30 * time.Second, Copy: 5 * time.Minute, BatchDelete: 2 * time.Minute, WriteIdle: 60 * time.Second},
 			},
 			Log:      Log{Level: slog.LevelInfo},
 			Audit:    Audit{Replica: s.Hostname},
 			Transfer: Transfer{BufferBudgetMiB: 64, MaxConcurrentUploads: 16, PartReadTimeout: 60 * time.Second},
+			Public: Public{
+				RateLimit:   ratelimit.Config{PerSecond: 50, Burst: 100, Clients: 10000},
+				NegativeTTL: 5 * time.Second, NegativeEntries: 10000,
+			},
 		},
 		stores:    map[string]*storePart{},
 		keys:      map[string]*keyPart{},

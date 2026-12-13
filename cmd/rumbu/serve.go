@@ -21,6 +21,7 @@ import (
 	"github.com/oluwatobiiloba/rumbu/internal/auth"
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
 	"github.com/oluwatobiiloba/rumbu/internal/backend/s3"
+	"github.com/oluwatobiiloba/rumbu/internal/clientip"
 	"github.com/oluwatobiiloba/rumbu/internal/config"
 	"github.com/oluwatobiiloba/rumbu/internal/httpapi"
 	"github.com/oluwatobiiloba/rumbu/internal/key"
@@ -232,6 +233,7 @@ func serve(ctx context.Context, environ []string, configFile string, stdout, std
 		Stores: stores, Policies: policies, Verifier: verifier, Transfer: svc, Audit: aud, Log: log,
 		Metrics: m, Readiness: ready, Version: version, Listing: listSvc,
 		Timeouts: httpapi.Timeouts(cfg.Server.Timeouts),
+		ClientIP: clientip.New(cfg.Server.TrustedProxies, cfg.Server.ClientIPHeader),
 	})}
 	srv := &http.Server{
 		Handler:           handler,

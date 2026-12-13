@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/oluwatobiiloba/rumbu/internal/clientip"
 	"github.com/oluwatobiiloba/rumbu/internal/key"
 )
 
@@ -369,5 +371,34 @@ func TestRecovererGives500(t *testing.T) {
 	_ = json.Unmarshal(body, &p)
 	if resp.StatusCode != 500 || p.Code != "internal" || strings.Contains(p.Detail, "boom") {
 		t.Errorf("%d %s", resp.StatusCode, body)
+	}
+}
+
+func TestAuditClientIPBehindProxy(t *testing.T) {
+	hn := newHarness(t)
+	hn.deps.ClientIP = clientip.New([]netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}, "X-Forwarded-For")
+	hn.h = New(hn.deps)
+	ipOf := func(remote, xff string) string {
+		hn.audit.Reset()
+		hn.logs.Reset()
+		r := newReq(http.MethodGet, "/v1/stores/files/objects/a", remote)
+		r.Header.Set("X-Forwarded-For", xff)
+		serveReq(hn.h, r)
+		var l struct {
+			ClientIP string `json:"client_ip"`
+		}
+		if err := json.Unmarshal([]byte(strings.TrimSpace(hn.audit.String())), &l); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(hn.audit.String()+hn.logs.String(), "203.0.113.9") {
+			t.Error("a raw client address was logged")
+		}
+		return l.ClientIP
+	}
+	if got, want := ipOf("10.0.0.2:1", "203.0.113.9, 10.0.0.7"), key.Sum("ip|203.0.113.9"); got != want {
+		t.Errorf("trusted peer: got %q want %q", got, want)
+	}
+	if got, want := ipOf("198.51.100.1:1", "203.0.113.9"), key.Sum("ip|198.51.100.1"); got != want {
+		t.Errorf("untrusted peer: got %q want %q", got, want)
 	}
 }
