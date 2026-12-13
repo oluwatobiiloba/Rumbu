@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -242,11 +243,22 @@ func httpPub404(t *testing.T, e *httpEnv) {
 		{"private", base + "private"},
 		{"stamped Public", base + "stamped-Public"},
 		{"public with class PII", base + "public-PII"},
+		{"public pii under a caller key", base + "public-pii-caller"},
+		{"public sensitive", base + "public-sensitive"},
 	}
+	control := base + "public-control"
 	e.sdkPut(t, objects[1].key, "text/plain", nil, content)
 	e.putWith(t, objects[2].key, "text/plain", content, nil)
 	e.sdkPut(t, objects[3].key, "text/plain", map[string]string{"rumbu-visibility": "Public", "rumbu-v": "1"}, content)
 	e.sdkPut(t, objects[4].key, "text/plain", map[string]string{"rumbu-visibility": "public", "rumbu-classification": "PII", "rumbu-v": "1"}, content)
+	e.sdkPut(t, objects[5].key, "text/plain", map[string]string{"rumbu-visibility": "public", "rumbu-classification": "pii", "rumbu-v": "1"}, content)
+	e.sdkPut(t, objects[6].key, "text/plain", map[string]string{"rumbu-visibility": "public", "rumbu-classification": "sensitive", "rumbu-v": "1"}, content)
+	// The positive control: an SDK-planted object that is legally public is
+	// served, so the 404s above are not an artefact of how the objects are planted.
+	e.sdkPut(t, control, "text/plain", map[string]string{"rumbu-visibility": "public", "rumbu-classification": "none", "rumbu-v": "1"}, content)
+	if g := e.pub(t, control, nil); g.status != http.StatusOK || string(g.body) != content {
+		t.Errorf("the SDK-planted public control: status %d, body match %v, want 200 and its body", g.status, string(g.body) == content)
+	}
 
 	variants := []struct {
 		name string
@@ -483,6 +495,17 @@ func httpPubCopy(t *testing.T, e *httpEnv) {
 	e.wantProblem(t, "flip of the ruled copy", e.patchAccess(t, base+"ruled-dst", map[string]string{"visibility": "public"}),
 		http.StatusConflict, "public_pii_needs_opaque_key")
 
+	// The reverse: an unstamped object from outside any rule, copied into a rule
+	// subtree, takes the destination's rule class. The source reads "object", not
+	// "rule", because the copy stamped the rule's class at the destination (an
+	// unstamped destination would read "rule").
+	plain := base + "into-rule-src"
+	e.sdkPut(t, plain, "text/plain", nil, "plain")
+	e.wantAccess(t, "unruled source", plain, "private", "pii", "default")
+	intoRule := testKey(t, "pubrule/"+newUUID(t))
+	cp("copy into a rule subtree", plain, intoRule)
+	e.wantAccess(t, "copy into a rule subtree", intoRule, "private", "pii", "object")
+
 	// A move carries it too, and the source is gone.
 	put(base+"move-src", "pii")
 	sweep(t, e.target, base+"move-dst")
@@ -519,6 +542,11 @@ func httpZero1(t *testing.T, e *httpEnv) {
 	}
 	if line["class"] != "pii" || line["outcome"] != "allow" {
 		t.Errorf("the object.read line has class %v and outcome %v, want pii and allow", line["class"], line["outcome"])
+	}
+	// End on an audited delete, so every earlier line has landed before the check.
+	e.want(t, "DELETE", e.call(t, http.MethodDelete, e.objectPath(k), nil, nil), http.StatusNoContent)
+	if !waitFor(func() bool { return e.auditSeen("object.delete", ref) }) {
+		t.Fatalf("no object.delete audit line carries the key's hash")
 	}
 	for stream, c := range map[string]*capture{"stdout": e.srv.stdout, "stderr": e.srv.stderr} {
 		if c.contains(name) {
@@ -669,7 +697,7 @@ func httpListAccess(t *testing.T, e *httpEnv) {
 	}
 
 	folded, _ := walk("&delimiter=%2F", 100)
-	var folders int
+	var folders, files int
 	for _, en := range folded {
 		switch en.Kind {
 		case "folder":
@@ -678,14 +706,49 @@ func httpListAccess(t *testing.T, e *httpEnv) {
 				t.Errorf("a folder has an access member")
 			}
 		case "file":
+			files++
 			if en.Access == nil {
 				t.Errorf("%s: a file has no access member", strings.TrimPrefix(en.Key, base))
 			}
 		}
 	}
+	if files != 5 {
+		t.Errorf("the folder view has %d files, want 5", files)
+	}
 	if folders != 1 {
 		t.Errorf("the folder view has %d folders, want 1", folders)
 	}
+}
+
+// dropKeyFields removes the members of a response that carry a key by design:
+// key, source_key, destination_key and the batch-delete list of deleted keys,
+// wherever they sit.
+func dropKeyFields(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		for _, n := range []string{"key", "source_key", "destination_key", "deleted"} {
+			delete(x, n)
+		}
+		for n, c := range x {
+			x[n] = dropKeyFields(c)
+		}
+	case []any:
+		for i, c := range x {
+			x[i] = dropKeyFields(c)
+		}
+	}
+	return v
+}
+
+// auditSeen reports whether the server's stdout holds an audit line of the
+// event for the key hash ref.
+func (e *httpEnv) auditSeen(event, ref string) bool {
+	for _, m := range e.srv.stdout.jsonLines() {
+		if m["event"] == event && m["key_hmac"] == ref {
+			return true
+		}
+	}
+	return false
 }
 
 // httpCanary is the exit gate's last clause: a key that carries a canary goes
@@ -752,10 +815,25 @@ func httpCanary(t *testing.T, e *httpEnv) {
 	add("batch-delete", e.call(t, http.MethodPost, "/v1/stores/"+e.target+"/batch-delete", jsonHdr,
 		e.jsonBody(t, map[string][]string{"keys": {kMove, kPub, kNever}})), true, false)
 	add("public GET after the delete", e.pub(t, kPub, nil), false, false)
+	// The last request is an audited delete: once its line is in the output,
+	// every earlier request's lines have landed too.
+	kFinal := dir + "final-" + canary
+	sweep(t, e.target, kFinal)
+	add("final PUT", e.call(t, http.MethodPut, e.objectPath(kFinal), map[string]string{"Content-Type": "text/plain"}, []byte("x")), true, false)
+	add("final DELETE", e.call(t, http.MethodDelete, e.objectPath(kFinal), nil, nil), false, false)
 
 	for _, s := range all {
 		if !s.byDesign && !s.isContent && strings.Contains(string(s.r.body), canary) {
 			t.Errorf("%s: the response body carries the canary", s.what)
+		}
+		if s.byDesign {
+			// Drop the members that hold a key on purpose; the rest must be clean.
+			var v any
+			if json.Unmarshal(s.r.body, &v) != nil {
+				t.Errorf("%s: the response body is not JSON", s.what)
+			} else if rest, err := json.Marshal(dropKeyFields(v)); err != nil || strings.Contains(string(rest), canary) {
+				t.Errorf("%s: the response body carries the canary outside its key members", s.what)
+			}
 		}
 		for n, vs := range s.r.header {
 			if strings.Contains(strings.Join(vs, ","), canary) {
@@ -764,11 +842,8 @@ func httpCanary(t *testing.T, e *httpEnv) {
 		}
 	}
 
-	// The batch-delete audits each key by hash; wait for the last one, so the
-	// check below does not run ahead of the output.
-	last := e.srv.logRef(e.target, kNever)
-	if !waitFor(func() bool { return e.srv.stdout.contains(last) }) {
-		t.Fatalf("the server's output never showed the last audited key's hash")
+	if !waitFor(func() bool { return e.auditSeen("object.delete", e.srv.logRef(e.target, kFinal)) }) {
+		t.Fatalf("the server's output never showed the last request's audit line")
 	}
 	for stream, c := range map[string]*capture{"stdout": e.srv.stdout, "stderr": e.srv.stderr} {
 		if c.contains(canary) {
