@@ -48,7 +48,7 @@ func imports(t *testing.T) map[string]map[string]bool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"key", "access", "backend", "backend/s3", "httpapi", "listing", "lru", "ratelimit", "clientip"} {
+	for _, want := range []string{"key", "access", "backend", "backend/s3", "httpapi", "listing", "lru", "ratelimit", "clientip", "publicroute"} {
 		if out[want] == nil {
 			t.Fatalf("the walk found no package internal/%s", want)
 		}
@@ -151,6 +151,16 @@ func TestImportBoundaries(t *testing.T) {
 			for p := range all[pkg] {
 				if p == "net/http" || p == "net" || p == "os" {
 					t.Errorf("internal/%s imports %s", pkg, p)
+				}
+			}
+		}
+	})
+
+	t.Run("publicroute stays below httpapi, config and listing", func(t *testing.T) {
+		for p := range all["publicroute"] {
+			for _, b := range []string{"httpapi", "config", "listing"} {
+				if p == modPath+b || strings.HasPrefix(p, modPath+b+"/") {
+					t.Errorf("internal/publicroute imports internal/%s", b)
 				}
 			}
 		}
