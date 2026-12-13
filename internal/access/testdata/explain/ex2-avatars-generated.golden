@@ -1,0 +1,6 @@
+key             avatars/0190f3a2-7c1b-7d2e-9a4f-3b5c6d7e8f90
+rules matched   2  avatars/**           prefix "avatars/"
+visibility      private      store default
+classification  pii          rule 2; stamped on write
+public_cache_ttl 10m         rule 2 (applies only while public)
+public          allowed      generated key; hardened serving

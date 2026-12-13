@@ -1,0 +1,6 @@
+key             public/ids/a.png
+rules matched   1  public/**            prefix "public/"
+                3  public/ids/**        prefix "public/ids/"
+visibility      private      rule 1 default "public", clamped: pii needs a generated key
+classification  pii          rule 3; stamped on write
+public          refused      pii needs a generated key

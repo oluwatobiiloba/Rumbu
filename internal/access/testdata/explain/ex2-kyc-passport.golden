@@ -1,0 +1,7 @@
+key             kyc/passport.jpg
+rules matched   3  kyc/**               prefix "kyc/"
+visibility      private      store default
+classification  sensitive    rule 3; stamped on write
+signed_url_max_ttl 5m        rule 3
+presign_direct  none         class sensitive
+public          never        class sensitive

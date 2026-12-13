@@ -1,0 +1,5 @@
+key             public/logo.png
+rules matched   1  public/**            prefix "public/"
+visibility      private      rule 1 default "public", clamped: pii needs a generated key
+classification  pii          store default (default_classification: pii); not stamped
+public          refused      pii needs a generated key

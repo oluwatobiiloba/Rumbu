@@ -1,0 +1,9 @@
+key             kyc/u1/scans/a.png
+rules matched   4  kyc/**               prefix "kyc/"
+                5  kyc/*/scans/**       prefix "kyc/"
+visibility      private      store default
+classification  sensitive    highest of rule 4 (sensitive), rule 5 (pii); stamped on write
+signed_url_max_ttl 5m        strictest of rule 4 (5m), rule 5 (15m)
+max_bytes       5MiB         strictest of rule 4 (20MiB), rule 5 (5MiB)
+presign_direct  none         class sensitive
+public          never        class sensitive

@@ -57,6 +57,14 @@ func parseProbeArgs(args []string) (cfgPath, store string, help, ok bool) {
 	return cfgPath, store, false, store != ""
 }
 
+// loadConfig reads the configuration from the environment and the optional
+// --config file, the way every command that needs it does.
+func loadConfig(cfgPath string, environ []string) (*config.Config, error) {
+	host, _ := os.Hostname()
+	cfg, _, err := config.Load(config.Sources{Environ: environ, ReadFile: os.ReadFile, Hostname: host, ConfigFile: cfgPath})
+	return cfg, err
+}
+
 func probe(ctx context.Context, args, environ []string, stdout, stderr io.Writer, hooks serveHooks) int {
 	cfgPath, store, help, ok := parseProbeArgs(args)
 	if help {
@@ -67,8 +75,7 @@ func probe(ctx context.Context, args, environ []string, stdout, stderr io.Writer
 		_, _ = fmt.Fprint(stderr, probeUsage)
 		return exitUsage
 	}
-	host, _ := os.Hostname()
-	cfg, _, err := config.Load(config.Sources{Environ: environ, ReadFile: os.ReadFile, Hostname: host, ConfigFile: cfgPath})
+	cfg, err := loadConfig(cfgPath, environ)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "rumbu: %v\n", err)
 		return exitFailure
