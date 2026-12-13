@@ -49,3 +49,16 @@ func (s *server) withTimeout(route string, d time.Duration) func(http.Handler) h
 func routeTimedOut(ctx context.Context) bool {
 	return ctx.Err() != nil && errors.Is(context.Cause(ctx), errRouteTimeout)
 }
+
+// detached returns a context for server-side work that must finish when the
+// client leaves (a flip, a copy, a move): it is not cancelled with the
+// request, but it keeps the request's deadline and its timeout cause, so
+// routeTimedOut still recognises a route timeout. Call it once every check
+// has passed, just before the first backend call.
+func detached(r *http.Request) (context.Context, context.CancelFunc) {
+	ctx := context.WithoutCancel(r.Context())
+	if dl, ok := r.Context().Deadline(); ok {
+		return context.WithDeadlineCause(ctx, dl, errRouteTimeout)
+	}
+	return ctx, func() {}
+}

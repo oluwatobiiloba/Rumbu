@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/oluwatobiiloba/rumbu/internal/clientip"
 	"github.com/oluwatobiiloba/rumbu/internal/key"
 )
 
@@ -211,9 +213,6 @@ func TestAuthenticatedObjectRouteReachesHandler(t *testing.T) {
 //
 //nolint:gosec // operation ids and release names, not credentials.
 var notYetImplemented = map[string]string{
-	"getObjectAccess":      "0.1.0-alpha.3",
-	"patchObjectAccess":    "0.1.0-alpha.3",
-	"getPublicObject":      "0.1.0-alpha.3",
 	"presignPut":           "0.1.0-beta.1",
 	"presignGet":           "0.1.0-beta.1",
 	"createMultipart":      "0.1.0-beta.1",
@@ -240,6 +239,14 @@ func TestRoutesMatchSpec(t *testing.T) {
 	hn := newHarness(t)
 	registered := map[string]bool{}
 	err := chi.Walk(hn.h.(chi.Routes), func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+		if route == "/p/*" {
+			// One handler takes every method and answers all but GET with the
+			// fixed 404 itself, so only GET is a spec operation.
+			if method != http.MethodGet {
+				return nil
+			}
+			route = "/p/{store}/{key}"
+		}
 		route = strings.Replace(route, "/*", "/{key}", 1)
 		id, ok := specOps[method+" "+route]
 		if !ok {
@@ -258,8 +265,8 @@ func TestRoutesMatchSpec(t *testing.T) {
 	if !registered["headObject"] {
 		t.Error("HEAD is not matched to headObject")
 	}
-	if len(notYetImplemented) != 13 {
-		t.Fatalf("notYetImplemented has %d entries, want 13", len(notYetImplemented))
+	if len(notYetImplemented) != 10 {
+		t.Fatalf("notYetImplemented has %d entries, want 10", len(notYetImplemented))
 	}
 	specIDs := map[string]bool{}
 	for _, id := range specOps {
@@ -371,5 +378,34 @@ func TestRecovererGives500(t *testing.T) {
 	_ = json.Unmarshal(body, &p)
 	if resp.StatusCode != 500 || p.Code != "internal" || strings.Contains(p.Detail, "boom") {
 		t.Errorf("%d %s", resp.StatusCode, body)
+	}
+}
+
+func TestAuditClientIPBehindProxy(t *testing.T) {
+	hn := newHarness(t)
+	hn.deps.ClientIP = clientip.New([]netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}, "X-Forwarded-For")
+	hn.h = New(hn.deps)
+	ipOf := func(remote, xff string) string {
+		hn.audit.Reset()
+		hn.logs.Reset()
+		r := newReq(http.MethodGet, "/v1/stores/files/objects/a", remote)
+		r.Header.Set("X-Forwarded-For", xff)
+		serveReq(hn.h, r)
+		var l struct {
+			ClientIP string `json:"client_ip"`
+		}
+		if err := json.Unmarshal([]byte(strings.TrimSpace(hn.audit.String())), &l); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(hn.audit.String()+hn.logs.String(), "203.0.113.9") {
+			t.Error("a raw client address was logged")
+		}
+		return l.ClientIP
+	}
+	if got, want := ipOf("10.0.0.2:1", "203.0.113.9, 10.0.0.7"), key.Sum("ip|203.0.113.9"); got != want {
+		t.Errorf("trusted peer: got %q want %q", got, want)
+	}
+	if got, want := ipOf("198.51.100.1:1", "203.0.113.9"), key.Sum("ip|198.51.100.1"); got != want {
+		t.Errorf("untrusted peer: got %q want %q", got, want)
 	}
 }

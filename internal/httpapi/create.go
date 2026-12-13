@@ -14,6 +14,10 @@ import (
 	"github.com/oluwatobiiloba/rumbu/internal/transfer"
 )
 
+// generatedID makes the id inside a generated key. A test replaces it to know
+// the key in advance.
+var generatedID = newV7
+
 // isForm reports whether the request body is multipart/form-data.
 func isForm(r *http.Request) bool {
 	mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
@@ -58,7 +62,7 @@ func (s *server) createObject(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, r, CodeInvalidKey, "The prefix is not valid.")
 		return
 	}
-	k, err := key.Generated(prefix, newV7())
+	k, err := key.Generated(prefix, generatedID())
 	if err != nil {
 		writeProblem(w, r, CodeInvalidKey, "The prefix is not valid.")
 		return
@@ -88,8 +92,11 @@ func (s *server) createObject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Generated = true
+	if !s.checkWriteRequest(w, r, o, req, size, contentType) {
+		return
+	}
 
-	res, err := s.transfer.Put(r.Context(), o.be, k, body, size, contentType, req, rc)
+	res, err := s.transfer.Put(r.Context(), o.be, o.pol, k, body, size, contentType, req, rc)
 	if err != nil {
 		s.fail(w, r, o, audit.EventObjectWrite, err)
 		return
@@ -97,6 +104,7 @@ func (s *server) createObject(w http.ResponseWriter, r *http.Request) {
 	rec := s.objRecord(r, o, audit.EventObjectWrite, audit.OutcomeAllow, "")
 	rec.ObjectID, rec.Class, rec.Visibility = res.Meta.ID, res.Class.String(), res.Visibility.String()
 	s.audit.Emit(rec)
+	s.forgetPublic(o.store, k, res.Visibility)
 
 	if res.Info.ContentType == "" {
 		res.Info.ContentType = contentType

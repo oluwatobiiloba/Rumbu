@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/oluwatobiiloba/rumbu/internal/access"
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
 	"github.com/oluwatobiiloba/rumbu/internal/backend/memfake"
 	"github.com/oluwatobiiloba/rumbu/internal/key"
@@ -96,7 +97,7 @@ func TestCopyStampsDestination(t *testing.T) {
 	_, before, _ := f.Object("a/src.txt")
 	svc, _ := newSvc(testLimits(), Hooks{})
 
-	res, err := svc.Copy(context.Background(), f, src, dst)
+	res, err := svc.Copy(context.Background(), f, access.DefaultPolicy(), src, dst)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +153,7 @@ func TestCopyClassIsHigher(t *testing.T) {
 				seed(t, f, dst, "old", backend.Meta{Class: tc.dst}.Encode(), testHeaders)
 			}
 			svc, _ := newSvc(testLimits(), Hooks{})
-			if _, err := svc.Copy(context.Background(), f, src, dst); err != nil {
+			if _, err := svc.Copy(context.Background(), f, access.DefaultPolicy(), src, dst); err != nil {
 				t.Fatal(err)
 			}
 			_, meta, _ := f.Object("d")
@@ -169,7 +170,7 @@ func TestCopyFilenameRule(t *testing.T) {
 	src, dst := mustKey(t, "s"), mustKey(t, "d")
 	seed(t, f, src, "x", backend.Meta{Class: backend.ClassNone, Filename: "my file.txt"}.Encode(), testHeaders)
 	svc, _ := newSvc(testLimits(), Hooks{})
-	res, err := svc.Copy(context.Background(), f, src, dst)
+	res, err := svc.Copy(context.Background(), f, access.DefaultPolicy(), src, dst)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +180,7 @@ func TestCopyFilenameRule(t *testing.T) {
 	}
 
 	seed(t, f, dst, "old", backend.Meta{Class: backend.ClassPII}.Encode(), testHeaders)
-	if _, err := svc.Copy(context.Background(), f, src, dst); err != nil {
+	if _, err := svc.Copy(context.Background(), f, access.DefaultPolicy(), src, dst); err != nil {
 		t.Fatal(err)
 	}
 	_, meta, _ = f.Object("d")
@@ -194,7 +195,7 @@ func TestMoveKeepsIDAndDeletesSource(t *testing.T) {
 	id := newID()
 	seed(t, f, src, "x", backend.Meta{ID: id}.Encode(), testHeaders)
 	svc, _ := newSvc(testLimits(), Hooks{})
-	res, err := svc.Move(context.Background(), f, src, dst)
+	res, err := svc.Move(context.Background(), f, access.DefaultPolicy(), src, dst)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +213,7 @@ func TestMoveWithoutSourceIDStampsOne(t *testing.T) {
 	src, dst := mustKey(t, "s"), mustKey(t, "d")
 	seed(t, f, src, "x", map[string]string{"x-team": "a"}, testHeaders)
 	svc, _ := newSvc(testLimits(), Hooks{})
-	if _, err := svc.Move(context.Background(), f, src, dst); err != nil {
+	if _, err := svc.Move(context.Background(), f, access.DefaultPolicy(), src, dst); err != nil {
 		t.Fatal(err)
 	}
 	_, meta, _ := f.Object("d")
@@ -226,7 +227,7 @@ func TestMoveSameKeyIsRefused(t *testing.T) {
 	k := mustKey(t, "s")
 	seed(t, f, k, "x", nil, testHeaders)
 	svc, _ := newSvc(testLimits(), Hooks{})
-	if _, err := svc.Move(context.Background(), f, k, k); !errors.Is(err, ErrSameKey) {
+	if _, err := svc.Move(context.Background(), f, access.DefaultPolicy(), k, k); !errors.Is(err, ErrSameKey) {
 		t.Fatalf("err = %v", err)
 	}
 	if _, _, ok := f.Object("s"); !ok {
@@ -237,7 +238,7 @@ func TestMoveSameKeyIsRefused(t *testing.T) {
 func TestCopyMissingSource(t *testing.T) {
 	f := memfake.New()
 	svc, _ := newSvc(testLimits(), Hooks{})
-	_, err := svc.Copy(context.Background(), f, mustKey(t, "s"), mustKey(t, "d"))
+	_, err := svc.Copy(context.Background(), f, access.DefaultPolicy(), mustKey(t, "s"), mustKey(t, "d"))
 	if !errors.Is(err, backend.ErrNotFound) {
 		t.Fatalf("err = %v", err)
 	}
@@ -250,7 +251,7 @@ func TestCopyOverLimitRequiresIndex(t *testing.T) {
 	l := testLimits()
 	l.MaxSingleCopy = 10
 	svc, _ := newSvc(l, Hooks{})
-	if _, err := svc.Copy(context.Background(), f, src, dst); !errors.Is(err, ErrRequiresIndex) {
+	if _, err := svc.Copy(context.Background(), f, access.DefaultPolicy(), src, dst); !errors.Is(err, ErrRequiresIndex) {
 		t.Fatalf("err = %v", err)
 	}
 	if n := count(f.Calls(), "Copy"); n != 1 { // only the seed's
@@ -271,7 +272,7 @@ func TestCopyStaleRetriesOnceThenConflict(t *testing.T) {
 		f, svc, src, dst := setup()
 		base := len(f.Calls())
 		f.FailN("Copy", stale, 1)
-		if _, err := svc.Copy(context.Background(), f, src, dst); err != nil {
+		if _, err := svc.Copy(context.Background(), f, access.DefaultPolicy(), src, dst); err != nil {
 			t.Fatal(err)
 		}
 		want := []string{"Head", "Head", "Copy", "Head", "Head", "Copy"}
@@ -282,7 +283,7 @@ func TestCopyStaleRetriesOnceThenConflict(t *testing.T) {
 	t.Run("two 412 give conflict", func(t *testing.T) {
 		f, svc, src, dst := setup()
 		f.FailN("Copy", stale, 2)
-		if _, err := svc.Copy(context.Background(), f, src, dst); !errors.Is(err, ErrCopyConflict) {
+		if _, err := svc.Copy(context.Background(), f, access.DefaultPolicy(), src, dst); !errors.Is(err, ErrCopyConflict) {
 			t.Fatalf("err = %v", err)
 		}
 		if _, _, ok := f.Object("d"); ok {
@@ -307,7 +308,7 @@ func TestCopyHeadCompareWithoutConditionalCopy(t *testing.T) {
 	}
 	t.Run("one change retries", func(t *testing.T) {
 		h, svc, src, dst, f := setup(t, 1)
-		if _, err := svc.Copy(context.Background(), h, src, dst); err != nil {
+		if _, err := svc.Copy(context.Background(), h, access.DefaultPolicy(), src, dst); err != nil {
 			t.Fatal(err)
 		}
 		if len(h.copies) != 2 || h.copies[0].opts.IfMatch != "" || h.copies[1].opts.IfMatch != "" {
@@ -319,7 +320,7 @@ func TestCopyHeadCompareWithoutConditionalCopy(t *testing.T) {
 	})
 	t.Run("two changes give conflict", func(t *testing.T) {
 		h, svc, src, dst, _ := setup(t, 2)
-		if _, err := svc.Copy(context.Background(), h, src, dst); !errors.Is(err, ErrCopyConflict) {
+		if _, err := svc.Copy(context.Background(), h, access.DefaultPolicy(), src, dst); !errors.Is(err, ErrCopyConflict) {
 			t.Fatalf("err = %v", err)
 		}
 		if len(h.copies) != 2 {
@@ -334,7 +335,7 @@ func TestCopyMetadataTooLarge(t *testing.T) {
 	seed(t, f, src, "x", map[string]string{"x-big": strings.Repeat("a", 2000)}, testHeaders)
 	base := count(f.Calls(), "Copy")
 	svc, _ := newSvc(testLimits(), Hooks{})
-	if _, err := svc.Copy(context.Background(), f, src, dst); !errors.Is(err, ErrMetadataTooLarge) {
+	if _, err := svc.Copy(context.Background(), f, access.DefaultPolicy(), src, dst); !errors.Is(err, ErrMetadataTooLarge) {
 		t.Fatalf("err = %v", err)
 	}
 	if count(f.Calls(), "Copy") != base {
@@ -355,7 +356,7 @@ func TestCopyDestinationHeadErrorFailsClosed(t *testing.T) {
 		return nil
 	}}
 	svc, _ := newSvc(testLimits(), Hooks{})
-	if _, err := svc.Copy(context.Background(), h, src, dst); !errors.Is(err, backend.ErrUnavailable) {
+	if _, err := svc.Copy(context.Background(), h, access.DefaultPolicy(), src, dst); !errors.Is(err, backend.ErrUnavailable) {
 		t.Fatalf("err = %v", err)
 	}
 	if count(f.Calls(), "Copy") != base {
@@ -369,7 +370,7 @@ func TestMoveDeleteFailsKeepsBoth(t *testing.T) {
 	seed(t, f, src, "x", nil, testHeaders)
 	f.Fail("Delete", &backend.Error{Op: "Delete", Kind: backend.ErrUnavailable})
 	svc, _ := newSvc(testLimits(), Hooks{})
-	res, err := svc.Move(context.Background(), f, src, dst)
+	res, err := svc.Move(context.Background(), f, access.DefaultPolicy(), src, dst)
 	if !errors.Is(err, ErrSourceNotDeleted) || !errors.Is(err, backend.ErrUnavailable) {
 		t.Fatalf("err = %v", err)
 	}
@@ -389,7 +390,7 @@ func TestCopyUnverifiedIsSuccess(t *testing.T) {
 	seed(t, f, src, "hello", nil, testHeaders)
 	f.Unverified("Copy", true)
 	svc, _ := newSvc(testLimits(), Hooks{})
-	res, err := svc.Copy(context.Background(), f, src, dst)
+	res, err := svc.Copy(context.Background(), f, access.DefaultPolicy(), src, dst)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -404,15 +405,15 @@ func TestCopyUnverifiedIsSuccess(t *testing.T) {
 func TestUnverifiedCopyMovePatchFireHook(t *testing.T) {
 	run := map[string]func(svc *Service, f *memfake.Fake, a, b key.Key) (backend.ObjectInfo, error){
 		"copy": func(svc *Service, f *memfake.Fake, a, b key.Key) (backend.ObjectInfo, error) {
-			r, err := svc.Copy(context.Background(), f, a, b)
+			r, err := svc.Copy(context.Background(), f, access.DefaultPolicy(), a, b)
 			return r.Info, err
 		},
 		"move": func(svc *Service, f *memfake.Fake, a, b key.Key) (backend.ObjectInfo, error) {
-			r, err := svc.Move(context.Background(), f, a, b)
+			r, err := svc.Move(context.Background(), f, access.DefaultPolicy(), a, b)
 			return r.Info, err
 		},
 		"patch": func(svc *Service, f *memfake.Fake, a, _ key.Key) (backend.ObjectInfo, error) {
-			r, err := svc.PatchHeaders(context.Background(), f, a, HeaderPatch{CacheControl: ptr("no-cache")})
+			r, err := svc.PatchHeaders(context.Background(), f, access.DefaultPolicy(), a, HeaderPatch{CacheControl: ptr("no-cache")})
 			return r.Info, err
 		},
 	}
@@ -457,7 +458,7 @@ func TestUnverifiedCopyFallsBackToErrorFields(t *testing.T) {
 	seed(t, f, a, "hello", nil, testHeaders)
 	f.Unverified("Copy", true)
 	svc, _ := newSvc(testLimits(), Hooks{})
-	res, err := svc.Copy(context.Background(), bareUnverified{f}, a, b)
+	res, err := svc.Copy(context.Background(), bareUnverified{f}, access.DefaultPolicy(), a, b)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -477,7 +478,7 @@ func TestPatchHeadersMergesAndPreservesMeta(t *testing.T) {
 	svc, _ := newSvc(testLimits(), Hooks{})
 	etag := headInfo(t, f, k).ETag
 
-	res, err := svc.PatchHeaders(context.Background(), h, k, HeaderPatch{CacheControl: ptr("no-cache"), ContentLanguage: ptr("")})
+	res, err := svc.PatchHeaders(context.Background(), h, access.DefaultPolicy(), k, HeaderPatch{CacheControl: ptr("no-cache"), ContentLanguage: ptr("")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -508,7 +509,7 @@ func TestPatchExpiresRawPreserved(t *testing.T) {
 	h.Expires = "0"
 	seed(t, f, k, "x", nil, h)
 	svc, _ := newSvc(testLimits(), Hooks{})
-	if _, err := svc.PatchHeaders(context.Background(), f, k, HeaderPatch{CacheControl: ptr("no-cache")}); err != nil {
+	if _, err := svc.PatchHeaders(context.Background(), f, access.DefaultPolicy(), k, HeaderPatch{CacheControl: ptr("no-cache")}); err != nil {
 		t.Fatal(err)
 	}
 	if got := headInfo(t, f, k).Expires; got != "0" {
@@ -524,7 +525,7 @@ func TestPatchOverLimitRequiresIndex(t *testing.T) {
 	l.MaxSingleCopy = 10
 	svc, _ := newSvc(l, Hooks{})
 	base := count(f.Calls(), "Copy")
-	res, err := svc.PatchHeaders(context.Background(), f, k, HeaderPatch{})
+	res, err := svc.PatchHeaders(context.Background(), f, access.DefaultPolicy(), k, HeaderPatch{})
 	if !errors.Is(err, ErrRequiresIndex) {
 		t.Fatalf("err = %v", err)
 	}
@@ -539,7 +540,7 @@ func TestPatchOverLimitRequiresIndex(t *testing.T) {
 func TestPatchMissing(t *testing.T) {
 	f := memfake.New()
 	svc, _ := newSvc(testLimits(), Hooks{})
-	res, err := svc.PatchHeaders(context.Background(), f, mustKey(t, "p"), HeaderPatch{})
+	res, err := svc.PatchHeaders(context.Background(), f, access.DefaultPolicy(), mustKey(t, "p"), HeaderPatch{})
 	if !errors.Is(err, backend.ErrNotFound) {
 		t.Fatalf("err = %v", err)
 	}
@@ -556,12 +557,54 @@ func TestPatchStaleRetriesOnceThenConflict(t *testing.T) {
 		seed(t, f, k, "x", map[string]string{"rumbu-id": "01a26acc-5f60-7000-be11-21e9f5053d8d"}, testHeaders)
 		f.FailN("Copy", stale, n)
 		svc, _ := newSvc(testLimits(), Hooks{})
-		res, err := svc.PatchHeaders(context.Background(), f, k, HeaderPatch{CacheControl: ptr("no-cache")})
+		res, err := svc.PatchHeaders(context.Background(), f, access.DefaultPolicy(), k, HeaderPatch{CacheControl: ptr("no-cache")})
 		if (n == 1) != (err == nil) || (n == 2 && !errors.Is(err, ErrCopyConflict)) {
 			t.Errorf("n=%d: err = %v", n, err)
 		}
 		if _, meta, _ := f.Object("p"); n == 2 && (res.Meta.ID == "" || res.Meta.ID != backend.DecodeMeta(meta).ID) {
 			t.Errorf("conflict result Meta.ID = %q", res.Meta.ID)
 		}
+	}
+}
+
+func TestCopyCarriesRuleClass(t *testing.T) {
+	f := memfake.New()
+	src, dst := mustKey(t, "kyc/a"), mustKey(t, "public/a")
+	seed(t, f, src, "hello", srcMeta(backend.Meta{ID: newID()}, nil), testHeaders)
+	pol := rulePolicy(t, access.Rule{Match: "kyc/**", Class: backend.ClassSensitive})
+	svc, _ := newSvc(testLimits(), Hooks{})
+	res, err := svc.Copy(context.Background(), f, pol, src, dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, meta, _ := f.Object("public/a")
+	if meta["rumbu-classification"] != "sensitive" || res.Class != backend.ClassSensitive {
+		t.Errorf("meta = %v, class = %v", meta, res.Class)
+	}
+}
+
+func TestCopyDestinationLimits(t *testing.T) {
+	f := memfake.New()
+	src := mustKey(t, "a")
+	seed(t, f, src, "hello", srcMeta(backend.Meta{ID: newID()}, nil), testHeaders)
+	svc, _ := newSvc(testLimits(), Hooks{})
+	for _, tc := range []struct {
+		name string
+		rule access.Rule
+		err  error
+	}{
+		{"max_bytes", access.Rule{Match: "small/**", MaxBytes: 2}, access.ErrAboveMaxBytes},
+		{"allowed_types", access.Rule{Match: "small/**", AllowedTypes: []string{"image/png"}}, access.ErrTypeNotAllowed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pol := rulePolicy(t, tc.rule)
+			_, err := svc.Copy(context.Background(), f, pol, src, mustKey(t, "small/b"))
+			if !errors.Is(err, tc.err) {
+				t.Fatalf("err = %v", err)
+			}
+			if _, _, ok := f.Object("small/b"); ok {
+				t.Error("the destination was written")
+			}
+		})
 	}
 }

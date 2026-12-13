@@ -18,6 +18,7 @@ import (
 	smithyhttp "github.com/aws/smithy-go/transport/http"
 	"github.com/google/uuid"
 
+	"github.com/oluwatobiiloba/rumbu/internal/access"
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
 	"github.com/oluwatobiiloba/rumbu/internal/key"
 	"github.com/oluwatobiiloba/rumbu/internal/transfer"
@@ -177,7 +178,7 @@ func cpResend(t *testing.T, target string) {
 	if err != nil {
 		t.Fatalf("Head: %v", err)
 	}
-	if _, err := svc.PatchHeaders(ctx, d, k, transfer.HeaderPatch{CacheControl: ptr("max-age=60")}); err != nil {
+	if _, err := svc.PatchHeaders(ctx, d, access.DefaultPolicy(), k, transfer.HeaderPatch{CacheControl: ptr("max-age=60")}); err != nil {
 		t.Fatalf("PatchHeaders: %v", errKind(err))
 	}
 	after, err := d.Head(ctx, k, backend.Conditions{})
@@ -215,7 +216,7 @@ func cpResend(t *testing.T, target string) {
 	if err != nil {
 		t.Fatalf("Head of the Expires 0 object: %v", err)
 	}
-	if _, err := svc.PatchHeaders(ctx, d, kz, transfer.HeaderPatch{CacheControl: ptr("max-age=60")}); err != nil {
+	if _, err := svc.PatchHeaders(ctx, d, access.DefaultPolicy(), kz, transfer.HeaderPatch{CacheControl: ptr("max-age=60")}); err != nil {
 		t.Fatalf(`PatchHeaders with Expires "0": %v`, errKind(err))
 	}
 	za, err := d.Head(ctx, kz, backend.Conditions{})
@@ -246,7 +247,7 @@ func cpNewKey(t *testing.T, target string) {
 	if err != nil {
 		t.Fatalf("Head: %v", err)
 	}
-	res, err := newTransfer().Copy(ctx, d, src, dst)
+	res, err := newTransfer().Copy(ctx, d, access.DefaultPolicy(), src, dst)
 	if err != nil {
 		t.Fatalf("Copy: %v", errKind(err))
 	}
@@ -304,7 +305,7 @@ func cpStale(t *testing.T, target string) {
 
 	once := &mutatingBackend{Backend: d, src: src, t: t}
 	dst1 := mustKey(t, base+"dst1")
-	if _, err := newTransfer().Copy(ctx, once, src, dst1); err != nil {
+	if _, err := newTransfer().Copy(ctx, once, access.DefaultPolicy(), src, dst1); err != nil {
 		t.Fatalf("Copy after one change: %v", errKind(err))
 	}
 	if got, want := readAll(t, d, dst1), readAll(t, d, src); got != want || got == "original" {
@@ -313,7 +314,7 @@ func cpStale(t *testing.T, target string) {
 
 	always := &mutatingBackend{Backend: d, src: src, always: true, t: t}
 	dst2 := mustKey(t, base+"dst2")
-	_, err := newTransfer().Copy(ctx, always, src, dst2)
+	_, err := newTransfer().Copy(ctx, always, access.DefaultPolicy(), src, dst2)
 	if !errors.Is(err, transfer.ErrCopyConflict) {
 		t.Errorf("Copy of a source that keeps changing: %v, want ErrCopyConflict", errKind(err))
 	}
@@ -427,7 +428,7 @@ func cpAttrs(t *testing.T, target string) {
 			continue
 		}
 		preBefore := info.Preserve[a.preKey]
-		if _, err := svc.PatchHeaders(ctx, d, k, transfer.HeaderPatch{CacheControl: ptr("max-age=60")}); err != nil {
+		if _, err := svc.PatchHeaders(ctx, d, access.DefaultPolicy(), k, transfer.HeaderPatch{CacheControl: ptr("max-age=60")}); err != nil {
 			parts = append(parts, a.name+"=patch_failed:"+errKind(err))
 			if a.preKey != "" {
 				t.Errorf("%s: PatchHeaders failed on an object that reports the attribute", a.name)

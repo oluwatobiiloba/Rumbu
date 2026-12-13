@@ -1,0 +1,6 @@
+key             public/logo.png
+rules matched   1  public/**            prefix "public/"
+visibility      public       default, rule 1
+classification  pii          store default (default_classification: pii); not stamped
+public_cache_ttl no-store    no rule sets it
+public          allowed      generated key; hardened serving

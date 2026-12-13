@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/oluwatobiiloba/rumbu/internal/access"
 	"github.com/oluwatobiiloba/rumbu/internal/audit"
 	"github.com/oluwatobiiloba/rumbu/internal/auth"
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
@@ -148,8 +147,8 @@ func (s *server) auditDelete(r *http.Request, o *objReq, k key.Key, existing *ba
 	rec := s.keyRecordEvent(r, o, k, audit.EventObjectDelete, audit.OutcomeAllow, "")
 	if existing != nil {
 		meta := backend.DecodeMeta(existing.Metadata)
-		vis, class, _ := access.Resolve(meta)
-		rec.ObjectID, rec.Class, rec.Visibility = meta.ID, class.String(), vis.String()
+		eff := o.pol.Effective(k, meta)
+		rec.ObjectID, rec.Class, rec.Visibility = meta.ID, eff.Class.String(), eff.Visibility.String()
 	}
 	s.audit.Emit(rec)
 }

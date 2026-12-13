@@ -21,7 +21,7 @@ type Backend interface {
 	Delete(ctx context.Context, k key.Key) error
 	CreateMultipart(ctx context.Context, k key.Key, o PutOptions) (uploadID string, err error)
 	UploadPart(ctx context.Context, k key.Key, uploadID string, n int32, body io.ReadSeeker, size int64) (etag string, err error)
-	CompleteMultipart(ctx context.Context, k key.Key, uploadID string, parts []CompletedPart) (ObjectInfo, error)
+	CompleteMultipart(ctx context.Context, k key.Key, uploadID string, parts []CompletedPart, cond WriteCondition) (ObjectInfo, error)
 	AbortMultipart(ctx context.Context, k key.Key, uploadID string) error
 	CheckBucket(ctx context.Context) error
 	// Capabilities reports the optional operations this store supports.
@@ -52,7 +52,22 @@ type GetOptions struct {
 type PutOptions struct {
 	ContentType string
 	Metadata    map[string]string
+	// Cond makes the write conditional (R159). The zero value is
+	// unconditional. A multipart upload carries it on CompleteMultipart,
+	// not here.
+	Cond WriteCondition
 }
+
+// WriteCondition is a precondition on a content write. IfMatch is an ETag the
+// stored object must have; IfNoneMatch means "*": the key must not exist. A
+// store that does not honour conditions ignores it (Capabilities.ConditionalPut).
+type WriteCondition struct {
+	IfMatch     string
+	IfNoneMatch bool
+}
+
+// IsZero reports an unconditional write.
+func (c WriteCondition) IsZero() bool { return c == WriteCondition{} }
 
 // ObjectInfo describes a stored object. Size is always the size of the whole
 // object, also for a ranged Get; the range length is Range.End-Range.Start+1.

@@ -1,13 +1,14 @@
 # Deployment notes
 
-For release 0.1.0-alpha.2. Rumbu is a single static binary, usually run as a container. See the [quickstart](quickstart.md) for a first run.
+For release 0.1.0-alpha.3. Rumbu is a single static binary, usually run as a container. See the [quickstart](quickstart.md) for a first run.
 
-## Scope of alpha.2
+## Scope of alpha.3
 
 - Several stores in one process. Every store names a preset (see [Presets](#presets-and-rumbu-probe)).
-- A PUT over an existing key is last-writer-wins. There is no locking, and no version check.
-- `Idempotency-Key` has no effect in alpha.2 (R82). Rumbu accepts the header on the POST routes and ignores it, so a retried request runs again. A retried `createObject` makes a second object under a new generated key. A retried batch delete is safe: a key that is already gone counts as deleted. A move retried after its delete failed is safe. A move retried after it completed answers `404 not_found`, because the source is gone.
-- Upgrading from alpha.1? See the [upgrade note](upgrade/0.1.0-alpha.2.md).
+- A PUT over an existing key checks that the object did not change between Rumbu's read and its write, on a store that honours conditional writes (aws, r2, seaweedfs): a lost race is `409 write_conflict` and nothing is stored. On the other stores the last writer wins, as before. There is no locking. See [Conditional writes](#conditional-writes).
+- Public objects are served on `/p/{store}/{key}`. See [The public route](#the-public-route).
+- `Idempotency-Key` has no effect in alpha.2 or alpha.3 (R82). Rumbu accepts the header on the POST routes and ignores it, so a retried request runs again. A retried `createObject` makes a second object under a new generated key. A retried batch delete is safe: a key that is already gone counts as deleted. A move retried after its delete failed is safe. A move retried after it completed answers `404 not_found`, because the source is gone.
+- Upgrading from alpha.2? See the [upgrade note](upgrade/0.1.0-alpha.3.md). From alpha.1? Read the [alpha.2 note](upgrade/0.1.0-alpha.2.md) first.
 
 ## Configuration
 
@@ -57,16 +58,22 @@ Rumbu refuses to start when it sees a `RUMBU_*` variable it does not know, inclu
 
 ## Presets and `rumbu probe`
 
-Every store names a preset: `aws`, `b2`, `custom`, `garage`, `gcs`, `r2` or `seaweedfs` (`RUMBU_STORES__<NAME>__PRESET`). A store without one refuses startup. A preset sets four capability flags, which say what the store can do:
+Every store names a preset: `aws`, `b2`, `custom`, `garage`, `gcs`, `r2` or `seaweedfs` (`RUMBU_STORES__<NAME>__PRESET`). A store without one refuses startup. A preset sets five capability flags, which say what the store can do:
 
-| Flag | garage, seaweedfs, aws, r2 | b2, gcs, custom |
-| --- | --- | --- |
-| `list_continuation` | true | false |
-| `server_side_copy` | true | false |
-| `copy_replace_metadata` | true | false |
-| `conditional_copy` | true | false |
+| Flag | garage | seaweedfs | aws | r2 | b2, gcs, custom |
+| --- | --- | --- | --- | --- | --- |
+| `list_continuation` | true | true | true | true | false |
+| `server_side_copy` | true | true | true | true | false |
+| `copy_replace_metadata` | true | true | true | true | false |
+| `conditional_copy` | true | true | true | true | false |
+| `conditional_put` | false | true | true | true | false |
 
-b2 and gcs were never run, so they claim nothing. Override one flag with `RUMBU_STORES__<NAME>__CAPABILITIES__<FLAG>` (`capabilities.<flag>` in YAML). An operation that needs a false flag answers `501 capability_not_supported`. The exception is `conditional_copy`: with it false, copy, move and metadata PATCH compare the object's ETag before and after the copy, retry once, then answer `409 copy_conflict`. The last writer wins.
+b2 and gcs were never run, so they claim nothing. Override one flag with `RUMBU_STORES__<NAME>__CAPABILITIES__<FLAG>` (`capabilities.<flag>` in YAML). An operation that needs a false flag answers `501 capability_not_supported`. Two flags are exceptions:
+
+- `conditional_copy`: with it false, copy, move and metadata PATCH compare the object's ETag before and after the copy, retry once, then answer `409 copy_conflict`. The last writer wins.
+- `conditional_put`: with it false, a content PUT is not conditional, and the last writer wins. It is not a 501. See [Conditional writes](#conditional-writes).
+
+Copy and move need `copy_replace_metadata` as well as `server_side_copy`, because they stamp the destination's access state. The access PATCH needs both too.
 
 `rumbu probe [--config <path>] <store>` checks the flags against the real store. It writes only under `.rumbu/probe/` and removes what it wrote. Run it with credentials that can write, and run it before you trust a preset or an override.
 
@@ -75,6 +82,98 @@ b2 and gcs were never run, so they claim nothing. Override one flag with `RUMBU_
 - Probe does not edit your config. Fix the preset or the override yourself.
 
 The compat suite runs the same checks and more against real stores. See [the compat suite](compat/README.md) for its cases, reports and matrix.
+
+## Access rules and default classification
+
+A store's rules and `default_classification` decide each object's class, its default visibility and its limits. Rules are YAML only; the environment name `RUMBU_STORES__<NAME>__RULES` refuses startup with `rules can only be set in the config file`. Example, with made-up names:
+
+```yaml
+stores:
+  media:
+    preset: aws
+    region: us-east-1
+    bucket: example-media
+    access_key_id: ${MEDIA_ACCESS_KEY_ID}
+    secret_access_key: ${MEDIA_SECRET_ACCESS_KEY}
+    default_classification: auto      # auto | none | internal | pii | sensitive
+    rules:
+      - match: "public/**"
+        visibility: public            # a default, not a ceiling
+      - match: "avatars/**"
+        classification: pii
+        public_cache_ttl: 10m         # 0 to 1h; absent or 0 means no-store
+      - match: "kyc/**"
+        classification: sensitive
+        max_bytes: 10MiB
+        allowed_types: [image/*, application/pdf]
+```
+
+- **`default_classification`** defaults to `auto`: a private object reads as `pii` and a public one as `none`, and a derived class is never written to the object. `none`, `internal`, `pii` or `sensitive` replaces that for every object that no rule classifies. **The one-line opt-out is `default_classification: none`**, which restores the plain behaviour where only your rules classify. It also removes the PII handling of private files, for example the audit line on each read. Check the result with `rumbu policy explain`.
+- **Rule fields** (`stores.<name>.rules[N]`, numbered from 1 in messages and in `explain`): `match` (required), `visibility`, `classification`, `max_visibility`, `presign_direct`, `signed_url_max_ttl`, `public_cache_ttl`, `max_bytes` (an integer, or a `KiB`, `MiB`, `GiB` or `TiB` suffix, above 0) and `allowed_types` (a non-empty list of lowercase `type/subtype` or `type/*`). An unknown field, or a rule that sets nothing beyond `match`, refuses startup.
+- **Matching.** `*` matches one segment. A trailing `**` matches one or more segments, so `public/**` matches `public/` and `public/a/b` but not `public`. Any other `**` matches zero or more. Rule order never matters.
+- **Combining.** `visibility` comes from the most specific matching rule. `classification` is the highest of all matching rules and never goes down. The other settings are ceilings: the strictest matching rule wins. Two equally specific rules that disagree on `visibility` refuse startup and the message names both. [ADR 0010](decisions/0010-rule-semantics.md) has the rules and worked examples.
+- **`allowed_types`** compares the media type without parameters, lowercased. A type is allowed when every matching rule's list allows it. Two overlapping rules whose lists share no type log a startup warning (only pairs are checked).
+- **Enforced in alpha.3:** `max_visibility` (writes, flips and the public route), `public_cache_ttl` (the public route), and `max_bytes` and `allowed_types` (the proxy PUT, `createObject`, the destination of a copy or move, and the `content_type` of a metadata PATCH). `presign_direct` and `signed_url_max_ttl` are parsed, validated and shown by `explain`, and take effect in beta.1. A refusal by a rule writes a `policy.deny` audit line.
+- **Who may publish.** Asking for `public` above the rule default needs the `access:write` scope; a rule whose default is `public` lets `objects:write` alone store public objects. The access PATCH always needs `access:write`. A `pii` object can be public only under a key Rumbu generated, and a `sensitive` object never.
+
+### Bucket write access equals access-admin (U5)
+
+Rumbu keeps access state in each object's metadata. Anyone who holds write credentials to the bucket outside Rumbu can stamp `rumbu-visibility: public` on an object, or change its class, and Rumbu will serve it. v0.1 cannot detect this (`audit-public` arrives in v0.2). Treat write access to the bucket as the same privilege as `access:write`, give Rumbu's credential to nothing else, and keep other writers out of buckets Rumbu serves. An object whose metadata was damaged fails closed: an unknown visibility reads as `private`, and an unknown class as `sensitive`.
+
+## Conditional writes
+
+A content PUT over a key sends `If-Match` with the ETag of the HEAD Rumbu just made, or `If-None-Match: *` when the key did not exist. A multipart upload sends the same condition when it completes. If another writer got in between, nothing is stored and the answer is `409 write_conflict`; the caller can retry. This needs `conditional_put`, which is true for aws, r2 and seaweedfs. On garage, b2, gcs and custom the flag is false, there is no condition, and the last writer wins (not a 501). The compat case `CPUT-OBS` and `rumbu probe` check the flag against the real store.
+
+## The public route
+
+`GET /p/{store}/{key}` has no credential. It serves an object only when it is effectively public: stamped `rumbu-visibility: public`, and public is still legal for it now (the current `max_visibility` allows it, its class is not `sensitive`, and a `pii` object is under a generated key). Everything else is the same fixed `404`: a missing, private or unstamped object, an unknown store, an invalid or reserved key, and every method other than GET (HEAD included). A backend failure is a fixed `503`, and a client over its rate limit gets a fixed `429` with `Retry-After: 1`.
+
+- **Terminate TLS in front of it,** like the rest of Rumbu, and pass `/p/` through the proxy with the path unchanged ([Reverse proxies](#reverse-proxies)).
+- **Headers on every `200`, `206` and `304`:** `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`. Inline display is only for `image/png`, `image/jpeg`, `image/webp` and `image/gif`; every other type, and never SVG or HTML, downloads as an attachment. A public `pii` object adds `X-Robots-Tag: noindex, nofollow` and `Referrer-Policy: no-referrer`.
+- **`Cache-Control`.** `no-store` unless a rule sets `public_cache_ttl` (at most `1h`; a value under one second is `no-store`). With a TTL, class `none` gets `public, max-age=<s>` and classes `internal` and `pii` get `private, max-age=<s>`, so a shared cache or CDN never stores a classified object. A CDN copy of a public object outlives a flip to private by up to the TTL; keep the TTL short for anything you may take down.
+- **Revocation and the negative cache.** A private or missing object is remembered as "not found" for `public.negative_cache.ttl` (5 s by default), keyed by a hash of the key, never by the key. The replica that performed the write, create or flip forgets the entry at once. Another replica can keep answering `404` for up to the TTL after an object becomes public. A flip to private takes effect on the next request, because Rumbu never remembers a public object. `0s` turns the cache off. `rumbu_public_negative_cache_hits_total` counts hits.
+- **Rate limit.** Per client address: 50 requests per second, burst 100, remembered for at most 10,000 clients (an LRU per replica; IPv6 is keyed by its `/64`). The limiter bounds Rumbu's memory. It is not a defence against an attacker who controls more than 10,000 `/64` prefixes, because an evicted bucket refills; put a CDN or the proxy's own limits in front of a route that must withstand that.
+- **Audit.** A public read that returns a body (`200` or `206`) of an `internal` or `pii` object writes `object.read` with actor `{"type":"public"}`, no actor `id`, and the hashed `client_ip`. Answers of `304`, `412`, `416`, `404`, `429` and `503` are not audited; the HTTP metrics count them under the route pattern `/p/*`, never the path.
+- **Conditions and ranges** are evaluated in Rumbu, never forwarded: `If-Match`, `If-None-Match`, `If-Modified-Since` (a date in the future is ignored), `If-Unmodified-Since` and `If-Range`. A multi-range or malformed `Range` is served as a full `200`. `412` and `416` have empty bodies, and `416` carries `Content-Range: bytes */<size>`. A failure part-way through a body closes the connection.
+
+### Client address and trusted proxies
+
+The rate limiter and the audit `client_ip` need the visitor's address. By default Rumbu uses the socket address. Behind a proxy or CDN that is the proxy's address, so **every visitor shares one bucket of 50 requests per second** until you set `server.trusted_proxies`.
+
+- `RUMBU_SERVER__TRUSTED_PROXIES` (`server.trusted_proxies`) lists CIDRs, or bare addresses meaning one host: a comma list in the environment, a sequence in YAML. It is unset by default, which means none. **Leave the variable unset for "none"; setting it to an empty value refuses startup.**
+- `RUMBU_SERVER__CLIENT_IP_HEADER` (`server.client_ip_header`) is `X-Forwarded-For` by default. `Forwarded` (RFC 7239) is refused.
+- Rumbu reads the header only when the socket peer is in `trusted_proxies`. It reads every line of the header, splits on commas, and walks from the right, skipping entries that are themselves trusted. The first untrusted entry (with or without a port) is the client. If no entry qualifies, or one does not parse, it uses the socket address. List every proxy that sits between the visitor and Rumbu, and no others: a proxy you list that does not append the visitor's address lets a client choose its own. Behind a proxy that does not append the client address, a malformed or empty entry makes Rumbu use the proxy's own address, which is one shared rate-limit bucket.
+
+## Checking a policy: `rumbu policy explain`
+
+`rumbu policy explain [--config <path>] [--generated] <store> <key>` prints the policy Rumbu would apply to a write of that key that states no visibility, with the rule behind each value. It loads the config the way `probe` does and makes no backend call. Exit 0 on success, 1 when the config is refused, 2 for a usage error, an unknown store, an invalid key or a reserved key. `--generated` asks as if Rumbu had generated the key. The output is human text and may change between releases. It echoes the key you typed, so do not paste its output where the key must stay secret. For the example above:
+
+```
+$ rumbu policy explain --config rumbu.yaml media avatars/ada.png
+key             avatars/ada.png
+rules matched   2  avatars/**           prefix "avatars/"
+visibility      private      store default
+classification  pii          rule 2; stamped on write
+public_cache_ttl 10m         rule 2 (applies only while public)
+public          refused      pii needs a generated key
+```
+
+## New settings in alpha.3
+
+The environment form is shown; the YAML path is the same name lowercased with `.`, for example `public.rate_limit.per_second`.
+
+| Name | Default | Limits |
+| --- | --- | --- |
+| `RUMBU_STORES__<NAME>__DEFAULT_CLASSIFICATION` | `auto` | `auto`, `none`, `internal`, `pii` or `sensitive` |
+| `stores.<name>.rules` | none | YAML only. The environment name `RUMBU_STORES__<NAME>__RULES` refuses startup |
+| `RUMBU_STORES__<NAME>__CAPABILITIES__CONDITIONAL_PUT` | the preset's value | `true` or `false` |
+| `RUMBU_SERVER__TRUSTED_PROXIES` | none | CIDRs, or bare addresses meaning one host. Leave unset for none; an empty value refuses startup |
+| `RUMBU_SERVER__CLIENT_IP_HEADER` | `X-Forwarded-For` | A header name; `Forwarded` is refused |
+| `RUMBU_PUBLIC__RATE_LIMIT__PER_SECOND` | `50` | A decimal above 0 |
+| `RUMBU_PUBLIC__RATE_LIMIT__BURST` | `100` | At least 1 |
+| `RUMBU_PUBLIC__RATE_LIMIT__CLIENTS` | `10000` | At least 1 |
+| `RUMBU_PUBLIC__NEGATIVE_CACHE__TTL` | `5s` | At least 0; `0s` turns the cache off |
+| `RUMBU_PUBLIC__NEGATIVE_CACHE__ENTRIES` | `10000` | At least 1 |
 
 ## Checksums and connections
 

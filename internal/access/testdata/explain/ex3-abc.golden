@@ -1,0 +1,5 @@
+key             a/b/c
+rules matched   6  a/*/c                prefix "a/"
+                7  a/b/**               prefix "a/b/"
+visibility      private      rule 7 (4) over rule 6 (2)
+classification  pii          derived (private, auto); not stamped

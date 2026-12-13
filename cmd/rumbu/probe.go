@@ -57,6 +57,14 @@ func parseProbeArgs(args []string) (cfgPath, store string, help, ok bool) {
 	return cfgPath, store, false, store != ""
 }
 
+// loadConfig reads the configuration from the environment and the optional
+// --config file, the way every command that needs it does.
+func loadConfig(cfgPath string, environ []string) (*config.Config, error) {
+	host, _ := os.Hostname()
+	cfg, _, err := config.Load(config.Sources{Environ: environ, ReadFile: os.ReadFile, Hostname: host, ConfigFile: cfgPath})
+	return cfg, err
+}
+
 func probe(ctx context.Context, args, environ []string, stdout, stderr io.Writer, hooks serveHooks) int {
 	cfgPath, store, help, ok := parseProbeArgs(args)
 	if help {
@@ -67,8 +75,7 @@ func probe(ctx context.Context, args, environ []string, stdout, stderr io.Writer
 		_, _ = fmt.Fprint(stderr, probeUsage)
 		return exitUsage
 	}
-	host, _ := os.Hostname()
-	cfg, _, err := config.Load(config.Sources{Environ: environ, ReadFile: os.ReadFile, Hostname: host, ConfigFile: cfgPath})
+	cfg, err := loadConfig(cfgPath, environ)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "rumbu: %v\n", err)
 		return exitFailure
@@ -178,6 +185,7 @@ func opErr(err error, reason string) (verdict, error) {
 
 var probeChecks = map[string]func(context.Context, *probeRun) (verdict, error){
 	"conditional_copy":      checkConditionalCopy,
+	"conditional_put":       checkConditionalPut,
 	"copy_replace_metadata": checkCopyReplaceMetadata,
 	"list_continuation":     checkListContinuation,
 	"server_side_copy":      checkServerSideCopy,
@@ -429,6 +437,41 @@ func checkConditionalCopy(ctx context.Context, r *probeRun) (verdict, error) {
 	}
 	if !metaIs(after.Metadata, "one") {
 		return fail("metadata_changed")
+	}
+	return pass()
+}
+
+// checkConditionalPut writes an object, then writes the same key again with
+// If-None-Match: *. The store must refuse and keep the first object. The
+// probe uses a single Put: the flag covers CompleteMultipart too, and a
+// multipart probe would need a part of at least 5 MiB.
+func checkConditionalPut(ctx context.Context, r *probeRun) (verdict, error) {
+	k, err := r.put(ctx, "condput/obj", "first", nil)
+	if err != nil {
+		return blocked(err)
+	}
+	body := "second"
+	_, err = r.be.Put(ctx, k, strings.NewReader(body), int64(len(body)), backend.PutOptions{
+		ContentType: "text/plain",
+		Cond:        backend.WriteCondition{IfNoneMatch: true},
+	})
+	switch {
+	case err == nil:
+		return fail("precondition_ignored")
+	case !errors.Is(err, backend.ErrPreconditionFailed):
+		return opErr(err, "unexpected_error")
+	}
+	got, err := r.be.Get(ctx, k, backend.GetOptions{})
+	if err != nil {
+		return opErr(err, "get_failed")
+	}
+	defer func() { _ = got.Body.Close() }()
+	data := make([]byte, len("first"))
+	if _, err := io.ReadFull(got.Body, data); err != nil {
+		return opErr(err, "get_failed")
+	}
+	if got.Info.Size != int64(len(data)) || string(data) != "first" {
+		return fail("object_changed")
 	}
 	return pass()
 }

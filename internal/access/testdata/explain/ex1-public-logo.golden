@@ -1,0 +1,5 @@
+key             public/logo.png
+rules matched   1  public/**            prefix "public/"
+visibility      public       default, rule 1
+classification  none         derived (public, auto); not stamped
+public_cache_ttl no-store    no rule sets it

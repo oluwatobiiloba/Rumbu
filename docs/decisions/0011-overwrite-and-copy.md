@@ -4,6 +4,9 @@
 - **Amended 2026-12-09 (fix round 1):** scopes for PUT and flip (R26); flip identity (R27); direct-upload visibility and the codes at `complete` (R28, R29); `copy_conflict` (R29); the public route is the reference for ADR 0017 section 4 (R25).
 - **Amended 2026-12-12 (Phase 2, C15 to C17, C19, C20, C25):** copy and move semantics, the metadata PATCH rules and conditional PUT as a compat observation (new section 7).
 - **Amended 2026-12-12 (alpha.2 compat run, Task 16):** the `CPUT-OBS` and `CP-ATTRS` results are recorded in section 7 (the `CPUT-OBS` note concerns section 1, the `CP-ATTRS` note section 2).
+- **Amended 2026-12-12 (R159):** conditional writes are adopted where the store honours them (section 1).
+- **Amended 2026-12-13 (R171, C12):** the public route's flow, as built, in section 6.
+- **Amended 2026-12-13 (alpha.3 compat run, Task 16):** the `PUB-TIMING` result on AWS and R2 (U7) is recorded in section 6.
 - **Related:** [Delivery plan](../delivery-plan.md) (Phase 0 "overwrite and copy") · [Architecture overview](../architecture/overview.md) (section 3 flows) · [ADR 0001](0001-classification-defaults-and-public-pii.md) · [ADR 0003](0003-write-only-intake-and-redacted-copies.md) · [ADR 0012](0012-tokens-and-key-ring.md) · [ADR 0013](0013-streaming.md) · [ADR 0017](0017-state-rule-and-errors.md) · spikes [S1](../spikes/S1-presign-signed-headers.md), [S2](../spikes/S2-conditional-responses.md), [S3](../spikes/S3-copy-to-self.md)
 
 ## Context
@@ -20,6 +23,7 @@ Evidence covers Garage v2.6.0, SeaweedFS 4.56, AWS S3 and Cloudflare R2, all on 
 - **Class** is inherited from the existing object when that class is explicit, and can only be raised ([ADR 0001](0001-classification-defaults-and-public-pii.md)). A derived class is not stamped.
 - **Scope (R26, design call):** a content PUT needs `objects:write`. With it, the PUT may take the rule default, narrow (ask `private`), or raise the class. Asking `public` where the rule default is not `public` needs `access:write` ([ADR 0010](0010-rule-semantics.md) section 6). A PUT over an existing object resets visibility as above; that is a content write, not an access change, and it stamps a fresh `rumbu-id` ([ADR 0009](0009-metadata-format.md) section 5).
 - The flow reads the existing object's metadata with a HEAD first (overview 3.1), so the check and the write are two calls. A concurrent writer between them can win a class raise (last writer wins). Where the provider supports a conditional PUT, Rumbu sends `If-Match` with the HEAD's ETag. Conditional PUT was **not** spiked; mark it "to verify at Phase 2" per provider. **Amended 2026-12-12 (Phase 2, C25):** verified, not adopted. See section 7.
+  **Amended 2026-12-12 (R159):** adopted where the store honours it (capability `conditional_put`: aws, r2, seaweedfs; not garage, b2, gcs or custom). A PUT over a key Rumbu HEADed sends `If-Match` with the HEAD's ETag, or `If-None-Match: *` when the HEAD found nothing; a multipart upload sends it on `CompleteMultipartUpload`, and a lost race aborts the upload, stores nothing and answers `409 write_conflict` ([ADR 0017](0017-state-rule-and-errors.md)). A generated key sends no condition. A store that refuses with 412 after Rumbu's own retried write landed is not a conflict: Rumbu HEADs the key, and when the stored `rumbu-id` is the one it stamped, the write succeeded. Where the flag is false the last writer wins, as before.
 
 The plan said only that this was open; no evidence changes it.
 
@@ -73,7 +77,15 @@ Chosen on garage and seaweedfs and re-checked on aws and r2 (S2 conclusion and r
 - **Multi-range and malformed Range** are answered by Rumbu (serve the full object with 200, or a local 416; policy is an S2-R5 test case, chosen at Phase 1).
 - **aws and r2 return `x-amz-meta-rumbu-visibility` on 304** while garage and seaweedfs do not (S2 real-provider findings). No rule depends on it, and a backend 304 is never relayed.
 - Not run: zero-byte objects, start-beyond-end ranges on large objects, `If-Unmodified-Since`, and several validators at once (S2 notes and Task 7 minors). These become Phase 1 tests.
-- The residual timing difference between an existing and a missing object's backend latency is not measured (S2 Range rule 5).
+- The residual timing difference between an existing and a missing object's backend latency is not measured (S2 Range rule 5). **Amended 2026-12-13 (alpha.3 compat run, Task 16):** measured with `PUB-TIMING` (n=40 each, negative cache off, two runs per provider). On AWS and R2 a private key answered more slowly than a missing one in all four samples: by 7 to 58 ms at the median and 7 to 24 ms at the 90th percentile. The medians were 212 to 280 ms and include the round trip from the test workstation. One class varied by about 50 ms (50.50) between runs, so the size of the gap is not established, and its cause was not isolated. Equal call counts therefore do not remove a latency difference, and the oracle is not ruled out. The residual risk is the threat model's U7 (Low, open). The per-run figures are in the threat model, section 13, and in the [compat matrix](../compat/matrix.md).
+
+**Amended 2026-12-13 (R171, C12).** The route, as built:
+- **Order.** Rate limit (`429`); any method but GET, an unknown store, an invalid key or a reserved prefix (the fixed `404`); the negative cache (`404`); the backend call; effective visibility (`404`, cached); preconditions; Range; serve.
+- **Ranged path.** A Range or `If-Range` request does a HEAD, then the local checks, then a ranged GET. The GET's metadata must still be servable (else `404`), and its ETag must equal the HEAD's (else the fixed `503`).
+- **Evaluation.** An `If-Modified-Since` later than now is ignored. A multi-range or malformed `Range` is served as a full `200`, which settles the earlier "chosen at Phase 1" note.
+- **Answers.** `412` and `416` have empty bodies, and `416` carries `Content-Range: bytes */<size>`. `304` carries `ETag`, `Last-Modified` and `Cache-Control`.
+- **Mid-stream failure** aborts the connection with `http.ErrAbortHandler`; the status is already sent. **Amended 2026-12-13 (final review; R73, R113):** a client that left, before or after the headers, is recorded as 499 in the access log and the metrics, and nothing is written to it before the headers. A failed backend read while the client is still there logs one ERROR line (`request_id`, `op`, `kind`, `cause`; no key) before the abort.
+- **Tested.** A zero-byte object and a start beyond the end are now cases of `publicroute.TestPublicRange`. `If-Unmodified-Since` and several validators at once stay untested.
 
 ### 7. Copy, move and metadata PATCH (Phase 2)
 
@@ -93,9 +105,9 @@ Chosen on garage and seaweedfs and re-checked on aws and r2 (S2 conclusion and r
 - Values must be valid HTTP field values of at most 1,024 bytes. `content_type` must parse as a media type. Rewritten user metadata over 2,048 bytes is `413 payload_too_large`.
 - `expires` is an RFC 3339 time in the request and is stored as an HTTP date. A stored `Expires` is read as its raw string and resent unchanged, so a value Rumbu did not write survives a PATCH. This closes the Phase 0 carry item on resending `Expires` from a HEAD.
 
-**Conditional PUT (C25).** Verified, not adopted. The compat suite observes `If-None-Match: *` and a stale `If-Match` on `PutObject` and `CompleteMultipartUpload` per provider (`CPUT-OBS`). The results are in the [compat matrix](../compat/matrix.md). PUT is unchanged in alpha.2, and the overwrite race in section 1 stays documented.
+**Conditional PUT (C25).** Verified, not adopted. The compat suite observes `If-None-Match: *` and a stale `If-Match` on `PutObject` and `CompleteMultipartUpload` per provider (`CPUT-OBS`). The results are in the [compat matrix](../compat/matrix.md). PUT is unchanged in alpha.2, and the overwrite race in section 1 stays documented. **Amended 2026-12-12 (R159):** conditional PUT is adopted where the store honours it; see section 1.
 
-**Amended 2026-12-12 (alpha.2 compat run), `CPUT-OBS` (section 1).** aws, r2 and seaweedfs answer 412 to `If-None-Match: *` on `PutObject`, to a stale `If-Match` on `PutObject`, and to `If-None-Match: *` on `CompleteMultipartUpload`. Garage answers 200 to all three, so it ignores the condition. This is evidence only: conditional PUT is not adopted (C25).
+**Amended 2026-12-12 (alpha.2 compat run), `CPUT-OBS` (section 1).** aws, r2 and seaweedfs answer 412 to `If-None-Match: *` on `PutObject`, to a stale `If-Match` on `PutObject`, and to `If-None-Match: *` on `CompleteMultipartUpload`. Garage answers 200 to all three, so it ignores the condition. This is evidence only: conditional PUT is not adopted (C25). **Amended 2026-12-12 (R159):** conditional PUT is adopted where the store honours it; see section 1.
 
 **Untested attributes.** The compat case `CP-ATTRS` records, per provider, whether a PATCH keeps storage class, SSE, tags, website redirect and checksum. Results are in the [compat matrix](../compat/matrix.md). Until a provider shows `kept` for an attribute, treat it as at risk (threat model U6).
 

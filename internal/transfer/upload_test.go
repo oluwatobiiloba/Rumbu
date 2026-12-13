@@ -121,7 +121,7 @@ func TestPutSmallUsesSinglePut(t *testing.T) {
 	weighed := false
 	s, b := newSvc(testLimits(), Hooks{InUse: func(int64) { weighed = true }})
 	body := strings.Repeat("x", 1024)
-	res, err := s.Put(context.Background(), be, mustKey(t, "a/b.txt"), oneReader(strings.NewReader(body)), -1, "text/plain", access.WriteRequest{}, nil)
+	res, err := s.Put(context.Background(), be, access.DefaultPolicy(), mustKey(t, "a/b.txt"), oneReader(strings.NewReader(body)), -1, "text/plain", access.WriteRequest{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +144,7 @@ func TestPutSmallUsesSinglePut(t *testing.T) {
 func TestPutKnownSizeZero(t *testing.T) {
 	be := memfake.New()
 	s, _ := newSvc(testLimits(), Hooks{})
-	if _, err := s.Put(context.Background(), be, mustKey(t, "empty"), strings.NewReader(""), 0, "", access.WriteRequest{}, nil); err != nil {
+	if _, err := s.Put(context.Background(), be, access.DefaultPolicy(), mustKey(t, "empty"), strings.NewReader(""), 0, "", access.WriteRequest{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	data, _, ok := be.Object("empty")
@@ -159,7 +159,7 @@ func TestPutUnknownLengthMultipart(t *testing.T) {
 	s, b := newSvc(testLimits(), Hooks{})
 	size := int64(20*mib + 1)
 	body, sum := patterned(size)
-	_, err := s.Put(context.Background(), be, mustKey(t, "big"), oneReader(body), -1, "application/octet-stream", access.WriteRequest{}, nil)
+	_, err := s.Put(context.Background(), be, access.DefaultPolicy(), mustKey(t, "big"), oneReader(body), -1, "application/octet-stream", access.WriteRequest{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +183,7 @@ func TestPutKnownLength17MiB(t *testing.T) {
 	s, _ := newSvc(testLimits(), Hooks{})
 	size := int64(17 * mib)
 	body, sum := patterned(size)
-	if _, err := s.Put(context.Background(), be, mustKey(t, "k17"), body, size, "", access.WriteRequest{}, nil); err != nil {
+	if _, err := s.Put(context.Background(), be, access.DefaultPolicy(), mustKey(t, "k17"), body, size, "", access.WriteRequest{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	got := be.partSizes()
@@ -201,7 +201,7 @@ func TestPutKnownLengthEarlyEOF(t *testing.T) {
 	s, b := newSvc(testLimits(), Hooks{})
 	size := int64(12 * mib)
 	body, _ := patterned(10 * mib)
-	_, err := s.Put(context.Background(), be, mustKey(t, "short"), body, size, "", access.WriteRequest{}, nil)
+	_, err := s.Put(context.Background(), be, access.DefaultPolicy(), mustKey(t, "short"), body, size, "", access.WriteRequest{}, nil)
 	if !errors.Is(err, ErrBodyBroken) {
 		t.Fatalf("err = %v", err)
 	}
@@ -216,7 +216,7 @@ func TestPutKnownLengthEarlyEOF(t *testing.T) {
 func TestPutStampsMetadata(t *testing.T) {
 	be := memfake.New()
 	s, _ := newSvc(testLimits(), Hooks{})
-	res, err := s.Put(context.Background(), be, mustKey(t, "m"), strings.NewReader("hi"), 2, "text/plain", access.WriteRequest{}, nil)
+	res, err := s.Put(context.Background(), be, access.DefaultPolicy(), mustKey(t, "m"), strings.NewReader("hi"), 2, "text/plain", access.WriteRequest{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,7 +260,7 @@ func TestPutKeepsExistingExplicitClass(t *testing.T) {
 				t.Fatal(err)
 			}
 			s, _ := newSvc(testLimits(), Hooks{})
-			if _, err := s.Put(context.Background(), be, k, strings.NewReader("new"), 3, "", access.WriteRequest{}, nil); err != nil {
+			if _, err := s.Put(context.Background(), be, access.DefaultPolicy(), k, strings.NewReader("new"), 3, "", access.WriteRequest{}, nil); err != nil {
 				t.Fatal(err)
 			}
 			_, meta, _ := be.Object("x")
@@ -277,7 +277,7 @@ func TestPutRefusalsMakeNoWrite(t *testing.T) {
 		req  access.WriteRequest
 		err  error
 	}{
-		{"public", access.WriteRequest{Visibility: backend.Public, VisibilitySet: true}, access.ErrVisibilityAboveCeiling},
+		{"public pii", access.WriteRequest{Visibility: backend.Public, VisibilitySet: true}, access.ErrPublicPIINeedsOpaqueKey},
 		{"lower", access.WriteRequest{Class: backend.ClassNone}, access.ErrClassCannotBeLowered},
 	}
 	for _, tc := range cases {
@@ -287,7 +287,7 @@ func TestPutRefusalsMakeNoWrite(t *testing.T) {
 			_, _ = be.Put(context.Background(), k, strings.NewReader("old"), 3, backend.PutOptions{Metadata: map[string]string{"rumbu-classification": "pii", "rumbu-v": "1"}})
 			s, _ := newSvc(testLimits(), Hooks{})
 			before := len(be.Calls())
-			_, err := s.Put(context.Background(), be, k, strings.NewReader("new"), 3, "", tc.req, nil)
+			_, err := s.Put(context.Background(), be, access.DefaultPolicy(), k, strings.NewReader("new"), 3, "", tc.req, nil)
 			if !errors.Is(err, tc.err) {
 				t.Fatalf("err = %v", err)
 			}
@@ -306,7 +306,7 @@ func TestPutHeadErrorFailsClosed(t *testing.T) {
 	be := memfake.New()
 	be.Fail("Head", &backend.Error{Op: "Head", Kind: backend.ErrUnavailable})
 	s, _ := newSvc(testLimits(), Hooks{})
-	_, err := s.Put(context.Background(), be, mustKey(t, "h"), strings.NewReader("x"), 1, "", access.WriteRequest{}, nil)
+	_, err := s.Put(context.Background(), be, access.DefaultPolicy(), mustKey(t, "h"), strings.NewReader("x"), 1, "", access.WriteRequest{}, nil)
 	if !errors.Is(err, backend.ErrUnavailable) {
 		t.Fatalf("err = %v", err)
 	}
@@ -323,7 +323,7 @@ func startBlocked(t *testing.T, s *Service, be backend.Backend, fake *memfake.Fa
 	body, _ := patterned(40 * mib)
 	done = make(chan error, 1)
 	go func() {
-		_, err := s.Put(ctx, be, mustKey(t, name), oneReader(body), -1, "", access.WriteRequest{}, nil)
+		_, err := s.Put(ctx, be, access.DefaultPolicy(), mustKey(t, name), oneReader(body), -1, "", access.WriteRequest{}, nil)
 		done <- err
 	}()
 	deadline := time.Now().Add(5 * time.Second)
@@ -351,7 +351,7 @@ func TestBudgetExhausted(t *testing.T) {
 	}
 	body, _ := patterned(20 * mib)
 	start := time.Now()
-	_, err := s.Put(context.Background(), fake, mustKey(t, "b"), oneReader(body), -1, "", access.WriteRequest{}, nil)
+	_, err := s.Put(context.Background(), fake, access.DefaultPolicy(), mustKey(t, "b"), oneReader(body), -1, "", access.WriteRequest{}, nil)
 	el := time.Since(start)
 	if !errors.Is(err, ErrBudgetExhausted) {
 		t.Fatalf("err = %v", err)
@@ -384,7 +384,7 @@ func TestConcurrencyCap(t *testing.T) {
 	s, _ := newSvc(l, Hooks{})
 	doneA, cancelA := startBlocked(t, s, fake, fake, "a")
 	defer cancelA()
-	_, err := s.Put(context.Background(), fake, mustKey(t, "b"), strings.NewReader("small"), 5, "", access.WriteRequest{}, nil)
+	_, err := s.Put(context.Background(), fake, access.DefaultPolicy(), mustKey(t, "b"), strings.NewReader("small"), 5, "", access.WriteRequest{}, nil)
 	if !errors.Is(err, ErrBudgetExhausted) {
 		t.Fatalf("err = %v", err)
 	}
@@ -393,7 +393,7 @@ func TestConcurrencyCap(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The slot is free again.
-	if _, err := s.Put(context.Background(), fake, mustKey(t, "c"), strings.NewReader("small"), 5, "", access.WriteRequest{}, nil); err != nil {
+	if _, err := s.Put(context.Background(), fake, access.DefaultPolicy(), mustKey(t, "c"), strings.NewReader("small"), 5, "", access.WriteRequest{}, nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -412,7 +412,7 @@ func TestCancelWhileWaitingReleasesNothing(t *testing.T) {
 	res := make(chan error, 1)
 	body, _ := patterned(20 * mib)
 	go func() {
-		_, err := s.Put(ctx, fake, mustKey(t, "b"), oneReader(body), -1, "", access.WriteRequest{}, nil)
+		_, err := s.Put(ctx, fake, access.DefaultPolicy(), mustKey(t, "b"), oneReader(body), -1, "", access.WriteRequest{}, nil)
 		res <- err
 	}()
 	time.Sleep(100 * time.Millisecond)
@@ -467,7 +467,7 @@ func TestTrickleClientTimesOut(t *testing.T) {
 	s, b := newSvc(l, Hooks{Aborted: func(r string) { aborted = r }})
 	tr := &trickle{}
 	// 64 KiB peek can't fill at 8 B per 10 ms, so the first part times out.
-	_, err := s.Put(context.Background(), fake, mustKey(t, "slow"), tr, -1, "", access.WriteRequest{}, tr)
+	_, err := s.Put(context.Background(), fake, access.DefaultPolicy(), mustKey(t, "slow"), tr, -1, "", access.WriteRequest{}, tr)
 	if !errors.Is(err, ErrClientTimeout) {
 		t.Fatalf("err = %v", err)
 	}
@@ -504,7 +504,7 @@ func TestBrokenBodyAborts(t *testing.T) {
 	var reasons []string
 	s, b := newSvc(testLimits(), Hooks{Aborted: func(r string) { reasons = append(reasons, r) }})
 	data, _ := patterned(9 * mib)
-	_, err := s.Put(context.Background(), fake, mustKey(t, "broken"), &failAfter{r: data, err: errors.New("malformed chunk")}, -1, "", access.WriteRequest{}, nil)
+	_, err := s.Put(context.Background(), fake, access.DefaultPolicy(), mustKey(t, "broken"), &failAfter{r: data, err: errors.New("malformed chunk")}, -1, "", access.WriteRequest{}, nil)
 	if !errors.Is(err, ErrBodyBroken) {
 		t.Fatalf("err = %v", err)
 	}
@@ -521,7 +521,7 @@ func TestTimeoutInSecondPartAbortsMultipart(t *testing.T) {
 	var reasons []string
 	s, _ := newSvc(testLimits(), Hooks{Aborted: func(r string) { reasons = append(reasons, r) }})
 	data, _ := patterned(9 * mib)
-	_, err := s.Put(context.Background(), fake, mustKey(t, "t2"), &failAfter{r: data, err: os.ErrDeadlineExceeded}, -1, "", access.WriteRequest{}, nil)
+	_, err := s.Put(context.Background(), fake, access.DefaultPolicy(), mustKey(t, "t2"), &failAfter{r: data, err: os.ErrDeadlineExceeded}, -1, "", access.WriteRequest{}, nil)
 	if !errors.Is(err, ErrClientTimeout) {
 		t.Fatalf("err = %v", err)
 	}
@@ -537,7 +537,7 @@ func TestUnknownLengthOverMaxParts(t *testing.T) {
 	var reasons []string
 	s, b := newSvc(l, Hooks{Aborted: func(r string) { reasons = append(reasons, r) }})
 	body, _ := patterned(17 * mib)
-	_, err := s.Put(context.Background(), fake, mustKey(t, "toobig"), oneReader(body), -1, "", access.WriteRequest{}, nil)
+	_, err := s.Put(context.Background(), fake, access.DefaultPolicy(), mustKey(t, "toobig"), oneReader(body), -1, "", access.WriteRequest{}, nil)
 	if !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("err = %v", err)
 	}
@@ -552,7 +552,7 @@ func TestUnknownLengthOverMaxParts(t *testing.T) {
 func TestKnownLengthTooLargeNoBackendCall(t *testing.T) {
 	fake := memfake.New()
 	s, _ := newSvc(testLimits(), Hooks{})
-	_, err := s.Put(context.Background(), fake, mustKey(t, "huge"), strings.NewReader(""), 10000*16*mib+1, "", access.WriteRequest{}, nil)
+	_, err := s.Put(context.Background(), fake, access.DefaultPolicy(), mustKey(t, "huge"), strings.NewReader(""), 10000*16*mib+1, "", access.WriteRequest{}, nil)
 	if !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("err = %v", err)
 	}
@@ -570,7 +570,7 @@ func TestAbortUsesFreshContext(t *testing.T) {
 	// After 9 MiB the body cancels the request context and then breaks.
 	body := &failAfter{r: data, err: io.ErrUnexpectedEOF}
 	cb := &cancelOnEOF{failAfter: body, cancel: cancel}
-	_, err := s.Put(ctx, r, mustKey(t, "c"), cb, -1, "", access.WriteRequest{}, nil)
+	_, err := s.Put(ctx, r, access.DefaultPolicy(), mustKey(t, "c"), cb, -1, "", access.WriteRequest{}, nil)
 	if err == nil {
 		t.Fatal("want error")
 	}
@@ -627,7 +627,7 @@ func TestUploadPartFailureAborts(t *testing.T) {
 	var reasons []string
 	s, b := newSvc(testLimits(), Hooks{Aborted: func(r string) { reasons = append(reasons, r) }})
 	body, _ := patterned(30 * mib)
-	_, err := s.Put(context.Background(), fake, mustKey(t, "pf"), oneReader(body), -1, "", access.WriteRequest{}, nil)
+	_, err := s.Put(context.Background(), fake, access.DefaultPolicy(), mustKey(t, "pf"), oneReader(body), -1, "", access.WriteRequest{}, nil)
 	if !errors.Is(err, backend.ErrUnavailable) {
 		t.Fatalf("err = %v", err)
 	}
@@ -644,7 +644,7 @@ func TestCompleteFailureAborts(t *testing.T) {
 	fake.Fail("CompleteMultipart", &backend.Error{Op: "CompleteMultipart", Kind: backend.ErrBackend})
 	s, _ := newSvc(testLimits(), Hooks{})
 	body, _ := patterned(9 * mib)
-	_, err := s.Put(context.Background(), fake, mustKey(t, "cf"), oneReader(body), -1, "", access.WriteRequest{}, nil)
+	_, err := s.Put(context.Background(), fake, access.DefaultPolicy(), mustKey(t, "cf"), oneReader(body), -1, "", access.WriteRequest{}, nil)
 	if !errors.Is(err, backend.ErrBackend) || fake.OpenUploads() != 0 {
 		t.Fatalf("err=%v open=%d", err, fake.OpenUploads())
 	}
@@ -701,9 +701,9 @@ func (o *opHook) Put(ctx context.Context, k key.Key, body io.ReadSeeker, size in
 	return o.Backend.Put(ctx, k, body, size, p)
 }
 
-func (o *opHook) CompleteMultipart(ctx context.Context, k key.Key, id string, parts []backend.CompletedPart) (backend.ObjectInfo, error) {
+func (o *opHook) CompleteMultipart(ctx context.Context, k key.Key, id string, parts []backend.CompletedPart, cond backend.WriteCondition) (backend.ObjectInfo, error) {
 	o.armed = append(o.armed, o.d.armed())
-	return o.Backend.CompleteMultipart(ctx, k, id, parts)
+	return o.Backend.CompleteMultipart(ctx, k, id, parts, cond)
 }
 
 func TestDeadlineDisarmedBeforeFinalBackendCall(t *testing.T) {
@@ -716,7 +716,7 @@ func TestDeadlineDisarmedBeforeFinalBackendCall(t *testing.T) {
 			be := &opHook{Backend: memfake.New(), d: d}
 			s, _ := newSvc(testLimits(), Hooks{})
 			body, _ := patterned(tc.size)
-			if _, err := s.Put(context.Background(), be, mustKey(t, "dl"), oneReader(body), -1, "", access.WriteRequest{}, d); err != nil {
+			if _, err := s.Put(context.Background(), be, access.DefaultPolicy(), mustKey(t, "dl"), oneReader(body), -1, "", access.WriteRequest{}, d); err != nil {
 				t.Fatal(err)
 			}
 			if len(be.armed) != 1 || be.armed[0] {
@@ -731,7 +731,7 @@ func TestKnownLengthEOFAtPeekBoundaryIsBroken(t *testing.T) {
 	s, b := newSvc(testLimits(), Hooks{})
 	body, _ := patterned(peekSize)
 	r := iotest.DataErrReader(oneReader(body)) // last data arrives together with io.EOF
-	_, err := s.Put(context.Background(), be, mustKey(t, "trunc"), r, 100<<10, "", access.WriteRequest{}, nil)
+	_, err := s.Put(context.Background(), be, access.DefaultPolicy(), mustKey(t, "trunc"), r, 100<<10, "", access.WriteRequest{}, nil)
 	if !errors.Is(err, ErrBodyBroken) {
 		t.Fatalf("err = %v", err)
 	}
@@ -748,7 +748,7 @@ func TestKnownLengthEOFWithDataAbortsMultipart(t *testing.T) {
 	s, _ := newSvc(testLimits(), Hooks{})
 	body, _ := patterned(9 * mib)
 	r := iotest.DataErrReader(oneReader(body))
-	_, err := s.Put(context.Background(), be, mustKey(t, "trunc2"), r, 20*mib, "", access.WriteRequest{}, nil)
+	_, err := s.Put(context.Background(), be, access.DefaultPolicy(), mustKey(t, "trunc2"), r, 20*mib, "", access.WriteRequest{}, nil)
 	if !errors.Is(err, ErrBodyBroken) || be.OpenUploads() != 0 {
 		t.Fatalf("err=%v open=%d", err, be.OpenUploads())
 	}
@@ -772,11 +772,11 @@ func TestIdleUploadHoldsNoSlot(t *testing.T) {
 	st := stall{ch: make(chan struct{})}
 	done := make(chan error, 1)
 	go func() {
-		_, err := s.Put(context.Background(), fake, mustKey(t, "idle"), st, -1, "", access.WriteRequest{}, nil)
+		_, err := s.Put(context.Background(), fake, access.DefaultPolicy(), mustKey(t, "idle"), st, -1, "", access.WriteRequest{}, nil)
 		done <- err
 	}()
 	time.Sleep(50 * time.Millisecond)
-	if _, err := s.Put(context.Background(), fake, mustKey(t, "other"), strings.NewReader("x"), 1, "", access.WriteRequest{}, nil); err != nil {
+	if _, err := s.Put(context.Background(), fake, access.DefaultPolicy(), mustKey(t, "other"), strings.NewReader("x"), 1, "", access.WriteRequest{}, nil); err != nil {
 		t.Fatalf("other upload refused while A is idle: %v", err)
 	}
 	close(st.ch)
@@ -797,7 +797,7 @@ func TestAbortFailedHook(t *testing.T) {
 	var got error
 	s, _ := newSvc(testLimits(), Hooks{AbortFailed: func(err error) { got = err }})
 	body, _ := patterned(9 * mib)
-	if _, err := s.Put(context.Background(), fake, mustKey(t, "af"), oneReader(body), -1, "", access.WriteRequest{}, nil); !errors.Is(err, backend.ErrBackend) {
+	if _, err := s.Put(context.Background(), fake, access.DefaultPolicy(), mustKey(t, "af"), oneReader(body), -1, "", access.WriteRequest{}, nil); !errors.Is(err, backend.ErrBackend) {
 		t.Fatalf("err = %v", err)
 	}
 	if !errors.Is(got, backend.ErrUnavailable) {
@@ -810,7 +810,7 @@ func TestKnownLengthEOFAtFirstPartBoundaryIsBroken(t *testing.T) {
 	s, b := newSvc(testLimits(), Hooks{})
 	body, _ := patterned(8 * mib) // exactly one part, then EOF with the last data
 	r := iotest.DataErrReader(oneReader(body))
-	_, err := s.Put(context.Background(), be, mustKey(t, "b1"), r, 20*mib, "", access.WriteRequest{}, nil)
+	_, err := s.Put(context.Background(), be, access.DefaultPolicy(), mustKey(t, "b1"), r, 20*mib, "", access.WriteRequest{}, nil)
 	if !errors.Is(err, ErrBodyBroken) {
 		t.Fatalf("err = %v", err)
 	}
@@ -827,7 +827,7 @@ func TestKnownLengthEOFAtLaterPartBoundaryAborts(t *testing.T) {
 	s, b := newSvc(testLimits(), Hooks{})
 	body, _ := patterned(16 * mib)
 	r := iotest.DataErrReader(oneReader(body))
-	_, err := s.Put(context.Background(), be, mustKey(t, "b2"), r, 20*mib, "", access.WriteRequest{}, nil)
+	_, err := s.Put(context.Background(), be, access.DefaultPolicy(), mustKey(t, "b2"), r, 20*mib, "", access.WriteRequest{}, nil)
 	if !errors.Is(err, ErrBodyBroken) {
 		t.Fatalf("err = %v", err)
 	}
@@ -854,7 +854,7 @@ func TestAcquireWaitNotChargedToReadDeadline(t *testing.T) {
 	d := &dlRec{}
 	body, _ := patterned(20 * mib)
 	rd := &expiring{Reader: oneReader(body), dlRec: d}
-	if _, err := s.Put(context.Background(), fake, mustKey(t, "b"), rd, -1, "", access.WriteRequest{}, rd); err != nil {
+	if _, err := s.Put(context.Background(), fake, access.DefaultPolicy(), mustKey(t, "b"), rd, -1, "", access.WriteRequest{}, rd); err != nil {
 		t.Fatalf("B: %v", err)
 	}
 	if err := <-doneA; err != nil {
@@ -889,7 +889,7 @@ func TestUploadPartPanicBecomesError(t *testing.T) {
 	fake := memfake.New()
 	s, b := newSvc(testLimits(), Hooks{})
 	body, _ := patterned(20*mib + 1)
-	_, err := s.Put(context.Background(), panicBackend{fake}, mustKey(t, "big"), oneReader(body), -1, "application/octet-stream", access.WriteRequest{}, nil)
+	_, err := s.Put(context.Background(), panicBackend{fake}, access.DefaultPolicy(), mustKey(t, "big"), oneReader(body), -1, "application/octet-stream", access.WriteRequest{}, nil)
 	if !errors.Is(err, errWorkerPanic) {
 		t.Fatalf("err = %v, want errWorkerPanic", err)
 	}
@@ -901,7 +901,7 @@ func TestUploadPartPanicBecomesError(t *testing.T) {
 func TestPutGeneratedSkipsHead(t *testing.T) {
 	fake := memfake.New()
 	s, _ := newSvc(testLimits(), Hooks{})
-	res, err := s.Put(context.Background(), fake, mustKey(t, "gen"), strings.NewReader("hi"), 2, "", access.WriteRequest{Generated: true}, nil)
+	res, err := s.Put(context.Background(), fake, access.DefaultPolicy(), mustKey(t, "gen"), strings.NewReader("hi"), 2, "", access.WriteRequest{Generated: true}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -932,7 +932,7 @@ func TestClientGoneMidBody(t *testing.T) {
 			fake := memfake.New()
 			s, _ := newSvc(testLimits(), Hooks{})
 			data, _ := patterned(1 * mib)
-			_, err := s.Put(context.Background(), fake, mustKey(t, "gone"), &failAfter{r: data, err: tc.err}, -1, "", access.WriteRequest{}, nil)
+			_, err := s.Put(context.Background(), fake, access.DefaultPolicy(), mustKey(t, "gone"), &failAfter{r: data, err: tc.err}, -1, "", access.WriteRequest{}, nil)
 			if !errors.Is(err, tc.want) || (errors.Is(tc.want, ErrClientGone) && errors.Is(err, ErrBodyBroken)) {
 				t.Fatalf("err = %v, want %v", err, tc.want)
 			}
@@ -989,7 +989,7 @@ func TestNoHoldAndWaitAtSaturation(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, err := s.Put(context.Background(), be, mustKey(t, name), oneReader(body), -1, "", access.WriteRequest{}, nil)
+			_, err := s.Put(context.Background(), be, access.DefaultPolicy(), mustKey(t, name), oneReader(body), -1, "", access.WriteRequest{}, nil)
 			errs <- err
 		}()
 	}
@@ -1020,7 +1020,7 @@ func TestReadDeadlineErrorLoggedOnce(t *testing.T) {
 	var calls atomic.Int32
 	s, _ := newSvc(testLimits(), Hooks{ReadDeadlineFailed: func(error) { calls.Add(1) }})
 	for _, name := range []string{"x", "y"} {
-		if _, err := s.Put(context.Background(), memfake.New(), mustKey(t, name), strings.NewReader("data"), 4, "", access.WriteRequest{}, failingDeadliner{}); err != nil {
+		if _, err := s.Put(context.Background(), memfake.New(), access.DefaultPolicy(), mustKey(t, name), strings.NewReader("data"), 4, "", access.WriteRequest{}, failingDeadliner{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -1040,7 +1040,7 @@ func TestPutUnverifiedIsSuccess(t *testing.T) {
 			var ops []string
 			s, _ := newSvc(testLimits(), Hooks{PostWriteUnverified: func(_ context.Context, op string) { ops = append(ops, op) }})
 			body, _ := patterned(tc.size)
-			res, err := s.Put(context.Background(), fake, mustKey(t, "unv"), oneReader(body), -1, "", access.WriteRequest{}, nil)
+			res, err := s.Put(context.Background(), fake, access.DefaultPolicy(), mustKey(t, "unv"), oneReader(body), -1, "", access.WriteRequest{}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1057,5 +1057,327 @@ func TestPutUnverifiedIsSuccess(t *testing.T) {
 				t.Error("object missing")
 			}
 		})
+	}
+}
+
+func rulePolicy(t *testing.T, rules ...access.Rule) *access.Policy {
+	t.Helper()
+	p, _, err := access.NewPolicy(access.DefaultAuto, rules)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestPutStampsRuleClass(t *testing.T) {
+	be := memfake.New()
+	s, _ := newSvc(testLimits(), Hooks{})
+	pol := rulePolicy(t, access.Rule{Match: "kyc/**", Class: backend.ClassSensitive})
+	res, err := s.Put(context.Background(), be, pol, mustKey(t, "kyc/a"), strings.NewReader("x"), 1, "", access.WriteRequest{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, meta, _ := be.Object("kyc/a")
+	if meta["rumbu-classification"] != "sensitive" || res.Class != backend.ClassSensitive {
+		t.Errorf("meta = %v, class = %v", meta, res.Class)
+	}
+}
+
+func TestPutMaxBytesChunkedAborts(t *testing.T) {
+	be := memfake.New()
+	s, _ := newSvc(testLimits(), Hooks{})
+	pol := rulePolicy(t, access.Rule{Match: "**", MaxBytes: 6 * mib})
+	body := bytes.Repeat([]byte("a"), 12*mib)
+	_, err := s.Put(context.Background(), be, pol, mustKey(t, "big"), oneReader(bytes.NewReader(body)), -1, "", access.WriteRequest{}, nil)
+	if !errors.Is(err, access.ErrAboveMaxBytes) {
+		t.Fatalf("err = %v", err)
+	}
+	if _, _, ok := be.Object("big"); ok {
+		t.Error("an object was stored")
+	}
+	if n := be.OpenUploads(); n != 0 {
+		t.Errorf("open uploads = %d", n)
+	}
+}
+
+func TestPutMaxBytesSmallBody(t *testing.T) {
+	be := memfake.New()
+	s, _ := newSvc(testLimits(), Hooks{})
+	pol := rulePolicy(t, access.Rule{Match: "**", MaxBytes: 3})
+	_, err := s.Put(context.Background(), be, pol, mustKey(t, "s"), oneReader(strings.NewReader("abcd")), -1, "", access.WriteRequest{}, nil)
+	if !errors.Is(err, access.ErrAboveMaxBytes) {
+		t.Fatalf("err = %v", err)
+	}
+	if _, _, ok := be.Object("s"); ok {
+		t.Error("an object was stored")
+	}
+	if _, err := s.Put(context.Background(), be, pol, mustKey(t, "s"), oneReader(strings.NewReader("abc")), -1, "", access.WriteRequest{}, nil); err != nil {
+		t.Errorf("a body at the limit: %v", err)
+	}
+}
+
+func TestPutMaxBytesAbortsOpenMultipart(t *testing.T) {
+	be := memfake.New()
+	s, _ := newSvc(testLimits(), Hooks{})
+	pol := rulePolicy(t, access.Rule{Match: "**", MaxBytes: 10 * mib})
+	body := bytes.Repeat([]byte("a"), 14*mib)
+	_, err := s.Put(context.Background(), be, pol, mustKey(t, "big"), oneReader(bytes.NewReader(body)), -1, "", access.WriteRequest{}, nil)
+	if !errors.Is(err, access.ErrAboveMaxBytes) {
+		t.Fatalf("err = %v", err)
+	}
+	calls := be.Calls()
+	if count(calls, "CreateMultipart") != 1 || count(calls, "UploadPart") < 1 {
+		t.Fatalf("the multipart upload was never opened: %v", calls)
+	}
+	if count(calls, "AbortMultipart") != 1 {
+		t.Errorf("calls = %v, want one AbortMultipart", calls)
+	}
+	if n := be.OpenUploads(); n != 0 {
+		t.Errorf("open uploads = %d", n)
+	}
+	if _, _, ok := be.Object("big"); ok {
+		t.Error("an object was stored")
+	}
+}
+
+// condRec wraps a backend. After Head it runs race (if set), which writes the
+// key as a competing writer would. It records the conditions it was sent.
+type condRec struct {
+	backend.Backend
+	mu       sync.Mutex
+	race     func()
+	putConds []backend.WriteCondition
+	cmpConds []backend.WriteCondition
+	// lostResponse makes Put and CompleteMultipart store the object, then
+	// report a failed precondition, as a retried write does.
+	lostResponse bool
+	// notFoundOnIfMatch makes a Put that carries IfMatch answer ErrNotFound,
+	// as S3 may when the key was deleted in the race window.
+	notFoundOnIfMatch bool
+}
+
+func (c *condRec) Head(ctx context.Context, k key.Key, cd backend.Conditions) (backend.ObjectInfo, error) {
+	info, err := c.Backend.Head(ctx, k, cd)
+	if c.race != nil {
+		c.race()
+	}
+	return info, err
+}
+
+func (c *condRec) Put(ctx context.Context, k key.Key, body io.ReadSeeker, size int64, o backend.PutOptions) (backend.ObjectInfo, error) {
+	c.mu.Lock()
+	c.putConds = append(c.putConds, o.Cond)
+	c.mu.Unlock()
+	if c.notFoundOnIfMatch && o.Cond.IfMatch != "" {
+		return backend.ObjectInfo{}, &backend.Error{Op: "Put", Kind: backend.ErrNotFound}
+	}
+	if c.lostResponse {
+		oo := o
+		oo.Cond = backend.WriteCondition{}
+		if _, err := c.Backend.Put(ctx, k, body, size, oo); err != nil {
+			return backend.ObjectInfo{}, err
+		}
+		return backend.ObjectInfo{}, &backend.Error{Op: "Put", Kind: backend.ErrPreconditionFailed}
+	}
+	return c.Backend.Put(ctx, k, body, size, o)
+}
+
+func (c *condRec) CompleteMultipart(ctx context.Context, k key.Key, id string, parts []backend.CompletedPart, cond backend.WriteCondition) (backend.ObjectInfo, error) {
+	c.mu.Lock()
+	c.cmpConds = append(c.cmpConds, cond)
+	c.mu.Unlock()
+	if c.lostResponse {
+		if _, err := c.Backend.CompleteMultipart(ctx, k, id, parts, backend.WriteCondition{}); err != nil {
+			return backend.ObjectInfo{}, err
+		}
+		return backend.ObjectInfo{}, &backend.Error{Op: "CompleteMultipart", Kind: backend.ErrPreconditionFailed}
+	}
+	return c.Backend.CompleteMultipart(ctx, k, id, parts, cond)
+}
+
+func racer(t *testing.T, fake *memfake.Fake, name, body string) func() {
+	return func() {
+		_, err := fake.Put(context.Background(), mustKey(t, name), strings.NewReader(body), int64(len(body)), backend.PutOptions{})
+		if err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+func TestPutConditionalSinglePart(t *testing.T) {
+	// The key is absent at HEAD, so the Put sends If-None-Match: *. A racer
+	// creates it in between.
+	fake := memfake.New()
+	cr := &condRec{Backend: fake}
+	cr.race = racer(t, fake, "race1", "racer")
+	s, _ := newSvc(testLimits(), Hooks{})
+	_, err := s.Put(context.Background(), cr, access.DefaultPolicy(), mustKey(t, "race1"), strings.NewReader("mine"), 4, "", access.WriteRequest{}, nil)
+	if !errors.Is(err, ErrWriteConflict) {
+		t.Fatalf("err = %v, want ErrWriteConflict", err)
+	}
+	if got, _, _ := fake.Object("race1"); string(got) != "racer" {
+		t.Errorf("object = %q, want the racer's", got)
+	}
+	if len(cr.putConds) != 1 || !cr.putConds[0].IfNoneMatch {
+		t.Errorf("conds = %+v", cr.putConds)
+	}
+
+	// The key exists at HEAD, so the Put sends If-Match with its ETag.
+	fake.PutRaw("race2", []byte("old"), nil)
+	cr2 := &condRec{Backend: fake}
+	cr2.race = racer(t, fake, "race2", "newer")
+	_, err = s.Put(context.Background(), cr2, access.DefaultPolicy(), mustKey(t, "race2"), strings.NewReader("mine"), 4, "", access.WriteRequest{}, nil)
+	if !errors.Is(err, ErrWriteConflict) {
+		t.Fatalf("err = %v, want ErrWriteConflict", err)
+	}
+	if got, _, _ := fake.Object("race2"); string(got) != "newer" {
+		t.Errorf("object = %q", got)
+	}
+	if len(cr2.putConds) != 1 || cr2.putConds[0].IfMatch == "" || cr2.putConds[0].IfNoneMatch {
+		t.Errorf("conds = %+v", cr2.putConds)
+	}
+}
+
+func TestPutIfMatchNotFoundIsWriteConflict(t *testing.T) {
+	fake := memfake.New()
+	fake.PutRaw("gone", []byte("old"), nil)
+	cr := &condRec{Backend: fake, notFoundOnIfMatch: true}
+	s, _ := newSvc(testLimits(), Hooks{})
+	_, err := s.Put(context.Background(), cr, access.DefaultPolicy(), mustKey(t, "gone"), strings.NewReader("mine"), 4, "", access.WriteRequest{}, nil)
+	if !errors.Is(err, ErrWriteConflict) || errors.Is(err, backend.ErrNotFound) {
+		t.Fatalf("err = %v, want ErrWriteConflict", err)
+	}
+	if got, _, _ := fake.Object("gone"); string(got) != "old" {
+		t.Errorf("object = %q, want the old one", got)
+	}
+	if len(cr.putConds) != 1 || cr.putConds[0].IfMatch == "" {
+		t.Errorf("conds = %+v", cr.putConds)
+	}
+}
+
+func TestPutConditionalNoRaceSucceeds(t *testing.T) {
+	fake := memfake.New()
+	cr := &condRec{Backend: fake}
+	s, _ := newSvc(testLimits(), Hooks{})
+	for i := 0; i < 2; i++ { // create, then overwrite
+		if _, err := s.Put(context.Background(), cr, access.DefaultPolicy(), mustKey(t, "plain"), strings.NewReader("v"), 1, "", access.WriteRequest{}, nil); err != nil {
+			t.Fatalf("put %d: %v", i, err)
+		}
+	}
+	if !cr.putConds[0].IfNoneMatch || cr.putConds[1].IfMatch == "" {
+		t.Errorf("conds = %+v", cr.putConds)
+	}
+}
+
+func TestConditionalCompleteAbortsOnConflict(t *testing.T) {
+	fake := memfake.New()
+	cr := &condRec{Backend: fake}
+	cr.race = racer(t, fake, "mp", "racer")
+	s, _ := newSvc(testLimits(), Hooks{})
+	body, _ := patterned(9 * mib)
+	_, err := s.Put(context.Background(), cr, access.DefaultPolicy(), mustKey(t, "mp"), oneReader(body), -1, "", access.WriteRequest{}, nil)
+	if !errors.Is(err, ErrWriteConflict) {
+		t.Fatalf("err = %v", err)
+	}
+	if len(cr.cmpConds) != 1 || !cr.cmpConds[0].IfNoneMatch {
+		t.Errorf("complete conds = %+v", cr.cmpConds)
+	}
+	var ops []string
+	for _, c := range fake.Calls() {
+		switch c {
+		case "CreateMultipart", "UploadPart", "AbortMultipart":
+			if len(ops) == 0 || ops[len(ops)-1] != c {
+				ops = append(ops, c)
+			}
+		}
+	}
+	if strings.Join(ops, ",") != "CreateMultipart,UploadPart,AbortMultipart" {
+		t.Errorf("calls = %v", fake.Calls())
+	}
+	if fake.OpenUploads() != 0 {
+		t.Errorf("open uploads = %d", fake.OpenUploads())
+	}
+	if got, _, _ := fake.Object("mp"); string(got) != "racer" {
+		t.Errorf("object = %q", got)
+	}
+}
+
+func TestPutNoConditionWithoutFlag(t *testing.T) {
+	fake := memfake.NewWithCaps(backend.Capabilities{ListContinuation: true})
+	cr := &condRec{Backend: fake}
+	cr.race = racer(t, fake, "nf", "racer")
+	s, _ := newSvc(testLimits(), Hooks{})
+	if _, err := s.Put(context.Background(), cr, access.DefaultPolicy(), mustKey(t, "nf"), strings.NewReader("mine"), 4, "", access.WriteRequest{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, _ := fake.Object("nf"); string(got) != "mine" {
+		t.Errorf("last writer should win, got %q", got)
+	}
+	cr.race = nil
+	body, _ := patterned(9 * mib)
+	if _, err := s.Put(context.Background(), cr, access.DefaultPolicy(), mustKey(t, "nf2"), oneReader(body), -1, "", access.WriteRequest{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range append(cr.putConds, cr.cmpConds...) {
+		if !c.IsZero() {
+			t.Errorf("condition sent: %+v", c)
+		}
+	}
+	if len(cr.cmpConds) != 1 {
+		t.Errorf("complete calls = %d", len(cr.cmpConds))
+	}
+}
+
+func TestGeneratedKeySendsNoCondition(t *testing.T) {
+	fake := memfake.New()
+	cr := &condRec{Backend: fake}
+	s, _ := newSvc(testLimits(), Hooks{})
+	if _, err := s.Put(context.Background(), cr, access.DefaultPolicy(), mustKey(t, "g1"), strings.NewReader("hi"), 2, "", access.WriteRequest{Generated: true}, nil); err != nil {
+		t.Fatal(err)
+	}
+	body, _ := patterned(9 * mib)
+	if _, err := s.Put(context.Background(), cr, access.DefaultPolicy(), mustKey(t, "g2"), oneReader(body), -1, "", access.WriteRequest{Generated: true}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range append(cr.putConds, cr.cmpConds...) {
+		if !c.IsZero() {
+			t.Errorf("condition sent: %+v", c)
+		}
+	}
+}
+
+func TestRetriedConditionalWriteIsOurs(t *testing.T) {
+	for _, size := range []int64{4, 9 * mib} {
+		fake := memfake.New()
+		cr := &condRec{Backend: fake, lostResponse: true}
+		s, _ := newSvc(testLimits(), Hooks{})
+		var body io.Reader = strings.NewReader("mine")
+		if size > 4 {
+			body, _ = patterned(size)
+			body = oneReader(body)
+			size = -1
+		}
+		res, err := s.Put(context.Background(), cr, access.DefaultPolicy(), mustKey(t, "ours"), body, size, "", access.WriteRequest{}, nil)
+		if err != nil {
+			t.Fatalf("size %d: %v", size, err)
+		}
+		if res.Info.ETag == "" {
+			t.Errorf("size %d: no info from the HEAD", size)
+		}
+		if fake.OpenUploads() != 0 {
+			t.Errorf("open uploads = %d", fake.OpenUploads())
+		}
+	}
+}
+
+func TestPreconditionFailedWithForeignIDIsConflict(t *testing.T) {
+	fake := memfake.New()
+	fake.PutRaw("fx", []byte("theirs"), map[string]string{"rumbu-id": "someone-else"})
+	cr := &condRec{Backend: fake}
+	s, _ := newSvc(testLimits(), Hooks{})
+	cr.race = racer(t, fake, "fx", "x") // the racer's object has no rumbu-id
+	_, err := s.Put(context.Background(), cr, access.DefaultPolicy(), mustKey(t, "fx"), strings.NewReader("mine"), 4, "", access.WriteRequest{}, nil)
+	if !errors.Is(err, ErrWriteConflict) {
+		t.Fatalf("err = %v", err)
 	}
 }

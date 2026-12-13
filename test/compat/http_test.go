@@ -4,9 +4,11 @@ package compat
 
 import (
 	"bytes"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -39,6 +41,72 @@ type server struct {
 	firstStore string
 	cmd        *exec.Cmd
 	done       chan struct{}
+	logKey     []byte   // the server's log HMAC key, to compute the hash a key gets in the logs
+	stdout     *capture // everything the server wrote to stdout
+	stderr     *capture // everything the server wrote to stderr
+}
+
+// capture keeps what the child writes, so a case can look for a string in it.
+// It is never printed: against a real provider it can hold endpoints. A case
+// reports only whether a string was found, and in which stream.
+type capture struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+	tee io.Writer // RUMBU_COMPAT_SERVER_LOG, when set
+}
+
+func (c *capture) Write(p []byte) (int, error) {
+	c.mu.Lock()
+	c.buf.Write(p)
+	c.mu.Unlock()
+	if c.tee != nil {
+		_, _ = c.tee.Write(p)
+	}
+	return len(p), nil
+}
+
+// contains reports whether s is anywhere in the captured output.
+func (c *capture) contains(s string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return bytes.Contains(c.buf.Bytes(), []byte(s))
+}
+
+// jsonLines returns every captured line that is a JSON object.
+func (c *capture) jsonLines() []map[string]any {
+	c.mu.Lock()
+	data := bytes.Clone(c.buf.Bytes())
+	c.mu.Unlock()
+	var out []map[string]any
+	for _, line := range bytes.Split(data, []byte("\n")) {
+		var m map[string]any
+		if json.Unmarshal(line, &m) == nil {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// logRef is the hash the server's logs and audit lines show for a key.
+func (s *server) logRef(store, rawKey string) string {
+	m := hmac.New(sha256.New, s.logKey)
+	m.Write([]byte(store + ":" + rawKey))
+	return "hmac:" + hex.EncodeToString(m.Sum(nil))[:32]
+}
+
+// waitFor polls cond for up to 10 seconds: the child's output reaches the
+// capture a moment after it is written.
+func waitFor(cond func() bool) bool {
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if cond() {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 var (
@@ -113,7 +181,12 @@ func startServer(t *testing.T) (*server, error) {
 		}
 	}
 	add := func(name, value string) { childEnv = append(childEnv, name+"="+value) }
-	add("COMPAT_LOG_HMAC_KEY", randB64(32))
+	logKeyB64 := randB64(32)
+	logKey, err := base64.StdEncoding.DecodeString(logKeyB64)
+	if err != nil {
+		return nil, err
+	}
+	add("COMPAT_LOG_HMAC_KEY", logKeyB64)
 	add("COMPAT_SIGNING_KEYS", "k1:"+randB64(32))
 	add("COMPAT_CURSOR_KEY", "k1:"+randB64(32))
 	add("COMPAT_FULL_HASH", fullHash)
@@ -130,7 +203,10 @@ func startServer(t *testing.T) (*server, error) {
 		y.WriteString("dev: true\n")
 	}
 	fmt.Fprintf(&y, "server:\n  addr: %s\n", addr)
-	y.WriteString("log_hmac_key: ${COMPAT_LOG_HMAC_KEY}\nsigning_keys: ${COMPAT_SIGNING_KEYS}\ncursor_key: ${COMPAT_CURSOR_KEY}\nstores:\n")
+	y.WriteString("log_hmac_key: ${COMPAT_LOG_HMAC_KEY}\nsigning_keys: ${COMPAT_SIGNING_KEYS}\ncursor_key: ${COMPAT_CURSOR_KEY}\n")
+	// The public route's rate limit is lifted for the run, and its negative cache
+	// is off, so every public request reaches the store (PUB-TIMING, HTTP-PUB-404).
+	y.WriteString("public:\n  rate_limit:\n    per_second: 1000\n    burst: 1000\n  negative_cache:\n    ttl: 0s\nstores:\n")
 	for _, target := range targets {
 		up := strings.ToUpper(target)
 		for _, f := range []string{"ENDPOINT", "REGION", "BUCKET", "ACCESS_KEY", "SECRET_KEY"} {
@@ -141,8 +217,15 @@ func startServer(t *testing.T) (*server, error) {
 		if v := os.Getenv("RUMBU_COMPAT_CHECKSUMS"); v != "" {
 			fmt.Fprintf(&y, "    checksums: %s\n", v)
 		}
+		// Rules are YAML only, and only for keys under this run's prefix. Every
+		// other case writes its keys outside these two subtrees, so they run with
+		// no rule at all.
+		y.WriteString("    rules:\n")
+		for _, pattern := range ruleMatches(testKey(t, "")) {
+			fmt.Fprintf(&y, "      - match: %q\n        classification: pii\n", pattern)
+		}
 	}
-	y.WriteString("api_keys:\n  full:\n    hash: ${COMPAT_FULL_HASH}\n    scopes: [objects:read, objects:write, objects:delete]\n    prefixes: \"*\"\n    stores: \"*\"\n")
+	y.WriteString("api_keys:\n  full:\n    hash: ${COMPAT_FULL_HASH}\n    scopes: [objects:read, objects:write, objects:delete, access:write]\n    prefixes: \"*\"\n    stores: \"*\"\n")
 	fmt.Fprintf(&y, "  limited:\n    hash: ${COMPAT_LIMITED_HASH}\n    scopes: [objects:read, objects:write, objects:delete]\n    prefixes: \"*\"\n    stores: [%s]\n", targets[0])
 
 	cfg := filepath.Join(t.TempDir(), "rumbu.yaml")
@@ -152,16 +235,19 @@ func startServer(t *testing.T) (*server, error) {
 
 	cmd := exec.Command(rumbuBin, "serve", "--config", cfg) //nolint:gosec // the binary this run just built.
 	cmd.Env = childEnv
-	// The server's log is dropped unless RUMBU_COMPAT_SERVER_LOG names a file.
+	// The output is kept in memory for the cases, and also written to the file
+	// RUMBU_COMPAT_SERVER_LOG names, when it is set.
+	stdout, stderr := &capture{}, &capture{}
 	if path := os.Getenv("RUMBU_COMPAT_SERVER_LOG"); path != "" {
 		if f, err := os.Create(path); err == nil { //nolint:gosec // a path the operator chose.
-			cmd.Stdout, cmd.Stderr = f, f
+			stdout.tee, stderr.tee = f, f
 		}
 	}
+	cmd.Stdout, cmd.Stderr = stdout, stderr
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("start: %w", err)
 	}
-	s := &server{base: "http://" + addr, fullKey: fullKey, limitedKey: limKey, firstStore: targets[0], cmd: cmd, done: make(chan struct{})}
+	s := &server{base: "http://" + addr, fullKey: fullKey, limitedKey: limKey, firstStore: targets[0], cmd: cmd, done: make(chan struct{}), logKey: logKey, stdout: stdout, stderr: stderr}
 	go func() { _ = cmd.Wait(); close(s.done) }()
 
 	deadline := time.Now().Add(90 * time.Second)
@@ -302,6 +388,15 @@ func TestHTTP(t *testing.T) {
 		{"HTTP-PATCH", "copy_replace_metadata", httpPatch},
 		{"HTTP-FORM", "", httpForm},
 		{"HTTP-SCOPE", "", httpScope},
+		{"HTTP-PUB-404", "", httpPub404},
+		{"HTTP-PUB-SERVE", "", httpPubServe},
+		{"HTTP-PUB-PII", "copy_replace_metadata", httpPubPII},
+		{"HTTP-PUB-COPY", "server_side_copy", httpPubCopy},
+		{"HTTP-ZERO-1", "", httpZero1},
+		{"HTTP-FLIP-KEEP", "copy_replace_metadata", httpFlipKeep},
+		{"HTTP-LIST-ACCESS", "list_continuation", httpListAccess},
+		{"HTTP-CANARY", "", httpCanary},
+		{"PUB-TIMING", "", pubTiming},
 	}
 	for _, target := range targetList(t) {
 		t.Run(target, func(t *testing.T) {

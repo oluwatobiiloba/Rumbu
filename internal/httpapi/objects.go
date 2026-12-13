@@ -6,7 +6,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"strconv"
 	"time"
 
@@ -27,9 +26,14 @@ type objReq struct {
 	p     auth.Principal
 	store string
 	be    backend.Backend
+	pol   *access.Policy
 	k     key.Key
 	// objectID is the object's rumbu-id once known; records name it.
 	objectID string
+	// detached is set by a handler whose backend work runs on detached(r): a
+	// client that left does not end that work, so a failure of it is still
+	// audited and logged.
+	detached bool
 }
 
 // record starts an audit record for this request.
@@ -65,20 +69,10 @@ func (s *server) deny(w http.ResponseWriter, r *http.Request, rec audit.Record, 
 	writeProblem(w, r, c, detail)
 }
 
-// objectKey takes the key from the chi wildcard. chi routes on RawPath when
-// it is set, so the wildcard is then still encoded: it is decoded exactly
-// once. Without a RawPath, URL.Path was decoded once by net/http already and
-// is used as it is, so %252F stays the literal text %2F.
+// objectKey takes the key from the chi wildcard; see key.FromPath for how a
+// raw path is decoded.
 func objectKey(r *http.Request) (key.Key, error) {
-	raw := chi.URLParam(r, "*")
-	if r.URL.RawPath != "" {
-		dec, err := url.PathUnescape(raw)
-		if err != nil {
-			return key.Key{}, key.ErrInvalid
-		}
-		raw = dec
-	}
-	return key.Parse(raw)
+	return key.FromPath(chi.URLParam(r, "*"), r.URL.RawPath != "")
 }
 
 // prepareStore runs steps 1 to 3 of the check order for a route with no key:
@@ -110,7 +104,7 @@ func (s *server) prepareStore(w http.ResponseWriter, r *http.Request, scopes ...
 		return nil, false
 	}
 	setStore(r, name)
-	return &objReq{p: p, store: name, be: be}, true
+	return &objReq{p: p, store: name, be: be, pol: s.policy(name)}, true
 }
 
 // prepare runs steps 2 to 6 of the check order: scope, store, key grammar,
@@ -171,10 +165,20 @@ func hasCap(c backend.Capabilities, flag string) bool {
 // problemFor maps a service error to its problem code and a fixed detail.
 func problemFor(err error) (Code, string) {
 	switch {
+	case errors.Is(err, access.ErrAccessWriteNeeded):
+		return CodeScopeMissing, "The API key lacks the access:write scope."
 	case errors.Is(err, access.ErrVisibilityAboveCeiling):
 		return CodeVisibilityAboveCeiling, "The requested visibility is above what this store allows."
 	case errors.Is(err, access.ErrClassCannotBeLowered):
 		return CodeClassCannotBeLowered, "The object already has a higher classification."
+	case errors.Is(err, access.ErrSensitiveCannotBePublic):
+		return CodeSensitiveCannotBePublic, "A sensitive object cannot be public."
+	case errors.Is(err, access.ErrPublicPIINeedsOpaqueKey):
+		return CodePublicPiiNeedsOpaqueKey, "A public pii object needs a key that Rumbu generated."
+	case errors.Is(err, access.ErrAboveMaxBytes):
+		return CodePayloadTooLarge, "The body is larger than this store's rules allow."
+	case errors.Is(err, access.ErrTypeNotAllowed):
+		return CodeUnsupportedMediaType, "This store's rules do not allow that content type."
 	case errors.Is(err, transfer.ErrBudgetExhausted):
 		return CodeBudgetExhausted, "The upload buffer is full. Retry shortly."
 	case errors.Is(err, transfer.ErrClientTimeout):
@@ -191,6 +195,8 @@ func problemFor(err error) (Code, string) {
 		return CodePayloadTooLarge, "The form fields are too large."
 	case errors.Is(err, transfer.ErrFormInvalid):
 		return CodeInvalidRequest, "The upload form is not valid."
+	case errors.Is(err, transfer.ErrWriteConflict):
+		return CodeWriteConflict, "The object changed during the write. Nothing was stored."
 	case errors.Is(err, backend.ErrNotFound):
 		return CodeNotFound, "No such object."
 	case errors.Is(err, backend.ErrPreconditionFailed):
@@ -204,7 +210,9 @@ func problemFor(err error) (Code, string) {
 }
 
 // fail answers a service error. When the client has already gone, it audits
-// nothing and the access log and metrics see status 499. It writes nothing,
+// nothing and the access log and metrics see status 499. The exception is a
+// request whose backend work ran detached (o.detached): its failure is
+// audited and logged as usual, and only the answer is skipped. It writes nothing,
 // except that an upload still gets a 400 problem when no header is out yet,
 // because a half-closed client is still reading.
 // event is the success event of the operation, for the outcome:error record.
@@ -213,7 +221,8 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, o *objReq, event s
 	// or a malformed chunk included, and those two still get their answer.
 	bodyErr := errors.Is(err, transfer.ErrClientTimeout) || errors.Is(err, transfer.ErrBodyBroken)
 	timedOut := routeTimedOut(r.Context())
-	if errors.Is(err, transfer.ErrClientGone) || (r.Context().Err() != nil && !bodyErr && !timedOut) {
+	clientLeft := r.Context().Err() != nil && !bodyErr && !timedOut
+	if errors.Is(err, transfer.ErrClientGone) || (clientLeft && !o.detached) {
 		markGone(r)
 		// An upload whose client half-closed is still connected, and an empty
 		// 200 would tell it the object was stored. The access log keeps 499
@@ -227,14 +236,20 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, o *objReq, event s
 	if timedOut {
 		code, detail = CodeBackendUnavailable, "The request took too long."
 	}
+	if clientLeft {
+		// Detached work failed after the client left: it is audited and
+		// logged below as if the client were there, and the access log
+		// records 499.
+		markGone(r)
+	}
 	status := catalogue[code].Status
 	switch {
-	case code == CodeVisibilityAboveCeiling || code == CodeClassCannotBeLowered:
+	case isPolicyDeny(err):
 		s.deny(w, r, s.objRecord(r, o, "", "", ""), code, detail)
 		return
-	case status >= 500 && r.Method == http.MethodHead:
-		// HEAD is never audited (plan C8).
-	case status >= 500, event == audit.EventObjectWrite && (code == CodeClientTimeout || code == CodePayloadTooLarge):
+	case status >= 500 && (r.Method == http.MethodHead || event == ""):
+		// HEAD and the access GET (no event) are never audited (plan C8, C9).
+	case status >= 500, event == audit.EventObjectWrite && (code == CodeClientTimeout || code == CodePayloadTooLarge || code == CodeWriteConflict):
 		s.audit.Emit(s.objRecord(r, o, event, audit.OutcomeError, string(code)))
 	}
 	switch {
@@ -243,6 +258,9 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, o *objReq, event s
 	case status >= 500:
 		s.logFailure(r, code, err)
 	}
+	if clientLeft {
+		return // nobody is reading the problem.
+	}
 	if code == CodeClientTimeout {
 		w.Header().Set("Connection", "close")
 	}
@@ -250,6 +268,36 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, o *objReq, event s
 		w.Header().Set("Retry-After", "1")
 	}
 	writeProblem(w, r, code, detail)
+}
+
+// isPolicyDeny reports an error that the access policy raised: the request
+// was refused by a rule, so it is audited as policy.deny (C8).
+func isPolicyDeny(err error) bool {
+	for _, target := range []error{
+		access.ErrAccessWriteNeeded, access.ErrVisibilityAboveCeiling, access.ErrClassCannotBeLowered,
+		access.ErrSensitiveCannotBePublic, access.ErrPublicPIINeedsOpaqueKey,
+		access.ErrAboveMaxBytes, access.ErrTypeNotAllowed,
+	} {
+		if errors.Is(err, target) {
+			return true
+		}
+	}
+	return false
+}
+
+// checkWriteRequest runs step 8a for a write of k: the config-only access
+// checks, then the content limits. size is -1 when unknown. It answers the
+// refusal itself.
+func (s *server) checkWriteRequest(w http.ResponseWriter, r *http.Request, o *objReq, req access.WriteRequest, size int64, contentType string) bool {
+	err := o.pol.CheckWriteRequest(o.k, req, o.p.Has(auth.AccessWrite))
+	if err == nil {
+		err = o.pol.CheckContent(o.k, size, contentType)
+	}
+	if err != nil {
+		s.fail(w, r, o, audit.EventObjectWrite, err)
+		return false
+	}
+	return true
 }
 
 // routeTimeout counts and logs a request that its route timeout ended. The
@@ -338,7 +386,10 @@ func (s *server) putObject(w http.ResponseWriter, r *http.Request) {
 		contentType = defaultContentType
 	}
 	size := r.ContentLength // -1 when unknown
-	res, err := s.transfer.Put(r.Context(), o.be, o.k, r.Body, size, contentType, req, http.NewResponseController(w))
+	if !s.checkWriteRequest(w, r, o, req, size, contentType) {
+		return
+	}
+	res, err := s.transfer.Put(r.Context(), o.be, o.pol, o.k, r.Body, size, contentType, req, http.NewResponseController(w))
 	if err != nil {
 		s.fail(w, r, o, audit.EventObjectWrite, err)
 		return
@@ -346,6 +397,7 @@ func (s *server) putObject(w http.ResponseWriter, r *http.Request) {
 	rec := s.objRecord(r, o, audit.EventObjectWrite, audit.OutcomeAllow, "")
 	rec.ObjectID, rec.Class, rec.Visibility = res.Meta.ID, res.Class.String(), res.Visibility.String()
 	s.audit.Emit(rec)
+	s.forgetPublic(o.store, o.k, res.Visibility)
 
 	if res.Info.ContentType == "" {
 		res.Info.ContentType = contentType
@@ -365,14 +417,14 @@ func (s *server) putObject(w http.ResponseWriter, r *http.Request) {
 
 // objectHeaders sets the headers that GET and HEAD share (C6) and returns
 // the effective class and the object id.
-func objectHeaders(w http.ResponseWriter, info backend.ObjectInfo) (backend.Class, string) {
+func objectHeaders(w http.ResponseWriter, pol *access.Policy, k key.Key, info backend.ObjectInfo) (access.Effective, string) {
 	meta := backend.DecodeMeta(info.Metadata)
-	_, class, _ := access.Resolve(meta)
+	eff := pol.Effective(k, meta)
 	ct := info.ContentType
 	if ct == "" {
 		ct = defaultContentType
 	}
-	disposition, cacheControl := access.ServeHeaders(class, ct, meta.Filename)
+	disposition, cacheControl := access.ServeHeaders(eff.Class, ct, meta.Filename)
 	h := w.Header()
 	h.Set("ETag", info.ETag)
 	if !info.LastModified.IsZero() {
@@ -384,7 +436,7 @@ func objectHeaders(w http.ResponseWriter, info backend.ObjectInfo) (backend.Clas
 	h.Set("Cache-Control", cacheControl)
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Content-Security-Policy", "sandbox")
-	return class, meta.ID
+	return eff, meta.ID
 }
 
 // getObject is GET /v1/stores/{store}/objects/{key}.
@@ -417,7 +469,8 @@ func (s *server) getObject(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = obj.Body.Close() }()
 
-	class, id := objectHeaders(w, obj.Info)
+	eff, id := objectHeaders(w, o.pol, o.k, obj.Info)
+	class := eff.Class
 	h := w.Header()
 	status, length := http.StatusOK, obj.Info.Size
 	if cr := obj.Range; cr != nil {
@@ -445,9 +498,8 @@ func (s *server) getObject(w http.ResponseWriter, r *http.Request) {
 	if class == backend.ClassNone && !failed {
 		return
 	}
-	vis, _, _ := access.Resolve(backend.DecodeMeta(obj.Info.Metadata))
 	rec := s.objRecord(r, o, audit.EventObjectRead, audit.OutcomeAllow, "")
-	rec.ObjectID, rec.Class, rec.Visibility = id, class.String(), vis.String()
+	rec.ObjectID, rec.Class, rec.Visibility = id, class.String(), eff.Visibility.String()
 	if failed {
 		rec.Outcome, rec.Reason = audit.OutcomeError, string(CodeBackendUnavailable)
 	}
@@ -510,7 +562,7 @@ func (s *server) headObject(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, o, audit.EventObjectRead, err)
 		return
 	}
-	objectHeaders(w, info)
+	objectHeaders(w, o.pol, o.k, info)
 	w.Header().Set("Content-Length", strconv.FormatInt(info.Size, 10))
 	w.WriteHeader(http.StatusOK)
 }

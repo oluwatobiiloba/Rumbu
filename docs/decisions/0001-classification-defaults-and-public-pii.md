@@ -1,6 +1,9 @@
 # ADR 0001: Classification defaults, public PII and log redaction
 
 - **Status:** Accepted, 2026-12-09 (accepted for scoping 2026-12-07). Locks in Phase 0.
+- **Amended 2026-12-13 (R157, R160, R166):** the exit-gate verification runs on AWS and R2, and B2 moves to the beta.1 gate (R157); public serving headers are made exact in section 4 (R166, C7); "public" means effectively public (R160, C1).
+- **Amended 2026-12-13 (alpha.3 compat run):** the exit-gate verification passed on AWS and R2 (Verification).
+- **Amended 2026-12-13 (R172):** the public `pii` read audit covers a read that returns a body (section 4).
 - **Related:** [Delivery plan](../delivery-plan.md) · [PII and visibility](../architecture/pii-and-visibility.md)
 
 ## Context
@@ -56,7 +59,15 @@ For `pii` objects, explicit or derived:
   - `X-Robots-Tag: noindex, nofollow` and `Referrer-Policy: no-referrer`;
   - `Cache-Control: no-store` by default. A per-rule `public_cache_ttl` can raise it to at most 1 hour. The docs state the revocation lag until the v0.7 CDN purge webhook exists;
   - inline display only for PNG, JPEG, WebP and GIF; everything else, and never SVG or HTML, downloads as an attachment.
-- **Every public read of a `pii` object is audited.** Erasure, residency and the encryption check treat public `pii` exactly like private `pii`.
+- **Every public read of a `pii` object is audited.** Erasure, residency and the encryption check treat public `pii` exactly like private `pii`. **Amended 2026-12-13 (R172):** "every read" means every read that returns a body (`200` or `206`). A `304`, `412` or `416` returns no body and is not audited.
+
+**Amended 2026-12-13 (R160, C1).** An object is effectively `public` only while it is stamped `public` and public is legal for it now: the current `max_visibility` allows it, its class is not `sensitive`, and a `pii` object is under a generated key. Otherwise it is effectively `private`, and the derived class follows. The public route, the authenticated headers, `include=access`, the access GET and the audit all read this one value.
+
+**Amended 2026-12-13 (R166, C7).** The public serving headers, as built:
+- `Cache-Control` is `no-store` when no rule sets `public_cache_ttl` (absent, `0`, or under one second). With a TTL, class `none` gets `public, max-age=<s>` and classes `internal` and `pii` get `private, max-age=<s>`. Shared or CDN caching therefore applies only to class `none`; a classified public object can be cached only privately.
+- Inline display is for `image/png`, `image/jpeg`, `image/webp` and `image/gif` only, whatever the class. Everything else is an attachment.
+- A public `pii` object adds `X-Robots-Tag: noindex, nofollow` and `Referrer-Policy: no-referrer`.
+- Every public `200`, `206` and `304` carries `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`.
 
 ### 5. Keyed-HMAC log redaction
 - For classified objects, logs, error bodies, metrics and spans show `hmac:<first 32 hex characters of HMAC-SHA256(RUMBU_LOG_HMAC_KEY, store + ":" + key)>` instead of the key.
@@ -85,6 +96,10 @@ For `pii` objects, explicit or derived:
 - **Keeping the 409 for all public PII:** rejected by the owner; it blocks avatars.
 
 ## Verification (`0.1.0-alpha.3` exit gate, on AWS, R2 and B2)
+
+**Amended 2026-12-13 (R157, owner):** the alpha.3 gate runs on AWS and R2. B2 moves to the beta.1 gate; the b2 preset is unchanged. The cases are `HTTP-ZERO-1` (1), `HTTP-PUB-PII` (2 to 4), `HTTP-PUB-COPY` (5) and `HTTP-PUB-404` (6) in the compat suite.
+
+**Verified 2026-12-13 (alpha.3 compat run):** these four cases, with `HTTP-PUB-SERVE` and `HTTP-CANARY`, pass on AWS and R2 in both checksum modes, and on Garage and SeaweedFS. The results are in the [compat matrix](../compat/matrix.md).
 
 1. With zero rules, a private object never gets a provider-presigned GET; its reads are audited; its key is hashed in logs.
 2. With zero rules, an unclassified private object can be flipped to public and is then served as class `none`.

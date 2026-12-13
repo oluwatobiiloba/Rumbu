@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Memory gate: runs rumbu:ci in a 128 MiB container and streams several GiB through it.
 # Needs the image built as rumbu:ci. Outputs go to ${GATE_OUT:-test/gate/out}.
-# When BASELINE_IMAGE is set (the alpha.1 image), the bench also runs 3 times against fresh
+# When BASELINE_IMAGE is set (the alpha.2 image), the bench also runs 3 times against fresh
 # containers of each image and `bench -compare` writes $OUT/bench-compare.json (15% limit).
-# The baseline container gets no PRESET: alpha.1 refuses unknown RUMBU_* variables.
+# Both containers get PRESET=garage: alpha.2 and later require a store preset.
 # Secrets are sourced into the environment and never printed; do not add `set -x`.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -130,7 +130,7 @@ if [ -n "${BASELINE_IMAGE:-}" ]; then
   set +e
   bench_runs "$NAME-new" rumbu:ci "$((PORT + 1))" new -e RUMBU_STORES__FILES__PRESET=garage
   NEW_RC=$?
-  bench_runs "$NAME-base" "$BASELINE_IMAGE" "$((PORT + 2))" base
+  bench_runs "$NAME-base" "$BASELINE_IMAGE" "$((PORT + 2))" base -e RUMBU_STORES__FILES__PRESET=garage
   BASE_RC=$?
   if [ "$NEW_RC" = 0 ] && [ "$BASE_RC" = 0 ]; then
     go run -tags bench ./test/bench -compare \

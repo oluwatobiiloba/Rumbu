@@ -15,11 +15,21 @@ A case that cannot reach a store, or whose SDK call is refused, is `observed` wi
 
 ## Case ids
 
-- `BE-*`: the `internal/backend/backendtest` conformance cases, run on the S3 driver.
+- `BE-*`: the `internal/backend/backendtest` conformance cases, run on the S3 driver. Four of them test `conditional_put` and run only on a store that sets it: `BE-PutIfMatchCurrent`, `BE-PutIfMatchStale`, `BE-PutIfNoneMatchExisting` and `BE-CompleteIfNoneMatchExisting`.
 - `LC-*`: listing through `listing.Service` (walk, cursor replay, mutation, sort order) and observations of continuation tokens and control-byte keys.
 - `CP-*`: server-side copy and header patches, including what a patch keeps of storage class, encryption, tags, redirect and checksum.
 - `CPUT-OBS`, `KEYLIM`, `S4-B`, `S4-NFC`: conditional writes, key-length limits, key round trips and Unicode normalisation.
 - `HTTP-*`: the real `rumbu` binary, started on a free port with one store per target. Every response is checked against `api/openapi.yaml`.
+- The alpha.3 exit-gate cases are `HTTP-*` cases too. The server's config gives each store two class-`pii` rules under the run prefix (`pubrule/**` and `lacc/*/ruled/**`), a key with `access:write`, a public rate limit of 1000 per second (burst 1000) and the public negative cache off. Every other case writes outside the two rule subtrees, so it runs with zero rules. The server's stdout and stderr are also kept in memory for the cases, and are never printed. Each case also talks to the store directly with the SDK, to plant objects Rumbu did not write.
+  - `HTTP-PUB-404` (no capability): a missing, an unstamped, a private, a wrong-case `Public` and a `public` object with class `PII` each get the public route's 404, byte-identical to the missing-key answer (the `Date` line apart), for a plain, `Range 0-0`, `Range 999999-`, `If-None-Match: *`, `If-Match`, `If-Modified-Since` and `If-Range` plus `Range` request. The 404 carries exactly `Cache-Control`, `Content-Length` and `Content-Type`.
+  - `HTTP-PUB-SERVE` (no capability): a public class-`none` object gets 200, a 206 with the right bytes and `Content-Range`, an empty 304, an empty 412 and an empty 416 with `bytes */<size>`, with the public headers.
+  - `HTTP-PUB-PII` (`copy_replace_metadata`): ADR 0001's zero-rules cases 2 to 4. An unclassified private object flips to public and is served as class `none`. An explicit `pii` object under a caller key is 409 `public_pii_needs_opaque_key` on the flip and on a public PUT. A generated-key `pii` PNG is served inline and an SVG as an attachment, both with `noindex` and `no-store`. `sensitive` is 409 `sensitive_cannot_be_public` on a PUT and a flip.
+  - `HTTP-PUB-COPY` (`server_side_copy`): ADR 0001's zero-rules case 5. Copy and move carry an explicit class, including a rule's class, and never lower one. A derived class is recomputed at the destination, and a copy drops `rumbu-key`.
+  - `HTTP-ZERO-1` (no capability): ADR 0001's zero-rules case 1. `/presign/get` answers 404, a private read writes an `object.read` audit line of class `pii`, and the key appears in the server's output only as its HMAC.
+  - `HTTP-FLIP-KEEP` (`copy_replace_metadata`): ADR 0009 verification 6. A flip of an SDK-written object keeps the foreign metadata, the six content headers, and `rumbu-id`, `rumbu-key` and `rumbu-v`.
+  - `HTTP-LIST-ACCESS` (`list_continuation`): `include=access` over several pages gives each file its visibility, class and class source (default, object and rule), gives a folder no `access`, and lists each file once.
+  - `HTTP-CANARY` (no capability): a key that carries a canary goes through the object, access, copy, move, list, batch-delete, presign and public routes. The server's captured output and every response (apart from the places that return a key by design) never contain it.
+  - `PUB-TIMING` (no capability, an observation): 40 sequential public GETs each of a private and a missing key, with the negative cache off. It records the median and the 90th percentile of each, in milliseconds.
 
 ## Running it
 
@@ -33,7 +43,7 @@ go test -tags compat -count=1 -v ./test/compat/...
 Each target named in `RUMBU_COMPAT_TARGETS` needs `RUMBU_COMPAT_<TARGET>_{ENDPOINT,REGION,BUCKET,ACCESS_KEY,SECRET_KEY}`; the target name is also the preset. The run writes `test/compat/out/<target>.json`, even when cases fail.
 
 - `RUMBU_COMPAT_RUN_PREFIX` puts every key the new cases write under one prefix, which suits a shared bucket. The backendtest conformance cases keep their own `betest-` prefix.
-- `RUMBU_COMPAT_SERVER_LOG` is a file that receives the server's log from the HTTP cases; without it the log is dropped.
+- `RUMBU_COMPAT_SERVER_LOG` is a file that also receives the server's log from the HTTP cases. The cases read the same output from memory whether or not it is set, and a passing run never prints it.
 
 ## The matrix
 

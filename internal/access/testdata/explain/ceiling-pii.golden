@@ -1,0 +1,6 @@
+key             a/x
+rules matched   1  a/**                 prefix "a/"
+visibility      private      store default
+max_visibility  private      rule 1
+classification  pii          rule 1; stamped on write
+public          refused      max_visibility private (rule 1)

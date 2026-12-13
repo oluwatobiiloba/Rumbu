@@ -17,6 +17,13 @@ func Init(s []byte) {
 	secret.Store(&c)
 }
 
+// HasSecret reports whether Init has stored a non-empty secret. Until then
+// every Sum is the same constant, so nothing may be keyed by it.
+func HasSecret() bool {
+	p := secret.Load()
+	return p != nil && len(*p) > 0
+}
+
 // Sum returns "hmac:" plus the first 32 hex characters of HMAC-SHA256 of
 // input, or "redacted" before Init.
 func Sum(input string) string {

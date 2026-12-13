@@ -3,6 +3,8 @@
 - **Status:** Accepted, 2026-12-09.
 - **Amended 2026-12-09 (fix round 1):** dev mode generates all three secrets (R30); the three secrets are shared by every replica; `.rumbu/` listing question closed by ADR 0014 (R31); stale 0016 example-id text removed.
 - **Amended 2026-12-12 (Phase 2, C1 to C5, C7, C24, C32; R83):** YAML config with `RUMBU_CONFIG` and `--config`; every store names a preset, with a presets table; capability overrides, `checksums` and `max_connections` per store; store-scoped API keys; per-route timeouts; `rumbu probe` exits 3 on a difference (new section 8, section 6).
+- **Amended 2026-12-12 (R159):** the `conditional_put` flag is appended to the section 8 presets table (true for aws, r2 and seaweedfs; false for garage, b2, gcs and custom).
+- **Amended 2026-12-13 (R174; Phase 3 config names):** client IP as built (section 7); the alpha.3 config names (section 8).
 - **Related:** [Delivery plan](../delivery-plan.md) (Phase 0 decisions: config, health, capabilities) · [Architecture overview](../architecture/overview.md) (section 6, configuration) · [ADR 0001](0001-classification-defaults-and-public-pii.md) (`RUMBU_LOG_HMAC_KEY`) · [ADR 0014](0014-listing.md) (`RUMBU_CURSOR_KEY`, hidden `.rumbu/`) · [ADR 0012](0012-tokens-and-key-ring.md) (`RUMBU_SIGNING_KEYS`) · [ADR 0016](0016-audit-record.md) (store names and API key IDs in the audit record) · [ADR 0017](0017-state-rule-and-errors.md) (`unauthenticated`) · [S5 streaming memory](../spikes/S5-streaming-memory.md) · [S3 copy to self](../spikes/S3-copy-to-self.md)
 
 ## Context
@@ -74,6 +76,7 @@ The second exists because CI and local quickstarts use garage and seaweedfs, whi
 
 - **`/metrics` has no authentication and is restricted at the network** (owner decision R38).
 - **Client IP (U1, R39; release alpha.3).** By default Rumbu uses the socket address. An opt-in `trusted_proxies` list of CIDRs lets Rumbu read one forwarding header from those addresses, taking the rightmost untrusted entry.
+- **Amended 2026-12-13 (R174, C15).** U1 as built: the header is read only when the socket peer is in `trusted_proxies`. Rumbu reads every line of the header, splits on commas, walks right to left skipping trusted entries, and takes the first untrusted one, with or without a port. If no entry qualifies or one does not parse, it uses the socket address. The rate limiter and the audit `client_ip` use the result. The header is named by `server.client_ip_header` (default `X-Forwarded-For`); `Forwarded` (RFC 7239) is refused.
 - **Transport security (U10, R39; release alpha.1).** The v0.1 guide says to terminate TLS in front of Rumbu. Rumbu logs a startup warning when it listens in plain HTTP on a non-loopback address without an explicit setting, named `server.allow_plain_http` (design call).
 
 ### 8. Phase 2 additions (alpha.2)
@@ -95,8 +98,9 @@ The second exists because CI and local quickstarts use garage and seaweedfs, whi
 | `server_side_copy` | true | true | true | true | false | false | false |
 | `copy_replace_metadata` | true | true | true | true | false | false | false |
 | `conditional_copy` | true | true | true | true | false | false | false |
+| `conditional_put` (R159) | false | true | true | true | false | false | false |
 
-Evidence: S6 (TOK-REPLAY, LV*, CUR) for `list_continuation`, S3 C2 for `server_side_copy`, S3 C2 and C7 for `copy_replace_metadata`, S3 C3, C4b and CP4 for `conditional_copy`. b2 and gcs were not run, so they claim nothing. `conditional_copy: false` is not a 501: copy, move and PATCH compare the ETag from a HEAD before and after the copy, retry once, then answer `409 copy_conflict`, and the last writer wins ([ADR 0011](0011-overwrite-and-copy.md) section 2, C2). A false `list_continuation`, `server_side_copy` or `copy_replace_metadata` answers `501 capability_not_supported` on the operations that need it.
+Evidence: S6 (TOK-REPLAY, LV*, CUR) for `list_continuation`, S3 C2 for `server_side_copy`, S3 C2 and C7 for `copy_replace_metadata`, S3 C3, C4b and CP4 for `conditional_copy`. b2 and gcs were not run, so they claim nothing. `conditional_copy: false` is not a 501: copy, move and PATCH compare the ETag from a HEAD before and after the copy, retry once, then answer `409 copy_conflict`, and the last writer wins ([ADR 0011](0011-overwrite-and-copy.md) section 2, C2). `conditional_put` rests on CPUT-OBS ([ADR 0011](0011-overwrite-and-copy.md) section 1): Garage ignores a conditional PUT, while aws, r2 and seaweedfs honour it; `rumbu probe` re-checks it. `conditional_put: false` is not a 501: the last writer wins. A false `list_continuation`, `server_side_copy` or `copy_replace_metadata` answers `501 capability_not_supported` on the operations that need it.
 
 **Per-store settings.**
 - **Capability overrides:** `RUMBU_STORES__<NAME>__CAPABILITIES__<FLAG>` (`stores.<name>.capabilities.<flag>` in YAML) overrides one flag by name.
@@ -115,6 +119,23 @@ Evidence: S6 (TOK-REPLAY, LV*, CUR) for `list_continuation`, S3 C2 for `server_s
 | 3 | At least one flag differs. New in alpha.2. |
 | 1 | No verdict (config or backend failure), or the cleanup did not finish. A cleanup failure never hides a 3. |
 | 2 | Usage error. |
+
+**Amended 2026-12-13 (Phase 3, R164, R173, R174, R159).** The alpha.3 config names. The env form is shown; the YAML path is the same name lowercased with `.`.
+
+| Name | Default | Limits |
+| --- | --- | --- |
+| `RUMBU_STORES__<NAME>__DEFAULT_CLASSIFICATION` | `auto` | `auto`, `none`, `internal`, `pii` or `sensitive` |
+| `stores.<name>.rules` | none | YAML only; the env name `RUMBU_STORES__<NAME>__RULES` refuses startup with `rules can only be set in the config file` ([ADR 0010](0010-rule-semantics.md) section 2) |
+| `RUMBU_STORES__<NAME>__CAPABILITIES__CONDITIONAL_PUT` | the preset's value | `true` or `false`; the flag names are generated from `backend.FlagNames()` |
+| `RUMBU_SERVER__TRUSTED_PROXIES` | none | CIDRs, or bare addresses meaning one host; a comma list in env, a sequence in YAML. Leave unset for none: an empty value refuses startup |
+| `RUMBU_SERVER__CLIENT_IP_HEADER` | `X-Forwarded-For` | A header name; `Forwarded` is refused |
+| `RUMBU_PUBLIC__RATE_LIMIT__PER_SECOND` | `50` | A decimal above 0 |
+| `RUMBU_PUBLIC__RATE_LIMIT__BURST` | `100` | At least 1 |
+| `RUMBU_PUBLIC__RATE_LIMIT__CLIENTS` | `10000` | At least 1 (clients kept in the LRU; IPv6 is keyed by its `/64`) |
+| `RUMBU_PUBLIC__NEGATIVE_CACHE__TTL` | `5s` | At least 0; `0s` turns the cache off |
+| `RUMBU_PUBLIC__NEGATIVE_CACHE__ENTRIES` | `10000` | At least 1 |
+
+The rule fields are `match` (required), `visibility`, `classification`, `max_visibility`, `presign_direct` (a strict bool), `signed_url_max_ttl` (above 0), `public_cache_ttl` (0 to 1h), `max_bytes` (an integer, or a `KiB`, `MiB`, `GiB` or `TiB` suffix, above 0) and `allowed_types`. An unknown field refuses startup.
 
 ## Consequences
 

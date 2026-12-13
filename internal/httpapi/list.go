@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -9,13 +10,22 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"golang.org/x/sync/errgroup"
+
+	"github.com/oluwatobiiloba/rumbu/internal/access"
 	"github.com/oluwatobiiloba/rumbu/internal/auth"
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
 	"github.com/oluwatobiiloba/rumbu/internal/key"
 	"github.com/oluwatobiiloba/rumbu/internal/listing"
 )
 
-const maxListLimit = 1000
+const (
+	maxListLimit = 1000
+	// maxAccessLimit is the page cap with include=access, which costs a HEAD
+	// per file (C11); headWorkers is how many run at once.
+	maxAccessLimit = 100
+	headWorkers    = 8
+)
 
 // listParams are the query parameters the route knows. A repeated one is a
 // 400; any other parameter is ignored.
@@ -46,7 +56,7 @@ func (s *server) listObjects(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	req, code, detail := listRequest(q)
+	req, includeAccess, code, detail := listRequest(q)
 	if code != "" {
 		writeProblem(w, r, code, detail)
 		return
@@ -61,7 +71,17 @@ func (s *server) listObjects(w http.ResponseWriter, r *http.Request) {
 		s.listFail(w, r, err)
 		return
 	}
-	body, err := listPageJSON(page)
+	entries := make([]listEntry, len(page.Entries))
+	for i, e := range page.Entries {
+		entries[i] = listEntry{Entry: e}
+	}
+	if includeAccess {
+		if entries, err = s.withAccess(r.Context(), o, entries); err != nil {
+			s.listFail(w, r, err)
+			return
+		}
+	}
+	body, err := listPageJSON(entries, page.NextCursor)
 	if err != nil {
 		writeProblem(w, r, CodeInternal, "An internal error occurred.")
 		return
@@ -74,23 +94,35 @@ func (s *server) listObjects(w http.ResponseWriter, r *http.Request) {
 
 // listRequest validates step 8: every parameter but the prefix. It returns a
 // problem code and its fixed detail on the first failure.
-func listRequest(q url.Values) (req listing.Request, code Code, detail string) {
-	bad := func(d string) (listing.Request, Code, string) { return listing.Request{}, CodeInvalidRequest, d }
+func listRequest(q url.Values) (req listing.Request, includeAccess bool, code Code, detail string) {
+	bad := func(d string) (listing.Request, bool, Code, string) {
+		return listing.Request{}, false, CodeInvalidRequest, d
+	}
 	for _, name := range listParams {
 		if len(q[name]) > 1 {
 			return bad("A query parameter is repeated.")
 		}
 	}
-	req.Limit = maxListLimit
+	if v, has := q["include"]; has {
+		if v[0] != "access" {
+			return bad("include must be access.")
+		}
+		includeAccess = true
+	}
+	limitCap := maxListLimit
+	if includeAccess {
+		limitCap = maxAccessLimit
+	}
+	req.Limit = limitCap
 	if v, has := q["limit"]; has {
 		n, err := strconv.ParseInt(v[0], 10, 64)
 		switch {
 		case errors.Is(err, strconv.ErrRange) && n > 0:
-			n = maxListLimit // an integer too large for int64 is still above the cap.
+			n = int64(limitCap) // an integer too large for int64 is still above the cap.
 		case err != nil || n < 1:
 			return bad("limit must be a positive integer.")
 		}
-		req.Limit = int(min(n, maxListLimit))
+		req.Limit = int(min(n, int64(limitCap)))
 	}
 	if v, has := q["delimiter"]; has {
 		r, size := utf8.DecodeRuneInString(v[0])
@@ -117,16 +149,70 @@ func listRequest(q url.Values) (req listing.Request, code Code, detail string) {
 		}
 	}
 	if _, has := q["q"]; has {
-		return listing.Request{}, CodeRequiresIndex, "Search needs an index, which this version does not have."
+		return listing.Request{}, false, CodeRequiresIndex, "Search needs an index, which this version does not have."
 	}
 	if _, has := q["visibility"]; has {
-		return listing.Request{}, CodeRequiresIndex, "A visibility filter needs an index, which this version does not have."
-	}
-	if _, has := q["include"]; has {
-		return bad("include is not supported.")
+		return listing.Request{}, false, CodeRequiresIndex, "A visibility filter needs an index, which this version does not have."
 	}
 	req.Cursor = q.Get("cursor")
-	return req, "", ""
+	return req, includeAccess, "", ""
+}
+
+// listEntry is a listing entry and, with include=access, its effective access.
+type listEntry struct {
+	listing.Entry
+	Access *access.Effective
+}
+
+// withAccess adds the effective access to each file entry from a HEAD per
+// file, 8 at a time on the request context (C11). Folders get none. A file
+// whose HEAD finds nothing has gone since the listing and is dropped; any
+// other failure fails the page. Order is kept.
+func (s *server) withAccess(ctx context.Context, o *objReq, entries []listEntry) ([]listEntry, error) {
+	g, ctx := errgroup.WithContext(ctx)
+	g.SetLimit(headWorkers)
+	gone := make([]bool, len(entries))
+	for i := range entries {
+		if entries[i].Folder {
+			continue
+		}
+		g.Go(func() error {
+			if ctx.Err() != nil {
+				return nil // an earlier HEAD failed: start no new one.
+			}
+			info, err := o.be.Head(ctx, entries[i].Key, backend.Conditions{})
+			switch {
+			case errors.Is(err, backend.ErrNotFound):
+				gone[i] = true
+			case err != nil:
+				if !errors.Is(err, backend.ErrThrottled) && !errors.Is(err, backend.ErrUnavailable) {
+					// Any other failure is a 503 here (C11), never a 500.
+					// The original cause is kept: the driver already sanitised it.
+					cause := ""
+					var be *backend.Error
+					if errors.As(err, &be) {
+						cause = be.Cause
+					}
+					err = &backend.Error{Op: "Head", Kind: backend.ErrUnavailable, Cause: cause}
+				}
+				return err
+			default:
+				eff := o.pol.Effective(entries[i].Key, backend.DecodeMeta(info.Metadata))
+				entries[i].Access = &eff
+			}
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+	kept := entries[:0]
+	for i, e := range entries {
+		if !gone[i] {
+			kept = append(kept, e)
+		}
+	}
+	return kept, nil
 }
 
 // listFail answers a listing error. Nothing is audited and no log line

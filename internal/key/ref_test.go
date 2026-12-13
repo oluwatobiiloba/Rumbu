@@ -75,3 +75,15 @@ func TestRefRedaction(t *testing.T) {
 	}
 	Init(nil)
 }
+
+func TestHasSecret(t *testing.T) {
+	defer Init(nil)
+	Init(nil)
+	if HasSecret() {
+		t.Error("HasSecret true with an empty secret")
+	}
+	Init([]byte("s"))
+	if !HasSecret() {
+		t.Error("HasSecret false after Init")
+	}
+}

@@ -3,9 +3,6 @@ package transfer
 import (
 	"context"
 	"errors"
-	"net/http"
-	"strings"
-	"time"
 
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
 	"github.com/oluwatobiiloba/rumbu/internal/key"
@@ -35,34 +32,18 @@ func (s *Service) Get(ctx context.Context, be backend.Backend, k key.Key, rr Rea
 		if errors.Is(herr, backend.ErrNotFound) {
 			return nil, herr // deleted since: a missing object is a 404, not a 416.
 		}
-		if herr != nil || ifRangeMatches(rr.IfRange, info) {
+		if herr != nil || IfRangeMatches(rr.IfRange, info.ETag, info.LastModified) {
 			return nil, err
 		}
 		opts.Range = ""
 		return be.Get(ctx, k, opts)
 	}
-	if err != nil || !rr.RangeSet || rr.IfRange == "" || ifRangeMatches(rr.IfRange, o.Info) {
+	if err != nil || !rr.RangeSet || rr.IfRange == "" || IfRangeMatches(rr.IfRange, o.Info.ETag, o.Info.LastModified) {
 		return o, err
 	}
 	_ = o.Body.Close()
 	opts.Range = ""
 	return be.Get(ctx, k, opts)
-}
-
-// ifRangeMatches applies the strong comparison RFC 9110 requires: a weak
-// entity tag never matches, a date matches only on exact equality.
-func ifRangeMatches(v string, info backend.ObjectInfo) bool {
-	switch {
-	case strings.HasPrefix(v, `"`):
-		return v == info.ETag
-	case strings.HasPrefix(v, "W/"):
-		return false
-	}
-	t, err := http.ParseTime(v)
-	if err != nil {
-		return false
-	}
-	return t.UTC().Equal(info.LastModified.UTC().Truncate(time.Second))
 }
 
 // Head passes a HEAD through to the backend.

@@ -1,6 +1,6 @@
 # Quickstart
 
-This runs Rumbu 0.1.0-alpha.2 in front of one S3-compatible bucket, then stores, reads and deletes a file through it. You need Docker, `curl`, and a bucket with its endpoint and an access key.
+This runs Rumbu 0.1.0-alpha.3 in front of one S3-compatible bucket, then stores, publishes, reads and deletes a file through it. You need Docker, `curl`, and a bucket with its endpoint and an access key.
 
 Set these first. They describe your bucket:
 
@@ -20,7 +20,7 @@ Every store names a preset with `RUMBU_STORES__<NAME>__PRESET` (`aws`, `b2`, `cu
 
 <!-- quickstart:start -->
 ```sh
-eval "$(docker run --rm ghcr.io/oluwatobiiloba/rumbu:0.1.0-alpha.2 apikey new)"
+eval "$(docker run --rm ghcr.io/oluwatobiiloba/rumbu:0.1.0-alpha.3 apikey new)"
 
 docker run -d --name rumbu -p 127.0.0.1:8080:8080 \
   -e RUMBU_DEV=true \
@@ -32,15 +32,17 @@ docker run -d --name rumbu -p 127.0.0.1:8080:8080 \
   -e RUMBU_STORES__FILES__ACCESS_KEY_ID="$S3_ACCESS_KEY_ID" \
   -e RUMBU_STORES__FILES__SECRET_ACCESS_KEY="$S3_SECRET_ACCESS_KEY" \
   -e RUMBU_API_KEYS__QUICKSTART__HASH="$API_KEY_HASH" \
-  -e RUMBU_API_KEYS__QUICKSTART__SCOPES=objects:read,objects:write,objects:delete \
+  -e RUMBU_API_KEYS__QUICKSTART__SCOPES=objects:read,objects:write,objects:delete,access:write \
   -e RUMBU_API_KEYS__QUICKSTART__PREFIXES='*' \
-  ghcr.io/oluwatobiiloba/rumbu:0.1.0-alpha.2
+  ghcr.io/oluwatobiiloba/rumbu:0.1.0-alpha.3
 ```
 <!-- quickstart:use -->
 
-## 2. Store, read and delete a file
+## 2. Store, publish, read and delete a file
 
-Wait until `/ready` answers 200 with no degraded store (it re-checks the bucket every 15 seconds), then PUT a file, GET it back and compare, and DELETE it.
+Wait until `/ready` answers 200 with no degraded store (it re-checks the bucket every 15 seconds), then PUT a file, GET it back and compare, publish it, fetch it from the public route with no credential, and DELETE it.
+
+A new file is private, so the public route answers `404` until you publish it. Publishing is a `PATCH` on the access route and needs the `access:write` scope, which the key above has. The public URL is `/p/{store}/{key}`.
 
 ```sh
 for _ in $(seq 1 60); do
@@ -54,6 +56,12 @@ URL=http://127.0.0.1:8080/v1/stores/files/objects/hello.txt
 curl -fsS -X PUT --data-binary @hello.txt -H 'Content-Type: text/plain' -H "Authorization: Bearer $API_KEY" "$URL"
 curl -fsS -H "Authorization: Bearer $API_KEY" "$URL" -o back.txt
 cmp hello.txt back.txt && echo "round trip ok"
+
+# Private until published: the public route answers 404.
+test "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:8080/p/files/hello.txt")" = 404
+curl -fsS -X PATCH -H 'Content-Type: application/json' -d '{"visibility":"public"}' -H "Authorization: Bearer $API_KEY" "http://127.0.0.1:8080/v1/stores/files/access/hello.txt"
+curl -fsS "http://127.0.0.1:8080/p/files/hello.txt" -o public.txt
+cmp hello.txt public.txt && echo "public read ok"
 curl -fsS -X DELETE -H "Authorization: Bearer $API_KEY" "$URL"
 ```
 <!-- quickstart:end -->
@@ -68,9 +76,9 @@ Clean up with `docker rm -f rumbu`.
 
 - Set the three secrets yourself: `RUMBU_LOG_HMAC_KEY`, `RUMBU_SIGNING_KEYS` and `RUMBU_CURSOR_KEY`. Each also accepts a `_FILE` form. Every replica must share the same three.
 - Use an HTTPS bucket endpoint. A plain-HTTP endpoint is refused outside dev mode.
-- Put TLS in front of Rumbu. See [deployment notes](deployment.md).
+- Put TLS in front of Rumbu. See [deployment notes](deployment.md). The public route `/p/` goes through the same proxy; list the proxy in `RUMBU_SERVER__TRUSTED_PROXIES` so its rate limit sees each visitor's address ([deployment notes](deployment.md#client-address-and-trusted-proxies)).
 - Do not leave `RUMBU_DEV` set.
 
-## Later
+## Classes and the opt-out
 
-Every object this alpha writes is private and classified as PII by default. A one-line opt-out, `default_classification: none`, arrives with the rules in alpha.3.
+Every object Rumbu writes is private unless you publish it (or a rule you add makes its prefix public), and a private object is classified as PII by default: it is served as a download and its reads are audited. Once you publish an object with no class of its own, it is treated as class `none` and served normally, as `hello.txt` was above. To turn the PII default off for a store, set one line in its config, `default_classification: none` (in the environment, `RUMBU_STORES__FILES__DEFAULT_CLASSIFICATION=none`); then only your own rules classify. Per-prefix rules, ceilings and `rumbu policy explain` are in the [deployment notes](deployment.md#access-rules-and-default-classification).

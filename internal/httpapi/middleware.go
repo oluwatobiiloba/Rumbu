@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"net/netip"
 	"strconv"
 	"time"
 
@@ -153,30 +152,35 @@ func statusOf(info *reqInfo) int {
 func (s *server) accessLog(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
+		// A deferred record still runs when the handler aborts the response.
+		defer s.logRequest(r, start)
 		next.ServeHTTP(w, r)
-		info := infoFrom(r.Context())
-		if info == nil {
-			return
-		}
-		attrs := []slog.Attr{
-			slog.String("request_id", info.id),
-			slog.String("method", r.Method),
-			slog.String("route", routePattern(r)),
-			slog.Int("status", statusOf(info)),
-			slog.Int("bytes_out", info.ww.BytesWritten()),
-			slog.Float64("duration_ms", float64(time.Since(start).Microseconds())/1000),
-		}
-		if info.store != "" {
-			attrs = append(attrs, slog.String("store", info.store))
-		}
-		if info.isObj {
-			attrs = append(attrs, slog.Any("key", key.Ref{Store: info.store, Key: info.key}))
-		}
-		if ip := s.clientIP(r); ip != "" {
-			attrs = append(attrs, slog.String("client_ip", ip))
-		}
-		s.log.LogAttrs(r.Context(), slog.LevelInfo, "request", attrs...)
 	})
+}
+
+func (s *server) logRequest(r *http.Request, start time.Time) {
+	info := infoFrom(r.Context())
+	if info == nil {
+		return
+	}
+	attrs := []slog.Attr{
+		slog.String("request_id", info.id),
+		slog.String("method", r.Method),
+		slog.String("route", routePattern(r)),
+		slog.Int("status", statusOf(info)),
+		slog.Int("bytes_out", info.ww.BytesWritten()),
+		slog.Float64("duration_ms", float64(time.Since(start).Microseconds())/1000),
+	}
+	if info.store != "" {
+		attrs = append(attrs, slog.String("store", info.store))
+	}
+	if info.isObj {
+		attrs = append(attrs, slog.Any("key", key.Ref{Store: info.store, Key: info.key}))
+	}
+	if ip := s.clientIP(r); ip != "" {
+		attrs = append(attrs, slog.String("client_ip", ip))
+	}
+	s.log.LogAttrs(r.Context(), slog.LevelInfo, "request", attrs...)
 }
 
 // metricMethod bounds the method label: a client picks its own method string.
@@ -194,26 +198,30 @@ func metricMethod(m string) string {
 func (s *server) metrics(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
+		defer s.recordMetrics(r, start)
 		next.ServeHTTP(w, r)
-		info := infoFrom(r.Context())
-		if info == nil {
-			return
-		}
-		route, method := routePattern(r), metricMethod(r.Method)
-		s.m.HTTPRequests.WithLabelValues(route, method, strconv.Itoa(statusOf(info))).Inc()
-		s.m.HTTPDuration.WithLabelValues(route, method).Observe(time.Since(start).Seconds())
 	})
 }
 
-// clientIP is the audit form of the peer address. Alpha.1 reads RemoteAddr
-// only and never trusts X-Forwarded-For or Forwarded. An IPv4-mapped IPv6
-// address is unmapped first, so ::ffff:a.b.c.d hashes as a.b.c.d.
+func (s *server) recordMetrics(r *http.Request, start time.Time) {
+	info := infoFrom(r.Context())
+	if info == nil {
+		return
+	}
+	route, method := routePattern(r), metricMethod(r.Method)
+	s.m.HTTPRequests.WithLabelValues(route, method, strconv.Itoa(statusOf(info))).Inc()
+	s.m.HTTPDuration.WithLabelValues(route, method).Observe(time.Since(start).Seconds())
+}
+
+// clientIP is the audit form of the client address, as resolved by
+// Deps.ClientIP: the socket peer, or the forwarded address when the peer is
+// a trusted proxy. It is "" when the peer address does not parse.
 func (s *server) clientIP(r *http.Request) string {
-	ap, err := netip.ParseAddrPort(r.RemoteAddr)
-	if err != nil {
+	a := s.clientAddr.Addr(r)
+	if !a.IsValid() {
 		return ""
 	}
-	return s.audit.ClientIP(ap.Addr().Unmap())
+	return s.audit.ClientIP(a)
 }
 
 // headerWritten reports whether the response status has been sent.

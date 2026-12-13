@@ -10,8 +10,10 @@ import (
 func TestPresets(t *testing.T) {
 	t.Parallel()
 	all := backend.Capabilities{ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true}
+	withPut := all
+	withPut.ConditionalPut = true // R159: garage ignores a conditional PUT
 	for name, want := range map[string]backend.Capabilities{
-		"garage": all, "seaweedfs": all, "aws": all, "r2": all,
+		"garage": all, "seaweedfs": withPut, "aws": withPut, "r2": withPut,
 		"b2": {}, "gcs": {}, "custom": {},
 	} {
 		got, ok := backend.Preset(name)
@@ -31,7 +33,7 @@ func TestPresets(t *testing.T) {
 func TestFlags(t *testing.T) {
 	t.Parallel()
 	names := backend.FlagNames()
-	if !slices.IsSorted(names) || len(names) != 4 {
+	if !slices.IsSorted(names) || len(names) != 5 {
 		t.Fatalf("FlagNames() = %v", names)
 	}
 	all, _ := backend.Preset("aws")
@@ -51,7 +53,7 @@ func TestFlags(t *testing.T) {
 	if _, known := c.Flag("nope"); known {
 		t.Error("Flag(nope) must report unknown")
 	}
-	if c != (backend.Capabilities{ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true}) {
+	if c != (backend.Capabilities{ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalPut: true}) {
 		t.Errorf("c = %+v", c)
 	}
 }

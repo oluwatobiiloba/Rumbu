@@ -66,9 +66,9 @@ func (i *instrumented) UploadPart(ctx context.Context, k key.Key, uploadID strin
 	return v, err
 }
 
-func (i *instrumented) CompleteMultipart(ctx context.Context, k key.Key, uploadID string, parts []CompletedPart) (ObjectInfo, error) {
+func (i *instrumented) CompleteMultipart(ctx context.Context, k key.Key, uploadID string, parts []CompletedPart, cond WriteCondition) (ObjectInfo, error) {
 	start := time.Now()
-	v, err := i.b.CompleteMultipart(ctx, k, uploadID, parts)
+	v, err := i.b.CompleteMultipart(ctx, k, uploadID, parts, cond)
 	i.observe("CompleteMultipart", start, err)
 	return v, err
 }

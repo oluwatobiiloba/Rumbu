@@ -5,13 +5,16 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/oluwatobiiloba/rumbu/internal/access"
 	"github.com/oluwatobiiloba/rumbu/internal/auth"
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
 	"github.com/oluwatobiiloba/rumbu/internal/key"
@@ -99,6 +102,40 @@ var baseFields = []*field{
 	scalar("SERVER__ALLOW_PLAIN_HTTP", func(l *loader, _, v string) error { return setBool(&l.cfg.Server.AllowPlainHTTP, v) }),
 	scalar("SERVER__DRAIN_DELAY", func(l *loader, _, v string) error { return setDuration(&l.cfg.Server.DrainDelay, v) }),
 	scalar("SERVER__SHUTDOWN_TIMEOUT", func(l *loader, _, v string) error { return setDuration(&l.cfg.Server.ShutdownTimeout, v) }),
+	list("SERVER__TRUSTED_PROXIES", false, func(l *loader, _ string, vals []string) error {
+		var out []netip.Prefix
+		for i, v := range vals {
+			p, err := parseProxy(strings.TrimSpace(v))
+			if err != nil {
+				return fmt.Errorf("element %d: %w", i+1, err)
+			}
+			out = append(out, p)
+		}
+		l.cfg.Server.TrustedProxies = out
+		return nil
+	}),
+	scalar("SERVER__CLIENT_IP_HEADER", func(l *loader, _, v string) error {
+		if !isToken(v) {
+			return fmt.Errorf("must be a header name, got %q", v)
+		}
+		if strings.EqualFold(v, "Forwarded") {
+			return errors.New("the Forwarded header (RFC 7239) is not supported; use X-Forwarded-For or another single-address header")
+		}
+		l.cfg.Server.ClientIPHeader = v
+		return nil
+	}),
+	scalar("PUBLIC__RATE_LIMIT__PER_SECOND", func(l *loader, _, v string) error {
+		f, err := strconv.ParseFloat(v, 64)
+		if err != nil || !(f > 0) || math.IsInf(f, 0) {
+			return fmt.Errorf("must be a decimal above 0, got %q", v)
+		}
+		l.cfg.Public.RateLimit.PerSecond = f
+		return nil
+	}),
+	scalar("PUBLIC__RATE_LIMIT__BURST", func(l *loader, _, v string) error { return setInt(&l.cfg.Public.RateLimit.Burst, v) }),
+	scalar("PUBLIC__RATE_LIMIT__CLIENTS", func(l *loader, _, v string) error { return setInt(&l.cfg.Public.RateLimit.Clients, v) }),
+	scalar("PUBLIC__NEGATIVE_CACHE__TTL", func(l *loader, _, v string) error { return setDuration(&l.cfg.Public.NegativeTTL, v) }),
+	scalar("PUBLIC__NEGATIVE_CACHE__ENTRIES", func(l *loader, _, v string) error { return setInt(&l.cfg.Public.NegativeEntries, v) }),
 	timeout("LIST", func(t *Timeouts) *time.Duration { return &t.List }),
 	timeout("OBJECT", func(t *Timeouts) *time.Duration { return &t.Object }),
 	timeout("COPY", func(t *Timeouts) *time.Duration { return &t.Copy }),
@@ -137,6 +174,15 @@ var baseFields = []*field{
 			return fmt.Errorf("must be when_required or when_supported, got %q", v)
 		}
 		l.store(n, "CHECKSUMS").Checksums = v
+		return nil
+	}),
+	scalar("STORES__<NAME>__DEFAULT_CLASSIFICATION", func(l *loader, n, v string) error {
+		d, ok := access.ParseDefaultClass(v)
+		if !ok {
+			return fmt.Errorf("must be one of auto, none, internal, pii, sensitive, got %q", v)
+		}
+		l.store(n, "DEFAULT_CLASSIFICATION")
+		l.stores[n].def = d
 		return nil
 	}),
 	scalar("STORES__<NAME>__MAX_CONNECTIONS", func(l *loader, n, v string) error {
@@ -369,4 +415,40 @@ func setRing(dst *Ring, v string) error {
 	}
 	*dst = r
 	return nil
+}
+
+// parseProxy reads a CIDR, or a bare address meaning one host, as a masked
+// prefix. It never echoes the value.
+func parseProxy(v string) (netip.Prefix, error) {
+	if p, err := netip.ParsePrefix(v); err == nil {
+		if p.Addr().Is4In6() {
+			// The resolver unmaps the peer, so a mapped prefix would never match.
+			if p.Bits() < 96 {
+				return netip.Prefix{}, errors.New("an IPv4-mapped prefix must have at least 96 bits; write the IPv4 CIDR instead")
+			}
+			return netip.PrefixFrom(p.Addr().Unmap(), p.Bits()-96).Masked(), nil
+		}
+		return p.Masked(), nil
+	}
+	if a, err := netip.ParseAddr(v); err == nil && a.Zone() == "" {
+		a = a.Unmap()
+		return netip.PrefixFrom(a, a.BitLen()), nil
+	}
+	return netip.Prefix{}, errors.New("must be a CIDR such as 10.0.0.0/8 or a single address")
+}
+
+// isToken reports whether v is an RFC 9110 token, the form of a header name.
+func isToken(v string) bool {
+	if v == "" {
+		return false
+	}
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		switch {
+		case c >= '0' && c <= '9', c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', strings.IndexByte("!#$%&'*+-.^_`|~", c) >= 0:
+		default:
+			return false
+		}
+	}
+	return true
 }

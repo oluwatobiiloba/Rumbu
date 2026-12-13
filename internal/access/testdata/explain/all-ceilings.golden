@@ -1,0 +1,12 @@
+key             x/y
+rules matched   1  x/**                 prefix "x/"
+                2  x/y                  prefix "x/y"
+visibility      private      store default
+max_visibility  private      strictest of rule 1 (private), rule 2 (public)
+classification  pii          derived (private, auto); not stamped
+public_cache_ttl no-store    strictest of rule 1 (no-store), rule 2 (45m) (applies only while public)
+signed_url_max_ttl 45s       rule 2
+max_bytes       1500         strictest of rule 1 (1536KiB), rule 2 (1500)
+allowed_types   image/png    strictest of rule 1 (image/*, image/png), rule 2 (image/png, text/plain)
+presign_direct  false        strictest of rule 1 (true), rule 2 (false)
+public          refused      max_visibility private (rule 1)

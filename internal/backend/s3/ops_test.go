@@ -340,7 +340,7 @@ func TestPostWriteHeadFailureIsUnverified(t *testing.T) {
 	}
 	info, err := d.Put(context.Background(), mustKey(t, "a"), strings.NewReader("abc"), 3, backend.PutOptions{})
 	check("Put", info, err)
-	info, err = d.CompleteMultipart(context.Background(), mustKey(t, "a"), "up", []backend.CompletedPart{{Number: 1, ETag: `"p"`}})
+	info, err = d.CompleteMultipart(context.Background(), mustKey(t, "a"), "up", []backend.CompletedPart{{Number: 1, ETag: `"p"`}}, backend.WriteCondition{})
 	check("CompleteMultipart", info, err)
 	info, err = d.Copy(context.Background(), mustKey(t, "a"), mustKey(t, "b"), backend.CopyOptions{})
 	if !errors.Is(err, backend.ErrUnverified) {
@@ -455,5 +455,74 @@ func TestGetReadsHeadersAndPreserve(t *testing.T) {
 	defer func() { _ = o.Body.Close() }()
 	if o.Info.Expires != "0" || o.Info.CacheControl != "no-store" || o.Info.ContentLanguage != "en" || o.Info.Preserve["storage-class"] != "GLACIER" {
 		t.Errorf("info = %+v", o.Info)
+	}
+}
+
+func TestPutSendsConditions(t *testing.T) {
+	type seen struct{ method, ifMatch, ifNone string }
+	var mu sync.Mutex
+	var got []seen
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		if r.Method != http.MethodHead {
+			mu.Lock()
+			got = append(got, seen{r.Method, r.Header.Get("If-Match"), r.Header.Get("If-None-Match")})
+			mu.Unlock()
+		}
+		w.Header().Set("ETag", `"abc"`)
+		if r.Method == http.MethodPost {
+			_, _ = io.WriteString(w, `<CompleteMultipartUploadResult><ETag>"abc"</ETag></CompleteMultipartUploadResult>`)
+		}
+	}))
+	defer srv.Close()
+	d := newTestDriver(t, srv.URL)
+	ctx := context.Background()
+	k := mustKey(t, "a")
+	parts := []backend.CompletedPart{{Number: 1, ETag: `"p"`}}
+	put := func(c backend.WriteCondition) {
+		if _, err := d.Put(ctx, k, strings.NewReader("abc"), 3, backend.PutOptions{Cond: c}); err != nil && !errors.Is(err, backend.ErrUnverified) {
+			t.Fatal(err)
+		}
+	}
+	complete := func(c backend.WriteCondition) {
+		if _, err := d.CompleteMultipart(ctx, k, "up", parts, c); err != nil && !errors.Is(err, backend.ErrUnverified) {
+			t.Fatal(err)
+		}
+	}
+	put(backend.WriteCondition{IfMatch: `"v1"`})
+	put(backend.WriteCondition{IfNoneMatch: true})
+	put(backend.WriteCondition{})
+	complete(backend.WriteCondition{IfMatch: `"v1"`})
+	complete(backend.WriteCondition{IfNoneMatch: true})
+	complete(backend.WriteCondition{})
+	want := []seen{
+		{"PUT", `"v1"`, ""}, {"PUT", "", "*"}, {"PUT", "", ""},
+		{"POST", `"v1"`, ""}, {"POST", "", "*"}, {"POST", "", ""},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("requests = %+v", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("request %d = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+}
+
+func TestConditionalConflictMaps(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.WriteHeader(409)
+		_, _ = io.WriteString(w, xmlErr("ConditionalRequestConflict"))
+	}))
+	defer srv.Close()
+	d := newTestDriver(t, srv.URL)
+	_, err := d.Put(context.Background(), mustKey(t, "a"), strings.NewReader("abc"), 3, backend.PutOptions{Cond: backend.WriteCondition{IfNoneMatch: true}})
+	if !errors.Is(err, backend.ErrPreconditionFailed) {
+		t.Fatalf("Put: err = %v", err)
+	}
+	_, err = d.CompleteMultipart(context.Background(), mustKey(t, "a"), "up", []backend.CompletedPart{{Number: 1, ETag: `"p"`}}, backend.WriteCondition{IfNoneMatch: true})
+	if !errors.Is(err, backend.ErrPreconditionFailed) {
+		t.Fatalf("Complete: err = %v", err)
 	}
 }

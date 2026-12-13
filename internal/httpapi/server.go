@@ -9,17 +9,24 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/oluwatobiiloba/rumbu/internal/access"
 	"github.com/oluwatobiiloba/rumbu/internal/audit"
 	"github.com/oluwatobiiloba/rumbu/internal/auth"
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
+	"github.com/oluwatobiiloba/rumbu/internal/clientip"
+	"github.com/oluwatobiiloba/rumbu/internal/key"
 	"github.com/oluwatobiiloba/rumbu/internal/listing"
 	"github.com/oluwatobiiloba/rumbu/internal/obs"
+	"github.com/oluwatobiiloba/rumbu/internal/publicroute"
 	"github.com/oluwatobiiloba/rumbu/internal/transfer"
 )
 
 // Deps are the collaborators of the HTTP layer.
 type Deps struct {
-	Stores    map[string]backend.Backend
+	Stores map[string]backend.Backend
+	// Policies are the stores' access policies. A store without an entry
+	// has access.DefaultPolicy().
+	Policies  map[string]*access.Policy
 	Verifier  *auth.Verifier
 	Transfer  *transfer.Service
 	Audit     *audit.Logger
@@ -33,33 +40,62 @@ type Deps struct {
 	Listing *listing.Service
 	// NewID returns a fresh request id. Nil means a UUIDv7.
 	NewID func() string
+	// ClientIP resolves the client address. The zero value uses the socket
+	// address only and never reads a forwarding header.
+	ClientIP clientip.Resolver
+	// Public holds the public route's rate limit and negative cache.
+	Public publicroute.Settings
 }
 
 type server struct {
-	stores    map[string]backend.Backend
-	verifier  *auth.Verifier
-	transfer  *transfer.Service
-	audit     *audit.Logger
-	log       *slog.Logger
-	m         *obs.Metrics
-	readiness *Readiness
-	version   string
-	newID     func() string
-	timeouts  Timeouts
-	listing   *listing.Service
+	stores     map[string]backend.Backend
+	policies   map[string]*access.Policy
+	verifier   *auth.Verifier
+	transfer   *transfer.Service
+	audit      *audit.Logger
+	log        *slog.Logger
+	m          *obs.Metrics
+	readiness  *Readiness
+	version    string
+	newID      func() string
+	timeouts   Timeouts
+	listing    *listing.Service
+	clientAddr clientip.Resolver
+	public     *publicroute.Handler
+}
+
+// forgetPublic drops the public route's negative-cache entry for an object a
+// write or flip on this replica just left public (C14).
+func (s *server) forgetPublic(store string, k key.Key, v backend.Visibility) {
+	if v == backend.Public {
+		s.public.Forget(store, k)
+	}
+}
+
+// policy returns the access policy of a store.
+func (s *server) policy(store string) *access.Policy {
+	if p := s.policies[store]; p != nil {
+		return p
+	}
+	return access.DefaultPolicy()
 }
 
 func newV7() string { return uuid.Must(uuid.NewV7()).String() }
 
 func newServer(d Deps) *server {
 	s := &server{
-		stores: d.Stores, verifier: d.Verifier, transfer: d.Transfer, audit: d.Audit, log: d.Log,
+		stores: d.Stores, policies: d.Policies, verifier: d.Verifier, transfer: d.Transfer, audit: d.Audit, log: d.Log,
 		m: d.Metrics, readiness: d.Readiness, version: d.Version, newID: d.NewID,
-		timeouts: d.Timeouts.withDefaults(), listing: d.Listing,
+		timeouts: d.Timeouts.withDefaults(), listing: d.Listing, clientAddr: d.ClientIP,
 	}
 	if s.newID == nil {
 		s.newID = newV7
 	}
+	s.public = publicroute.New(publicroute.Deps{
+		Stores: d.Stores, Policies: d.Policies, Settings: d.Public, ClientIP: d.ClientIP,
+		Audit: d.Audit, Log: d.Log, Metrics: d.Metrics, WriteIdle: s.timeouts.WriteIdle,
+		RequestID: requestIDFrom, OnClientGone: markGone,
+	})
 	return s
 }
 
@@ -81,6 +117,11 @@ func New(d Deps) http.Handler {
 	r.Get("/version", s.versionInfo)
 	r.Method(http.MethodGet, "/metrics", s.metricsHandler())
 
+	// The public route is anonymous and streams like getObject: no route
+	// timeout, WriteIdle bounds each write. It parses the whole path itself,
+	// so it is mounted without stripping the prefix (C7, C12).
+	r.Handle("/p/*", s.public)
+
 	r.Group(func(r chi.Router) {
 		r.Use(s.authn)
 		const objects = "/v1/stores/{store}/objects/*"
@@ -89,6 +130,9 @@ func New(d Deps) http.Handler {
 		r.With(s.withTimeout("listObjects", s.timeouts.List)).Get("/v1/stores/{store}/objects", s.listObjects)
 		r.With(s.withTimeout("patchObjectMetadata", s.timeouts.Object)).Patch(objects, s.patchObjectMetadata)
 		r.Post("/v1/stores/{store}/objects", s.createObject)
+		const accessPath = "/v1/stores/{store}/access/*"
+		r.With(s.withTimeout("getObjectAccess", s.timeouts.Object)).Get(accessPath, s.getObjectAccess)
+		r.With(s.withTimeout("patchObjectAccess", s.timeouts.Copy)).Patch(accessPath, s.patchObjectAccess)
 		r.With(s.withTimeout("headObject", s.timeouts.Object)).Head(objects, s.headObject)
 		r.With(s.withTimeout("deleteObject", s.timeouts.Object)).Delete(objects, s.deleteObject)
 		r.With(s.withTimeout("copyObject", s.timeouts.Copy)).Post("/v1/stores/{store}/copy", s.copyObject)

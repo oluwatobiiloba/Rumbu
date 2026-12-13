@@ -26,13 +26,14 @@ A fresh Rumbu install treats every private file as PII and every public file as 
 
 | | `none` / `internal` | `pii` | `sensitive` |
 | --- | --- | --- | --- |
-| **Private** | Proxy GET, service-signed URL or provider-presigned GET; keys in logs as-is (`none`) or hashed (`internal`) | **The default for any unclassified private object.** Proxy GET or service-signed URL only; reads audited; keys HMAC-hashed in logs; `attachment`, `no-store`; presigned PUT allowed | As `pii`, plus no presigned PUT and a shorter maximum link lifetime |
-| **Public** | **The default for any unclassified public object.** Served on the public route with safe-serving headers and normal caching | Allowed **only under a generated key**, otherwise `409 public_pii_needs_opaque_key`. Served with `noindex`, `no-referrer`, `no-store` (or `public_cache_ttl` of at most 1 hour); inline only for PNG, JPEG, WebP and GIF; every read audited | Never; returns `409` |
+| **Private** | Proxy GET, service-signed URL or provider-presigned GET; keys HMAC-hashed in logs for both; reads of `internal` audited | **The default for any unclassified private object.** Proxy GET or service-signed URL only; reads audited; keys HMAC-hashed in logs; `attachment`, `no-store`; presigned PUT allowed | As `pii`, plus no presigned PUT and a shorter maximum link lifetime |
+| **Public** | **The default for any unclassified public object.** Served on the public route with safe-serving headers. `no-store` unless a rule sets `public_cache_ttl`; then `public, max-age` for class `none` (shared caches may keep it) and `private, max-age` for `internal`. Public `internal` reads are audited | Allowed **only under a generated key**, otherwise `409 public_pii_needs_opaque_key`. Served with `noindex`, `no-referrer`, `no-store` (or `private, max-age` from a `public_cache_ttl` of at most 1 hour); inline only for PNG, JPEG, WebP and GIF; every read that returns a body is audited (R172) | Never; returns `409` |
 
 **The public route serves only objects stamped `rumbu-visibility: public`.**
 - Missing, unstamped and private objects all return the same byte-identical 404.
-- This holds for GET, HEAD, Range and conditional requests.
+- HEAD is never served on `/p/`: it gets the same 404 whatever the object is. The identical 404 also holds for GET, Range and conditional requests.
 - The route never infers "public" from a folder name.
+- A stamp is not enough: the object is served only while public is legal for it now. If a rule's `max_visibility` later forbids public, or a rule later classifies the object `sensitive`, or it is `pii` under a key Rumbu did not generate, the route answers 404 at once, without rewriting the object.
 
 ## 3. Common flows
 
@@ -50,7 +51,7 @@ A fresh Rumbu install treats every private file as PII and every public file as 
 ```yaml
 stores:
   media:
-    provider: r2
+    preset: r2
     bucket: media
     default_classification: auto   # auto | none | internal | pii | sensitive
     rules:
@@ -67,7 +68,7 @@ stores:
 **Ways to opt out:**
 - **A whole store:** `default_classification: none` restores the spec's original behaviour, where only rules classify.
 - **One prefix:** a rule with `classification: none`.
-- **Checking the result:** `rumbu policy explain <store> <key>` prints the effective policy and the rule behind it.
+- **Checking the result:** `rumbu policy explain <store> <key>` prints the effective policy and the rule behind it. Rules are set in the YAML config file only; see the [deployment notes](../deployment.md#access-rules-and-default-classification).
 
 ## 5. Keys, filenames and logs
 
@@ -75,7 +76,7 @@ stores:
 - **Original filenames.**
   - For `none` and `internal` they are kept in metadata.
   - For `pii` and `sensitive` the host application stores them, keyed by object ID.
-- **Keyed-HMAC log redaction.** For classified objects, logs, error bodies, metrics and spans show `hmac:<32 hex>` (HMAC-SHA256 with `RUMBU_LOG_HMAC_KEY`) instead of the key. A plain hash of a predictable key can be reversed by guessing.
+- **Keyed-HMAC log redaction.** For every class, `none` included (R175), logs, error bodies, metrics and spans show `hmac:<32 hex>` (HMAC-SHA256 with `RUMBU_LOG_HMAC_KEY`) instead of the key. A plain hash of a predictable key can be reversed by guessing.
 - **Canary tests.** CI checks that a canary PII key never reaches logs, problem responses, metrics, spans or audit records.
 
 ## 6. Threat model summary

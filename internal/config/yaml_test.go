@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"net/netip"
 	"slices"
 	"strings"
 	"testing"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/oluwatobiiloba/rumbu/internal/auth"
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
+	"github.com/oluwatobiiloba/rumbu/internal/ratelimit"
 )
 
 const cfgPath = "/etc/rumbu.yaml"
@@ -134,7 +136,7 @@ func TestYAMLStrict(t *testing.T) {
 		{"bad store name", "stores:\n  Docs:\n    bucket: b\n", []string{"stores.Docs", "not a valid name"}},
 		{"entry scalar", "stores:\n  docs: x\n", []string{"stores.docs", "must be a mapping"}},
 		{"bad yaml", "a: [\n", []string{"not valid YAML"}},
-		{"unknown capability", store("    capabilities:\n      bogus: true\n"), []string{"stores.docs.capabilities.bogus", "conditional_copy, copy_replace_metadata, list_continuation, server_side_copy"}},
+		{"unknown capability", store("    capabilities:\n      bogus: true\n"), []string{"stores.docs.capabilities.bogus", "conditional_copy, conditional_put, copy_replace_metadata, list_continuation, server_side_copy"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -249,7 +251,7 @@ func TestCapabilityOverride(t *testing.T) {
 	if c.Stores["docs"].Caps != g {
 		t.Fatalf("caps = %+v, want %+v", c.Stores["docs"].Caps, g)
 	}
-	wantErr(t, "CONDITIONAL_COPY, COPY_REPLACE_METADATA", with(devEnv(), "RUMBU_STORES__FILES__CAPABILITIES__BOGUS=true")...)
+	wantErr(t, "CONDITIONAL_COPY, CONDITIONAL_PUT, COPY_REPLACE_METADATA", with(devEnv(), "RUMBU_STORES__FILES__CAPABILITIES__BOGUS=true")...)
 	wantErr(t, "RUMBU_STORES__FILES__CAPABILITIES__CONDITIONAL_COPY", with(devEnv(), "RUMBU_STORES__FILES__CAPABILITIES__CONDITIONAL_COPY=1")...)
 }
 
@@ -372,5 +374,85 @@ func TestConfigFileFlagWins(t *testing.T) {
 	}
 	if _, _, err := Load(Sources{ReadFile: noFiles, ConfigFile: "/missing.yaml"}); err == nil || !strings.Contains(err.Error(), "cannot read the config file") {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestPublicConfig(t *testing.T) {
+	c, _ := mustLoad(t, devEnv()...)
+	if c.Public.RateLimit != (ratelimit.Config{PerSecond: 50, Burst: 100, Clients: 10000}) ||
+		c.Public.NegativeTTL != 5*time.Second || c.Public.NegativeEntries != 10000 {
+		t.Fatalf("defaults = %+v", c.Public)
+	}
+	if len(c.Server.TrustedProxies) != 0 || c.Server.ClientIPHeader != "X-Forwarded-For" {
+		t.Fatalf("server defaults = %+v", c.Server)
+	}
+
+	c, _ = mustLoad(t, with(devEnv(),
+		"RUMBU_PUBLIC__RATE_LIMIT__PER_SECOND=2.5", "RUMBU_PUBLIC__RATE_LIMIT__BURST=7", "RUMBU_PUBLIC__RATE_LIMIT__CLIENTS=9",
+		"RUMBU_PUBLIC__NEGATIVE_CACHE__TTL=0s", "RUMBU_PUBLIC__NEGATIVE_CACHE__ENTRIES=3",
+		"RUMBU_SERVER__TRUSTED_PROXIES=10.0.0.0/8, 192.0.2.7,2001:db8::1", "RUMBU_SERVER__CLIENT_IP_HEADER=x-real-ip")...)
+	if c.Public.RateLimit != (ratelimit.Config{PerSecond: 2.5, Burst: 7, Clients: 9}) || c.Public.NegativeTTL != 0 || c.Public.NegativeEntries != 3 {
+		t.Fatalf("env = %+v", c.Public)
+	}
+	want := []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("192.0.2.7/32"), netip.MustParsePrefix("2001:db8::1/128")}
+	if !slices.Equal(c.Server.TrustedProxies, want) || c.Server.ClientIPHeader != "x-real-ip" {
+		t.Fatalf("server = %+v", c.Server)
+	}
+
+	c = mustYAML(t, twoStores+"server:\n  trusted_proxies: [10.1.2.3/8]\n  client_ip_header: X-Real-IP\npublic:\n  rate_limit:\n    per_second: 5\n    burst: 6\n    clients: 7\n  negative_cache:\n    ttl: 1m\n    entries: 8\n")
+	if !slices.Equal(c.Server.TrustedProxies, []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}) ||
+		c.Public.RateLimit != (ratelimit.Config{PerSecond: 5, Burst: 6, Clients: 7}) || c.Public.NegativeTTL != time.Minute || c.Public.NegativeEntries != 8 {
+		t.Fatalf("yaml = %+v %+v", c.Server, c.Public)
+	}
+}
+
+func TestPublicConfigRefused(t *testing.T) {
+	for _, tc := range [][2]string{
+		{"RUMBU_PUBLIC__RATE_LIMIT__PER_SECOND", "0"},
+		{"RUMBU_PUBLIC__RATE_LIMIT__PER_SECOND", "-1"},
+		{"RUMBU_PUBLIC__RATE_LIMIT__PER_SECOND", "NaN"},
+		{"RUMBU_PUBLIC__RATE_LIMIT__PER_SECOND", "Inf"},
+		{"RUMBU_PUBLIC__RATE_LIMIT__BURST", "0"},
+		{"RUMBU_PUBLIC__RATE_LIMIT__CLIENTS", "0"},
+		{"RUMBU_PUBLIC__NEGATIVE_CACHE__TTL", "-1s"},
+		{"RUMBU_PUBLIC__NEGATIVE_CACHE__TTL", "5"},
+		{"RUMBU_PUBLIC__NEGATIVE_CACHE__ENTRIES", "0"},
+		{"RUMBU_SERVER__CLIENT_IP_HEADER", "Forwarded"},
+		{"RUMBU_SERVER__CLIENT_IP_HEADER", "FORWARDED"},
+		{"RUMBU_SERVER__CLIENT_IP_HEADER", "bad header"},
+		{"RUMBU_SERVER__CLIENT_IP_HEADER", ""},
+		{"RUMBU_SERVER__TRUSTED_PROXIES", "nonsense"},
+		{"RUMBU_SERVER__TRUSTED_PROXIES", "10.0.0.0/8,"},
+		{"RUMBU_SERVER__TRUSTED_PROXIES", "10.0.0.0/33"},
+	} {
+		wantErr(t, tc[0], with(devEnv(), tc[0]+"="+tc[1])...)
+	}
+	for _, y := range []string{
+		"server:\n  trusted_proxies: [nonsense]\n",
+		"server:\n  client_ip_header: Forwarded\n",
+		"public:\n  rate_limit:\n    per_second: 0\n",
+		"public:\n  rate_limit:\n    burst: 0\n",
+		"public:\n  negative_cache:\n    ttl: -1s\n",
+	} {
+		if _, err := loadYAML(t, twoStores+y); err == nil {
+			t.Errorf("accepted %q", y)
+		}
+	}
+}
+
+func TestParseProxyMappedPrefix(t *testing.T) {
+	for in, want := range map[string]string{
+		"::ffff:10.0.0.0/104": "10.0.0.0/8",
+		"::ffff:10.1.2.3/128": "10.1.2.3/32",
+		"::ffff:10.0.0.7":     "10.0.0.7/32",
+	} {
+		p, err := parseProxy(in)
+		if err != nil || p != netip.MustParsePrefix(want) {
+			t.Errorf("%s: got %v, %v; want %s", in, p, err, want)
+		}
+	}
+	_, err := parseProxy("::ffff:0:0/80")
+	if err == nil || !strings.Contains(err.Error(), "96") {
+		t.Errorf("short mapped prefix: %v", err)
 	}
 }

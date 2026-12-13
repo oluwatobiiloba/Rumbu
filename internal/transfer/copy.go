@@ -118,20 +118,21 @@ func copyOnce(ctx context.Context, be backend.Backend, unverified func(context.C
 }
 
 // Copy copies src to dst inside the store and stamps the destination (C15,
-// C16): private, the higher class of the source and any object it replaces,
-// a new object id, no generated-key mark.
-func (s *Service) Copy(ctx context.Context, be backend.Backend, src, dst key.Key) (CopyResult, error) {
-	return s.copyObject(ctx, be, src, dst, false)
+// C16): private, the highest class of the source (its stamp and the rules
+// matching it), the destination's stamp and its rules, a new object id, no
+// generated-key mark. The destination's max_bytes and allowed_types apply.
+func (s *Service) Copy(ctx context.Context, be backend.Backend, pol *access.Policy, src, dst key.Key) (CopyResult, error) {
+	return s.copyObject(ctx, be, pol, src, dst, false)
 }
 
 // Move copies src to dst, keeping the source's object id, then deletes src.
 // When the delete fails it returns the result and an error wrapping
 // ErrSourceNotDeleted and the backend error; both objects exist.
-func (s *Service) Move(ctx context.Context, be backend.Backend, src, dst key.Key) (CopyResult, error) {
+func (s *Service) Move(ctx context.Context, be backend.Backend, pol *access.Policy, src, dst key.Key) (CopyResult, error) {
 	if src == dst {
 		return CopyResult{}, ErrSameKey
 	}
-	res, err := s.copyObject(ctx, be, src, dst, true)
+	res, err := s.copyObject(ctx, be, pol, src, dst, true)
 	if err != nil {
 		return CopyResult{}, err
 	}
@@ -141,7 +142,7 @@ func (s *Service) Move(ctx context.Context, be backend.Backend, src, dst key.Key
 	return res, nil
 }
 
-func (s *Service) copyObject(ctx context.Context, be backend.Backend, src, dst key.Key, keepID bool) (CopyResult, error) {
+func (s *Service) copyObject(ctx context.Context, be backend.Backend, pol *access.Policy, src, dst key.Key, keepID bool) (CopyResult, error) {
 	var res CopyResult
 	err := retrying(func() (bool, error) {
 		srcInfo, err := be.Head(ctx, src, backend.Conditions{})
@@ -150,6 +151,10 @@ func (s *Service) copyObject(ctx context.Context, be backend.Backend, src, dst k
 		}
 		if srcInfo.Size > s.l.MaxSingleCopy {
 			return false, ErrRequiresIndex
+		}
+		// The destination's own limits apply to what is copied (C6).
+		if err := pol.CheckContent(dst, srcInfo.Size, srcInfo.ContentType); err != nil {
+			return false, err
 		}
 		var existing *backend.Meta
 		switch dstInfo, err := be.Head(ctx, dst, backend.Conditions{}); {
@@ -162,7 +167,7 @@ func (s *Service) copyObject(ctx context.Context, be backend.Backend, src, dst k
 		}
 
 		srcMeta := backend.DecodeMeta(srcInfo.Metadata)
-		meta := access.DecideCopy(srcMeta, existing)
+		meta, eff := pol.DecideCopy(src, srcMeta, dst, existing)
 		if keepID && srcMeta.ID != "" {
 			meta.ID = srcMeta.ID
 		} else {
@@ -180,8 +185,7 @@ func (s *Service) copyObject(ctx context.Context, be backend.Backend, src, dst k
 		if err != nil || stale {
 			return stale, err
 		}
-		vis, class, _ := access.Resolve(meta)
-		res = CopyResult{Info: info, Meta: meta, Class: class, Visibility: vis, Source: srcInfo, SourceMeta: srcMeta}
+		res = CopyResult{Info: info, Meta: meta, Class: eff.Class, Visibility: eff.Visibility, Source: srcInfo, SourceMeta: srcMeta}
 		return false, nil
 	})
 	if err != nil {
@@ -195,7 +199,7 @@ func (s *Service) copyObject(ctx context.Context, be backend.Backend, src, dst k
 // An error after the HEAD succeeded comes with a result that holds the
 // object's Meta, so the caller can name it; before that, and when the HEAD
 // fails, the result is zero.
-func (s *Service) PatchHeaders(ctx context.Context, be backend.Backend, k key.Key, p HeaderPatch) (PatchResult, error) {
+func (s *Service) PatchHeaders(ctx context.Context, be backend.Backend, pol *access.Policy, k key.Key, p HeaderPatch) (PatchResult, error) {
 	var res, seen PatchResult
 	err := retrying(func() (bool, error) {
 		info, err := be.Head(ctx, k, backend.Conditions{})
@@ -228,8 +232,8 @@ func (s *Service) PatchHeaders(ctx context.Context, be backend.Backend, k key.Ke
 			return stale, err
 		}
 		meta := backend.DecodeMeta(info.Metadata)
-		vis, class, _ := access.Resolve(meta)
-		res = PatchResult{Info: out, Meta: meta, Class: class, Visibility: vis}
+		eff := pol.Effective(k, meta)
+		res = PatchResult{Info: out, Meta: meta, Class: eff.Class, Visibility: eff.Visibility}
 		return false, nil
 	})
 	if err != nil {

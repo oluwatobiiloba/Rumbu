@@ -1,6 +1,6 @@
 # Uploads and downloads
 
-How Rumbu moves object bodies in 0.1.0-alpha.2. It is written for two readers: developers writing a client, and operators sizing and running Rumbu. Where it states a value, the value is the one in the code. The decisions behind it are [ADR 0013](decisions/0013-streaming.md) (streaming), [ADR 0011](decisions/0011-overwrite-and-copy.md) (overwrite) and [ADR 0009](decisions/0009-metadata-format.md) (metadata). The wire contract is [`api/openapi.yaml`](../api/openapi.yaml).
+How Rumbu moves object bodies in 0.1.0-alpha.3. It is written for two readers: developers writing a client, and operators sizing and running Rumbu. Where it states a value, the value is the one in the code. The decisions behind it are [ADR 0013](decisions/0013-streaming.md) (streaming), [ADR 0011](decisions/0011-overwrite-and-copy.md) (overwrite) and [ADR 0009](decisions/0009-metadata-format.md) (metadata). The wire contract is [`api/openapi.yaml`](../api/openapi.yaml).
 
 Rumbu never holds a whole body. An upload is read in parts and each part goes to the store as it fills. A download is copied from the store to the client in small chunks.
 
@@ -67,16 +67,20 @@ Each check runs before any byte of the body reaches the store. The first one tha
 | 6 | The key is not under the reserved `.rumbu/` prefix | `403 reserved_prefix` |
 | 7 | The API key's prefixes allow it | `403 prefix_not_allowed` |
 | 8 | The `Rumbu-Visibility` and `Rumbu-Classification` values (or form fields) are valid, and not repeated | `400 invalid_request` |
+| 8a | The store's rules, from config alone (no store call): `public` above the rule default needs `access:write`; the visibility is within `max_visibility`; the declared length is within `max_bytes`; the `Content-Type` is within `allowed_types` | `403 scope_missing`, `409 visibility_above_ceiling`, `413 payload_too_large`, `415 unsupported_media_type` |
 | 9 | The declared length needs at most 10,000 parts of 16 MiB (about 156 GiB) | `413 payload_too_large` |
 | 10 | PUT only: a HEAD of the key reads the existing object (see [Overwrite behaviour](#overwrite-behaviour)) | `503 backend_unavailable` |
-| 11 | The access decision (visibility and class) | `409 visibility_above_ceiling`, `409 class_cannot_be_lowered` |
+| 11 | The access decision (visibility and class), checked in this order | `409 class_cannot_be_lowered`, `409 sensitive_cannot_be_public`, `409 public_pii_needs_opaque_key` |
+| 12 | The write itself, on a store that honours conditional writes | `409 write_conflict` (see [Overwrite behaviour](#overwrite-behaviour)) |
 
-Refusals at steps 2, 6, 7 and 11 write a `policy.deny` audit line. Steps 1, 3 and 5 write none.
+Refusals at steps 2, 6, 7, 8a and 11 write a `policy.deny` audit line. Steps 1, 3 and 5 write none. A `write_conflict` is an `object.write` line with `outcome: error`. A chunked body that grows past a rule's `max_bytes` aborts with `413` and stores nothing.
+
+The access PATCH (`PATCH /v1/stores/{store}/access/{key}`) follows the same order: the key is checked (scope `access:write`, store, key grammar, reserved prefix, credential prefix) **before** its JSON body is read (at most 16 KiB: `415`, `413`, `400 invalid_request`), then the values, then the config-only access check (8a), then the store's capabilities (`501 capability_not_supported`; it needs `server_side_copy` and `copy_replace_metadata`), then the store calls. The metadata PATCH does the same. Copy, move and batch delete name their keys in the body, so they read it first and check each key after.
 
 Two things to know:
 
-- The HEAD at step 10 is the one store call that precedes the access decision. A PUT that asks for `public` costs that HEAD, then gets `409 visibility_above_ceiling`. A generated key skips the HEAD, so `createObject` makes no store call before the body.
-- Steps 9 to 11 run before the first byte of the body is read. For a form, the fields (step 4) have already been read by then.
+- The HEAD at step 10 is the one store call that precedes the post-HEAD `409`s of step 11. A refusal from config alone, such as `409 visibility_above_ceiling` from a `max_visibility` rule, is answered at step 8a before it, with no store call. A generated key skips the HEAD, so `createObject` makes no store call before the body.
+- Steps 8a to 11 run before the first byte of the body is read. For a form, the fields (step 4) have already been read by then.
 
 ### Single PUT or multipart
 
@@ -96,7 +100,7 @@ The size of a multipart part:
 | Unknown | 8 MiB | 10,000 parts, about 78 GiB |
 | Known | `ceil(size / 10,000)`, rounded up to a whole MiB, never below 8 MiB, never above 16 MiB | About 156 GiB |
 
-Above the largest size the answer is `413 payload_too_large`. For a known length this is answered at step 9, before any store call. For an unknown length it is answered when the 10,001st part would start, and the multipart upload is aborted. Larger objects need presigned multipart, which is not in alpha.2.
+Above the largest size the answer is `413 payload_too_large`. For a known length this is answered at step 9, before any store call. For an unknown length it is answered when the 10,001st part would start, and the multipart upload is aborted. Larger objects need presigned multipart, which is not in alpha.3.
 
 Send `Content-Length` when you can: it raises the largest object from about 78 GiB to about 156 GiB, and it rejects an object that is too large before any store call.
 
@@ -110,7 +114,7 @@ Part buffers come from one process-wide budget. These are the settings, with the
 | `RUMBU_TRANSFER__MAX_CONCURRENT_UPLOADS` | 16 | Uploads that may write at once. A further one is `503 budget_exhausted` |
 | `RUMBU_TRANSFER__PART_READ_TIMEOUT` | `60s` | How long one part may take to arrive |
 
-Fixed values (not configurable in alpha.2):
+Fixed values (not configurable in alpha.3):
 
 | Value | Setting |
 | --- | --- |
@@ -159,7 +163,7 @@ Rumbu stamps its own access state into the object's user metadata. The names are
 | Name | Value | When |
 | --- | --- | --- |
 | `rumbu-v` | `1` | Always |
-| `rumbu-visibility` | `private` | Always. `public` is refused in alpha.2 |
+| `rumbu-visibility` | `private` or `public` | Always. `public` only when asked for (with `access:write`) or given by a rule, and only where it is legal (see below) |
 | `rumbu-id` | A new lowercase UUIDv7 | Every write, including an overwrite |
 | `rumbu-classification` | `none`, `internal`, `pii` or `sensitive` | Only when a class is set or inherited. A derived class is never stored |
 | `rumbu-key` | `generated` | Only for `createObject` |
@@ -169,8 +173,8 @@ Client-sent `x-amz-meta-*` headers are not forwarded. The `Content-Type` is stor
 
 How visibility and class are decided:
 
-- **Visibility** is always `private` in alpha.2. Asking for `public` (header or field) is `409 visibility_above_ceiling`, whatever the key's scopes. Public objects arrive in alpha.3.
-- **Class** is the one you ask for. With no request, an existing explicit class is kept. With neither, no class is stored, and the object reads as `pii` because it is private. A class can be raised. Asking for one below the existing explicit class is `409 class_cannot_be_lowered`.
+- **Visibility** is the `Rumbu-Visibility` header (or form field) if given, else the matching rules' default, else `private`. It is never inherited from an object being replaced. Asking for `public` above the rule default needs the `access:write` scope (`403 scope_missing` without it), and a `max_visibility` that forbids it is `409 visibility_above_ceiling`. A `pii` object under a key Rumbu did not generate cannot be public (`409 public_pii_needs_opaque_key`), and a `sensitive` object never (`409 sensitive_cannot_be_public`).
+- **Class** is the highest of the one you ask for, the classes of the matching rules and the existing explicit class. With none of them, no class is stored, and the object reads as the store's default: `pii` while it is private under `default_classification: auto`. A class can be raised. Asking for one below the existing explicit class is `409 class_cannot_be_lowered`.
 - **Filename** is kept only for class `none` or `internal`, only if it is valid UTF-8 and at most 255 bytes. Otherwise it is dropped without an error.
 
 ### Overwrite behaviour
@@ -178,8 +182,8 @@ How visibility and class are decided:
 A PUT to an existing key replaces the object.
 
 - Rumbu sends a HEAD first to read the existing class. A generated key is new, so `createObject` skips it. If the HEAD fails for any reason except "not found", the PUT fails with `503 backend_unavailable` and nothing is written.
-- The new object gets visibility `private` and a new `rumbu-id`. It never inherits visibility from the old one. It inherits an explicit class and may raise it.
-- The HEAD and the write are two calls. Another writer between them can win: the last writer wins ([ADR 0011](decisions/0011-overwrite-and-copy.md) section 1). Conditional PUT was tried and is not used in alpha.2 (ADR 0011 section 7). There is no lock and no `If-Match` on PUT.
+- The new object gets the visibility the request or the rules give (else `private`) and a new `rumbu-id`. It never inherits visibility from the old one. It inherits an explicit class and may raise it.
+- The HEAD and the write are two calls. Another writer between them is detected where the store honours conditional writes (`conditional_put`: aws, r2, seaweedfs). The write carries `If-Match` with the HEAD's ETag, or `If-None-Match: *` when the key was absent (a multipart upload sends it on Complete), and a lost race stores nothing and answers `409 write_conflict`. Where the flag is false (garage, b2, gcs, custom) the last writer wins ([ADR 0011](decisions/0011-overwrite-and-copy.md) section 1, R159). There is no lock, and a client cannot send its own `If-Match` on PUT.
 
 ### Checksums
 
@@ -197,7 +201,7 @@ A PUT to an existing key replaces the object.
 | The store throttles Rumbu | `503 backend_unavailable` with `Retry-After: 1` |
 | The store accepted the write but the HEAD after it failed | Success. See below |
 
-**Abort.** Any failure after a multipart upload has started aborts it. The abort runs on a fresh context with a 30 s deadline, not on the request context, which is already cancelled when a client drops. A body that ends early never completes: an early end of the body is an error, not a short last part. If the abort itself fails, Rumbu logs a WARN `multipart abort failed` with the error type only. The design calls for an orphan sweeper to remove such uploads (ADR 0017, state rule). The code has none in alpha.2, so set the store's own lifecycle rule to abort incomplete multipart uploads (see [Orphaned multipart uploads](deployment.md#orphaned-multipart-uploads)).
+**Abort.** Any failure after a multipart upload has started aborts it. The abort runs on a fresh context with a 30 s deadline, not on the request context, which is already cancelled when a client drops. A body that ends early never completes: an early end of the body is an error, not a short last part. If the abort itself fails, Rumbu logs a WARN `multipart abort failed` with the error type only. The design calls for an orphan sweeper to remove such uploads (ADR 0017, state rule). The code has none in alpha.3, so set the store's own lifecycle rule to abort incomplete multipart uploads (see [Orphaned multipart uploads](deployment.md#orphaned-multipart-uploads)).
 
 **Unverified write.** After a write Rumbu sends a HEAD to read the result. If that HEAD fails, the write is real, so the client still gets `201`. The body carries the bytes sent, the ETag and a time, and Rumbu logs a WARN `write result unverified` with the operation (`Put` or `CompleteMultipart`). A multipart upload is never aborted in this case.
 

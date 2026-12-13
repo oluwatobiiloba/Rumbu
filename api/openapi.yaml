@@ -84,11 +84,24 @@ paths:
         needs `access:write` (R26). The class is inherited from an existing explicit class and can only be raised.
         A `pii` object cannot be public under a caller-chosen key (`409 public_pii_needs_opaque_key`), a `sensitive`
         object never can (`409 sensitive_cannot_be_public`), and a visibility above `max_visibility` is
-        `409 visibility_above_ceiling`.
+        `409 visibility_above_ceiling`. These 409s come from the store's rules and the object being replaced, after
+        the existing object is read, and are audited as `policy.deny`.
+
+        A request for `public` above the rule default without `access:write` is `403 scope_missing`, and `public`
+        under a `max_visibility` that forbids it is `409 visibility_above_ceiling`; both are answered before any
+        backend call. A body over a rule's `max_bytes` is `413 payload_too_large` (from `Content-Length` before
+        any backend call, or, for a chunked body, as it grows: the upload is aborted and nothing is stored), and a
+        `Content-Type` that the rules do not allow is `415 unsupported_media_type`. Each refusal is audited as
+        `policy.deny`.
 
         A key ending in `/` is `400 invalid_key` here. Client-sent `x-amz-meta-*` headers are not forwarded.
         A part that does not arrive within the per-part read deadline is `408 client_timeout`. A full upload buffer
         budget is `503 budget_exhausted` with `Retry-After: 1`.
+
+        Where the store honours conditional writes (`conditional_put`, R159), the write is conditional on what Rumbu
+        read first: `If-Match` the ETag it saw, or `If-None-Match: *` when the key was absent. If the object changed
+        in between, nothing is stored and the answer is `409 write_conflict` (audited as an `error` on
+        `object.write`, not as `policy.deny`). Where the store does not honour them, the last writer wins.
       security:
         - apiKey: [objects:write]
       parameters:
@@ -152,6 +165,8 @@ paths:
             Content-Disposition: {$ref: '#/components/headers/ContentDisposition'}
             Content-Type: {$ref: '#/components/headers/ContentType'}
             Content-Length: {$ref: '#/components/headers/ContentLength'}
+            X-Content-Type-Options: {$ref: '#/components/headers/XContentTypeOptions'}
+            Content-Security-Policy: {$ref: '#/components/headers/ContentSecurityPolicy'}
           content:
             '*/*':
               schema: {type: string, format: binary}
@@ -160,11 +175,14 @@ paths:
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
             Last-Modified: {$ref: '#/components/headers/LastModified'}
+            Accept-Ranges: {$ref: '#/components/headers/AcceptRanges'}
             Content-Range: {$ref: '#/components/headers/ContentRange'}
             Cache-Control: {$ref: '#/components/headers/ObjectCacheControl'}
             Content-Disposition: {$ref: '#/components/headers/ContentDisposition'}
             Content-Type: {$ref: '#/components/headers/ContentType'}
             Content-Length: {$ref: '#/components/headers/ContentLength'}
+            X-Content-Type-Options: {$ref: '#/components/headers/XContentTypeOptions'}
+            Content-Security-Policy: {$ref: '#/components/headers/ContentSecurityPolicy'}
           content:
             '*/*':
               schema: {type: string, format: binary}
@@ -172,6 +190,8 @@ paths:
           description: Not modified. No body.
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
+            Last-Modified: {$ref: '#/components/headers/LastModified'}
+            Cache-Control: {$ref: '#/components/headers/ObjectCacheControl'}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/Forbidden'}
@@ -205,10 +225,17 @@ paths:
             Content-Length:
               description: Object size in bytes.
               schema: {type: integer, format: int64}
+            Content-Type: {$ref: '#/components/headers/ContentType'}
+            Content-Disposition: {$ref: '#/components/headers/ContentDisposition'}
+            Cache-Control: {$ref: '#/components/headers/ObjectCacheControl'}
+            X-Content-Type-Options: {$ref: '#/components/headers/XContentTypeOptions'}
+            Content-Security-Policy: {$ref: '#/components/headers/ContentSecurityPolicy'}
         '304':
           description: Not modified.
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
+            Last-Modified: {$ref: '#/components/headers/LastModified'}
+            Cache-Control: {$ref: '#/components/headers/ObjectCacheControl'}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/Forbidden'}
@@ -247,7 +274,8 @@ paths:
         Rumbu's own `rumbu-*` names, including `rumbu-id`, `rumbu-key` and `rumbu-v`, are preserved, and every other
         metadata name already on the object is written back unchanged (ADR 0009 section 6). Rumbu does not accept
         client-supplied user metadata in v0.1. A rewrite that would take the metadata over 2 KB fails and leaves the
-        object unchanged (`413 payload_too_large`). A changed object that the retry cannot resolve is
+        object unchanged (`413 payload_too_large`). A `content_type` that the key's rules do not allow is
+        `415 unsupported_media_type`, audited as `policy.deny`. A changed object that the retry cannot resolve is
         `409 copy_conflict`. Over 5 GB it is `501 requires_index`.
       security:
         - apiKey: [objects:write]
@@ -316,7 +344,7 @@ paths:
         - name: limit
           in: query
           required: false
-          description: Entries per page, folders and files counted together. A value above 1,000 is capped at 1,000.
+          description: Entries per page, folders and files counted together. A value above 1,000 is capped at 1,000. With `include=access` the default is 100 and a larger value is capped at 100.
           schema: {type: integer, minimum: 1, default: 1000}
         - name: sort
           in: query
@@ -341,7 +369,7 @@ paths:
         - name: include
           in: query
           required: false
-          description: '`access` will add the `access` member to each file entry. Until alpha.3 any use of `include` is `400 invalid_request`.'
+          description: '`access` adds the `access` member to each file entry, from a HEAD per file (folders get none). It caps `limit` at 100. Any other value, or a repeat, is `400 invalid_request`. A file that has gone since the listing is left out; a failed HEAD is `503 backend_unavailable`.'
           schema: {type: string, enum: [access]}
       responses:
         '200':
@@ -376,6 +404,11 @@ paths:
 
         A generated key allows public `pii` (ADR 0001 section 4). Visibility rules are those of `putObject`, and the request values travel in the same `Rumbu-Visibility` and
         `Rumbu-Classification` headers. A form upload instead sends the form fields `visibility` and `classification`.
+        The store's rules apply as for `putObject`: `403 scope_missing` for `public` without `access:write`,
+        `409 visibility_above_ceiling`, `409 sensitive_cannot_be_public`, `413 payload_too_large` and
+        `415 unsupported_media_type` (for a form, from the file part's own `Content-Type`), each audited as
+        `policy.deny`. `409 public_pii_needs_opaque_key` cannot occur, as the key is generated, and neither can
+        `409 write_conflict`: a generated key is fresh, so the write carries no condition (R159).
       security:
         - apiKey: [objects:write]
       parameters:
@@ -424,7 +457,9 @@ paths:
         Its explicit class is the higher of the source's and the destination rule's, never lower (ADR 0001 section 2).
         Its visibility is the destination key's rule default, or `private`, as for a `putObject` with no `visibility`
         (design call). Both keys must pass the key grammar and the credential's prefix limits. Over 5 GB it is
-        `501 requires_index`. Needs `objects:read` for the source and `objects:write` for the destination (owner
+        `501 requires_index`. The store must report both `server_side_copy` and `copy_replace_metadata`, else the
+        answer is `501 capability_not_supported`. The destination's rules apply to the copied size and content type
+        (`413 payload_too_large`, `415 unsupported_media_type`, audited as `policy.deny`; nothing is copied). Needs `objects:read` for the source and `objects:write` for the destination (owner
         decision, 2026-12-09), so a write-only credential cannot copy an object it cannot read into a public prefix.
       security:
         - apiKey: [objects:read, objects:write]
@@ -565,6 +600,9 @@ paths:
         did not generate is `409 public_pii_needs_opaque_key`; making a `sensitive` object public is
         `409 sensitive_cannot_be_public`; a visibility above `max_visibility` is `409 visibility_above_ceiling`.
         A stale ETag that the retry does not resolve is `409 copy_conflict`. Over 5 GB it is `501 requires_index`.
+        The body is JSON of at most 16 KiB (`413`, `415`). The store needs `server_side_copy` and
+        `copy_replace_metadata` (`501 capability_not_supported`). A request that changes nothing answers `200` and
+        makes no copy. The work finishes on the server even if the client leaves.
       security:
         - apiKey: [access:write]
       requestBody:
@@ -583,6 +621,8 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
         '501': {$ref: '#/components/responses/NotImplemented'}
@@ -983,6 +1023,12 @@ paths:
             Accept-Ranges: {$ref: '#/components/headers/AcceptRanges'}
             Cache-Control: {$ref: '#/components/headers/ObjectCacheControl'}
             Content-Disposition: {$ref: '#/components/headers/ContentDisposition'}
+            Content-Type: {$ref: '#/components/headers/ContentType'}
+            Content-Length: {$ref: '#/components/headers/ContentLength'}
+            X-Content-Type-Options: {$ref: '#/components/headers/XContentTypeOptions'}
+            Content-Security-Policy: {$ref: '#/components/headers/ContentSecurityPolicy'}
+            X-Robots-Tag: {$ref: '#/components/headers/XRobotsTag'}
+            Referrer-Policy: {$ref: '#/components/headers/ReferrerPolicy'}
           content:
             '*/*':
               schema: {type: string, format: binary}
@@ -991,9 +1037,16 @@ paths:
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
             Last-Modified: {$ref: '#/components/headers/LastModified'}
+            Accept-Ranges: {$ref: '#/components/headers/AcceptRanges'}
             Content-Range: {$ref: '#/components/headers/ContentRange'}
             Cache-Control: {$ref: '#/components/headers/ObjectCacheControl'}
             Content-Disposition: {$ref: '#/components/headers/ContentDisposition'}
+            Content-Type: {$ref: '#/components/headers/ContentType'}
+            Content-Length: {$ref: '#/components/headers/ContentLength'}
+            X-Content-Type-Options: {$ref: '#/components/headers/XContentTypeOptions'}
+            Content-Security-Policy: {$ref: '#/components/headers/ContentSecurityPolicy'}
+            X-Robots-Tag: {$ref: '#/components/headers/XRobotsTag'}
+            Referrer-Policy: {$ref: '#/components/headers/ReferrerPolicy'}
           content:
             '*/*':
               schema: {type: string, format: binary}
@@ -1001,23 +1054,40 @@ paths:
           description: Not modified, evaluated by Rumbu. No body.
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
+            Last-Modified: {$ref: '#/components/headers/LastModified'}
+            Cache-Control: {$ref: '#/components/headers/ObjectCacheControl'}
+            X-Content-Type-Options: {$ref: '#/components/headers/XContentTypeOptions'}
+            Content-Security-Policy: {$ref: '#/components/headers/ContentSecurityPolicy'}
+            X-Robots-Tag: {$ref: '#/components/headers/XRobotsTag'}
+            Referrer-Policy: {$ref: '#/components/headers/ReferrerPolicy'}
         '404':
           description: Fixed answer for a missing, unstamped or private object, and for an invalid key.
           headers:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
+            Content-Length: {$ref: '#/components/headers/ContentLength'}
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/PublicProblem'}
               example: {"type":"urn:rumbu:problem:not_found","title":"Not found","status":404,"code":"not_found"}
         '412':
           description: A condition failed for a public object. Empty body.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            Content-Length: {$ref: '#/components/headers/ContentLength'}
+            X-Content-Type-Options: {$ref: '#/components/headers/XContentTypeOptions'}
         '416':
           description: The Range is unsatisfiable for a public object. Empty body.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            Content-Length: {$ref: '#/components/headers/ContentLength'}
+            X-Content-Type-Options: {$ref: '#/components/headers/XContentTypeOptions'}
+            Content-Range: {$ref: '#/components/headers/ContentRange'}
         '429':
           description: Fixed answer when a rate limiter refuses the request.
           headers:
             Retry-After: {$ref: '#/components/headers/RetryAfter'}
             Cache-Control: {$ref: '#/components/headers/NoStore'}
+            Content-Length: {$ref: '#/components/headers/ContentLength'}
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/PublicProblem'}
@@ -1026,6 +1096,7 @@ paths:
           description: Fixed answer for any backend failure or internal error before the response starts.
           headers:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
+            Content-Length: {$ref: '#/components/headers/ContentLength'}
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/PublicProblem'}
@@ -1200,7 +1271,7 @@ components:
       description: '`attachment` for classified objects and for anything but PNG, JPEG, WebP and GIF.'
       schema: {type: string}
     ObjectCacheControl:
-      description: '`private, no-store` for classified objects (ADR 0001 section 3).'
+      description: '`private, no-store` for classified objects (ADR 0001 section 3). On the public route: `no-store`, or `public, max-age=<s>` (class `none`) or `private, max-age=<s>` (`internal`, `pii`) when a rule sets `public_cache_ttl`.'
       schema: {type: string}
     ContentType:
       description: The object's media type.
@@ -1208,6 +1279,18 @@ components:
     ContentLength:
       description: Bytes in this response body.
       schema: {type: integer, format: int64}
+    XContentTypeOptions:
+      description: Always `nosniff`.
+      schema: {type: string}
+    ContentSecurityPolicy:
+      description: Always `sandbox`.
+      schema: {type: string}
+    XRobotsTag:
+      description: '`noindex, nofollow` on a public object of class `pii`.'
+      schema: {type: string}
+    ReferrerPolicy:
+      description: '`no-referrer` on a public object of class `pii`.'
+      schema: {type: string}
     NoStore:
       description: Always `no-store` on a problem response (ADR 0017 section 2).
       schema: {type: string}
@@ -1286,6 +1369,7 @@ components:
             - visibility_above_ceiling
             - presign_not_allowed
             - invalid_request
+            - write_conflict
         detail:
           type: string
           description: |
@@ -1329,6 +1413,7 @@ components:
         visibility_above_ceiling: {status: [409], title: Visibility above ceiling}
         presign_not_allowed: {status: [409], title: Presign not allowed}
         invalid_request: {status: [400], title: Invalid request}
+        write_conflict: {status: [409], title: Write conflict}
       example:
         type: urn:rumbu:problem:scope_missing
         title: Scope missing
@@ -1759,7 +1844,7 @@ components:
     Conflict:
       description: |
         A 409 problem: `public_pii_needs_opaque_key`, `sensitive_cannot_be_public`, `class_cannot_be_lowered`,
-        `visibility_above_ceiling`, `copy_conflict` or `presign_not_allowed`.
+        `visibility_above_ceiling`, `copy_conflict`, `write_conflict` or `presign_not_allowed`.
       headers:
         Cache-Control: {$ref: '#/components/headers/NoStore'}
       content:

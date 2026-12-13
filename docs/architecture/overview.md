@@ -87,16 +87,18 @@ One Go module. Everything starts under `internal/` and is promoted to `pkg/` onl
 | --- | --- | --- |
 | `cmd/rumbu` | Subcommands: `serve`, `healthcheck` (alpha.1); `probe` (alpha.2); `policy explain` (alpha.3); `audit-public` (v0.2); `reindex` (v0.3); `audit verify` (v0.7) | alpha.1 |
 | `internal/key` | The only `Key` type and `Ref` (store plus key), the fuzzed constructor, the reserved internal prefix, the generated-key format (`<prefix><UUIDv7>`), log redaction (section 8) | alpha.1; generated keys alpha.3 |
-| `internal/config` | koanf: flags and `RUMBU_*` env with one store (alpha.1); YAML and multiple stores (alpha.2). `${VAR}`, `*_FILE`; unknown keys refuse startup | alpha.1 |
+| `internal/config` | koanf: flags and `RUMBU_*` env with one store (alpha.1); YAML and multiple stores (alpha.2); per-store rules (YAML only), `default_classification`, `trusted_proxies`, `client_ip_header` and the `public` settings (alpha.3). `${VAR}`, `*_FILE`; unknown keys refuse startup | alpha.1 |
 | `internal/backend` | `Backend` interface, one error model, logical-to-provider metadata codec (alpha.1); capability flags and provider presets (alpha.2) | alpha.1 |
 | `internal/backend/s3`, `…/memfake` | AWS SDK for Go v2 driver; an in-memory fake for unit tests | alpha.1 |
 | `internal/backend/local`, `…/azure` | Drivers that prove the interface is not S3-shaped | v0.6 |
 | `internal/auth` | Hashed API keys, scopes, store and prefix limits; OIDC/JWT later | alpha.1; OIDC 0.5.0-beta.1 |
 | `internal/access` | Rule engine (defaults versus ceilings), visibility, derived and explicit class, "only raise" checks, the 409 rules, `policy explain` output | alpha.3 |
-| `internal/ratelimit` | Per-IP and per-token limiters with size-bounded LRUs: public route (alpha.3), intake (beta.1), all routes (0.5.0-beta.1) | alpha.3 |
+| `internal/lru` | The size-bounded LRU that the rate limiter and the negative cache share. Imports nothing internal | alpha.3 |
+| `internal/clientip` | Finds the client address: the socket address, or the configured header read from a trusted proxy, walked right to left (section 3.6). Imports nothing internal | alpha.3 |
+| `internal/ratelimit` | Per-IP and per-token limiters with size-bounded LRUs: public route (alpha.3), intake (beta.1), all routes (0.5.0-beta.1). IPv6 is keyed by `/64` | alpha.3 |
 | `internal/token` | Signing key ring with versions; upload tokens including intake mode; download tokens | beta.1 |
 | `internal/transfer` | Proxy streaming, Range and conditional handling, part sizing, presign, multipart, finalise step, MIME sniffing, orphan sweeper | alpha.1; direct transfers beta.1 |
-| `internal/publicroute` | Public serving, identical 404s, negative cache, hardened headers | alpha.3 |
+| `internal/publicroute` | Public serving, identical 404s, the negative cache (keyed by the key's HMAC ref), hardened headers, local conditions and Range | alpha.3 |
 | `internal/httpapi` | chi router, handlers, problem responses (alpha.1); per-route timeouts and body limits (alpha.2) | alpha.1 |
 | `internal/audit` | Zero-PII audit records: log lines (alpha.1), table (v0.7), hash chain and checkpoints (v0.7) | alpha.1 |
 | `internal/events` | Event-sink interface and the log-line sink (beta.1); outbox and signed webhooks (v0.4); bucket-event ingestion modules (v0.8) | beta.1 |
@@ -118,6 +120,7 @@ Package names after v0.5 are placeholders; each phase's implementation plan sett
 - `key` and `access` import nothing that does I/O.
 - Drivers never import `access`. They receive metadata already encoded as logical names and map them to provider names (for example, Azure turns `-` into `_`).
 - Only `backend/*` imports a provider SDK.
+- `access` imports only `backend`, `key`, the standard library and `x/text`. `lru` imports nothing internal. `ratelimit` imports only `lru`. `clientip` imports nothing internal. `publicroute` imports neither `httpapi`, `config` nor `listing`. `access`, `key`, `lru` and `ratelimit` import neither `net/http`, `net` nor `os`.
 
 **The backend interface, sketched.** The final shape is settled in Phase 1.
 
@@ -261,26 +264,39 @@ sequenceDiagram
   participant P as Visitor
   participant R as Rumbu
   participant B as Bucket
-  P->>R: GET public object
-  R->>R: rate limit per IP, negative cache hit gives 404
+  P->>R: GET /p/store/key
+  R->>R: client address, rate limit (429), GET only, store, key, reserved prefix, negative cache (404)
   R->>B: GetObject, or HEAD first for Range and If-Range (no If-* sent; ADR 0011)
   alt backend failure
     R-->>P: identical 503 (before visibility is known)
-  else stamped public, not sensitive, pii only with generated key
-    R->>R: evaluate conditions and Range locally, hardened headers, audit if pii
-    R-->>P: 200, 206, or local 304, 412 or 416, with safe-serving headers
-  else missing, unstamped or private
-    R->>R: close body, add to negative cache
+  else effectively public
+    R->>R: evaluate conditions and Range locally, safe-serving headers
+    R->>B: ranged GET only, verified again (same ETag, still servable)
+    R->>R: audit if internal or pii and a body is sent
+    R-->>P: 200, 206, or local 304, 412 or 416
+  else missing, unstamped, private or not legal now
+    R->>R: close body, add to the negative cache
     R-->>P: byte-identical 404
   end
 ```
 
+**Effective visibility.** An object is public only while it is stamped `public` and public is legal for it now: the current `max_visibility` allows it, its class is not `sensitive`, and a `pii` object is under a generated key. Otherwise it is private. The public route, the authenticated headers, `include=access`, the access GET and the audit all read this one value ([ADR 0001](../decisions/0001-classification-defaults-and-public-pii.md), R160).
+
+**The order of the route.**
+1. Client address and rate limit: `429` with `Retry-After: 1`. The address is the socket address, or the configured header read only when the socket peer is in `trusted_proxies`, walked right to left past trusted entries (R174).
+2. Any method other than GET, an unknown store, an invalid key or a reserved prefix: the fixed `404`.
+3. A negative cache hit: `404`. The cache is keyed by the key's HMAC ref, so it holds no raw key, and it stores missing, private and unservable objects, never errors (R173).
+4. The backend call: a HEAD for a Range or `If-Range` request, a GET otherwise. A failure is the fixed `503`; a missing object is `404` and is cached.
+5. Not effectively public: `404`, cached.
+6. Preconditions, evaluated locally: `412` or `304`. A future `If-Modified-Since` is ignored.
+7. Range, evaluated locally: `416`, or a ranged GET whose metadata must still be servable and whose ETag must equal the HEAD's (else the fixed `503`). A multi-range or malformed `Range` is a full `200`.
+8. Serve, with `nosniff`, `Content-Security-Policy: sandbox`, and the hardened `pii` headers. A failure after the first byte aborts the connection with `http.ErrAbortHandler`.
+
 **Conditions are settled by spike S2 ([ADR 0011](../decisions/0011-overwrite-and-copy.md) section 6, [ADR 0017](../decisions/0017-state-rule-and-errors.md) section 4).**
 - The AWS SDK for Go v2 returns 304, 412 and 416 as errors with no `x-amz-meta-*`, so visibility cannot be checked on those responses.
 - A 412 or 416 on a private object would also reveal that it exists.
-- The design direction is to send no `If-*` headers to the backend, and to evaluate them in Rumbu against the returned ETag and Last-Modified once visibility is known.
+- Rumbu sends no `If-*` header to the backend, and evaluates them against the returned ETag and Last-Modified once visibility is known.
 - Range handling is settled by the same spike: an out-of-range request must look the same as a missing object.
-- The plan's fallback is HEAD, then GET, behind a short cache, with the revocation lag documented.
 
 ## 4. State and deployment
 
@@ -390,7 +406,7 @@ Most of Rumbu's risks are logic bugs, so the code is shaped to make the unsafe s
    - `key.Ref` (store plus `key.Key`) implements `slog.LogValuer`, `fmt.Stringer` and `fmt.GoStringer`. All three print `hmac:<32 hex>`, the HMAC of `store:key` with `RUMBU_LOG_HMAC_KEY`, as [ADR 0001](../decisions/0001-classification-defaults-and-public-pii.md) specifies.
    - `key.Init(secret)` is called once at startup. Until then, the three methods print `redacted`.
    - Drivers get the raw string through `Key.Raw()`. A `forbidigo` lint rule allows `Raw()` only in `internal/backend/...` and `internal/key`.
-   - Logging a raw key for class `none` takes an explicit `access.LogKey(ref, decision)`, which returns the plain key only when the resolved class is `none`.
+   - Keys stay hashed for every class, class `none` included. The `access.LogKey` exception that this overview once proposed for class `none` is not built (R175).
    - Leaking a key therefore takes extra code, not a missed step. Canary PII keys in CI check logs, problem bodies, metrics, spans and audit records.
 3. **One decision point.** Every read, write, presign, mint, flip and public serve asks `access` for a decision. Handlers never read `rumbu-*` metadata directly (enforced by the import-boundary test).
 4. **Small shared state.** Shared mutable state lives in a few owned types: the key ring, caches, rate limiters and the budget semaphore. Everything else is per request. `go test -race` runs on every CI job, which narrows Go's main gap against Rust.

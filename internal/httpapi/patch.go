@@ -128,10 +128,23 @@ func (s *server) patchObjectMetadata(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, r, CodeInvalidRequest, "The patch has no member, or a member value is not valid.")
 		return
 	}
+	if ct := patch.ContentType; ct != nil {
+		checked := *ct
+		if checked == "" { // a cleared type leaves the object as octet-stream, which a rule may refuse.
+			checked = "application/octet-stream"
+		}
+		if err := o.pol.CheckContent(o.k, -1, checked); err != nil {
+			s.fail(w, r, o, audit.EventObjectWrite, err)
+			return
+		}
+	}
 	if !s.requireCap(w, r, o, "CopyReplaceMetadata", audit.EventObjectWrite) {
 		return
 	}
-	res, err := s.transfer.PatchHeaders(r.Context(), o.be, o.k, patch)
+	ctx, cancel := detached(r) // the copy finishes even when the client leaves.
+	defer cancel()
+	o.detached = true
+	res, err := s.transfer.PatchHeaders(ctx, o.be, o.pol, o.k, patch)
 	if err != nil {
 		o.objectID = res.Meta.ID // "" when the object was never read: 404.
 		s.copyFail(w, r, o, audit.EventObjectWrite, err)

@@ -8,12 +8,15 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/netip"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/oluwatobiiloba/rumbu/internal/access"
 	"github.com/oluwatobiiloba/rumbu/internal/auth"
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
+	"github.com/oluwatobiiloba/rumbu/internal/ratelimit"
 )
 
 // Config is the loaded configuration.
@@ -26,6 +29,7 @@ type Config struct {
 	Log      Log
 	Audit    Audit
 	Transfer Transfer
+	Public   Public
 	Stores   map[string]Store
 	// APIKeys is keyed by entry name.
 	APIKeys map[string]auth.Entry
@@ -39,6 +43,20 @@ type Server struct {
 	AllowPlainHTTP              bool
 	DrainDelay, ShutdownTimeout time.Duration
 	Timeouts                    Timeouts
+	// TrustedProxies are the peers whose ClientIPHeader is believed. Each
+	// prefix is masked.
+	TrustedProxies []netip.Prefix
+	// ClientIPHeader names the header read from a trusted peer.
+	ClientIPHeader string
+}
+
+// Public holds the public route's settings.
+type Public struct {
+	RateLimit ratelimit.Config
+	// NegativeTTL is how long a missing or private answer is remembered; 0
+	// disables the negative cache.
+	NegativeTTL     time.Duration
+	NegativeEntries int
 }
 
 // Timeouts are the per-route deadlines. WriteIdle is the GET write-idle
@@ -72,10 +90,14 @@ type Store struct {
 	// Checksums is when_required or when_supported.
 	Checksums      string
 	MaxConnections int
+	// Policy is the store's access policy; it is never nil after Load.
+	Policy *access.Policy
 }
 
 type storePart struct {
 	Store
+	def   access.DefaultClass
+	rules []yamlRule
 	seen  map[string]bool
 	flags map[string]bool // capability overrides
 }
@@ -144,12 +166,16 @@ func Load(s Sources) (*Config, []string, error) {
 	l := &loader{
 		cfg: &Config{
 			Server: Server{
-				Addr: ":8080", ShutdownTimeout: 20 * time.Second,
+				Addr: ":8080", ShutdownTimeout: 20 * time.Second, ClientIPHeader: "X-Forwarded-For",
 				Timeouts: Timeouts{List: 30 * time.Second, Object: 30 * time.Second, Copy: 5 * time.Minute, BatchDelete: 2 * time.Minute, WriteIdle: 60 * time.Second},
 			},
 			Log:      Log{Level: slog.LevelInfo},
 			Audit:    Audit{Replica: s.Hostname},
 			Transfer: Transfer{BufferBudgetMiB: 64, MaxConcurrentUploads: 16, PartReadTimeout: 60 * time.Second},
+			Public: Public{
+				RateLimit:   ratelimit.Config{PerSecond: 50, Burst: 100, Clients: 10000},
+				NegativeTTL: 5 * time.Second, NegativeEntries: 10000,
+			},
 		},
 		stores:    map[string]*storePart{},
 		keys:      map[string]*keyPart{},
@@ -183,12 +209,13 @@ func Load(s Sources) (*Config, []string, error) {
 	sort.Strings(names)
 
 	var yitems []yamlItem
+	var yrules map[string][]yamlRule
 	if cfgPath != "" {
 		data, err := s.ReadFile(cfgPath)
 		if err != nil {
 			return nil, nil, fmt.Errorf("cannot read the config file: %w", err)
 		}
-		yitems, err = parseYAML(data, func(n string) (string, bool) { v, ok := all[n]; return v, ok })
+		yitems, yrules, err = parseYAML(data, func(n string) (string, bool) { v, ok := all[n]; return v, ok })
 		if err != nil {
 			return nil, nil, err
 		}
@@ -199,6 +226,9 @@ func Load(s Sources) (*Config, []string, error) {
 	for _, env := range names {
 		f, name, isFile, ok := resolve(env)
 		if !ok {
+			if rest, ok := strings.CutPrefix(env, envPrefix+"STORES__"); ok && strings.HasSuffix(rest, "__RULES") && len(rest) > len("__RULES") {
+				return nil, nil, fmt.Errorf("%s: rules can only be set in the config file", env)
+			}
 			if strings.Contains(env, "__CAPABILITIES__") {
 				return nil, nil, fmt.Errorf("%s: unknown capability flag; the flags are %s", env, strings.ToUpper(strings.Join(backend.FlagNames(), ", ")))
 			}
@@ -249,6 +279,12 @@ func Load(s Sources) (*Config, []string, error) {
 		}
 	}
 
+	for name, rs := range yrules {
+		l.yamlNames["STORES/"+name] = true
+		l.store(name, "RULES")
+		l.stores[name].rules = rs
+	}
+
 	for _, it := range items {
 		v := it.value
 		if it.isFile {
@@ -277,9 +313,11 @@ func Load(s Sources) (*Config, []string, error) {
 	for _, g := range cfg.Generated {
 		warnings = append(warnings, fmt.Sprintf("%s was not set; generated a random value for this process only", g))
 	}
-	if err := l.buildStores(); err != nil {
+	sw, err := l.buildStores()
+	if err != nil {
 		return nil, nil, err
 	}
+	warnings = append(warnings, sw...)
 	kw, err := l.buildAPIKeys()
 	if err != nil {
 		return nil, nil, err
@@ -334,10 +372,10 @@ func (l *loader) requireSecrets() error {
 	return nil
 }
 
-func (l *loader) buildStores() error {
+func (l *loader) buildStores() ([]string, error) {
 	c := l.cfg
 	if len(l.stores) == 0 {
-		return errors.New("at least one store is required: set stores.<name> in the config file or RUMBU_STORES__<NAME>__* variables")
+		return nil, errors.New("at least one store is required: set stores.<name> in the config file or RUMBU_STORES__<NAME>__* variables")
 	}
 	names := make([]string, 0, len(l.stores))
 	for n := range l.stores {
@@ -345,19 +383,20 @@ func (l *loader) buildStores() error {
 	}
 	sort.Strings(names)
 	c.Stores = map[string]Store{}
+	var warnings []string
 	for _, name := range names {
 		p := l.stores[name]
 		ref := func(f string) string { return l.ref("STORES", name, f) }
 		if !p.seen["PRESET"] {
-			return fmt.Errorf("%s is required (one of %s)", ref("PRESET"), strings.Join(backend.PresetNames(), ", "))
+			return nil, fmt.Errorf("%s is required (one of %s)", ref("PRESET"), strings.Join(backend.PresetNames(), ", "))
 		}
 		for _, f := range []string{"BUCKET", "REGION", "ACCESS_KEY_ID", "SECRET_ACCESS_KEY"} {
 			if !p.seen[f] {
-				return fmt.Errorf("%s is required", ref(f))
+				return nil, fmt.Errorf("%s is required", ref(f))
 			}
 		}
 		if strings.HasPrefix(p.Endpoint, "http://") && !c.Dev {
-			return fmt.Errorf("%s: plain-HTTP endpoints are only allowed in dev mode (RUMBU_DEV=true)", ref("ENDPOINT"))
+			return nil, fmt.Errorf("%s: plain-HTTP endpoints are only allowed in dev mode (RUMBU_DEV=true)", ref("ENDPOINT"))
 		}
 		st := p.Store
 		st.Caps, _ = backend.Preset(st.Preset)
@@ -370,9 +409,15 @@ func (l *loader) buildStores() error {
 		if st.MaxConnections == 0 {
 			st.MaxConnections = 64
 		}
+		pol, pw, err := buildPolicy(name, p.def, p.rules)
+		if err != nil {
+			return nil, err
+		}
+		st.Policy = pol
+		warnings = append(warnings, pw...)
 		c.Stores[name] = st
 	}
-	return nil
+	return warnings, nil
 }
 
 func (l *loader) buildAPIKeys() ([]string, error) {

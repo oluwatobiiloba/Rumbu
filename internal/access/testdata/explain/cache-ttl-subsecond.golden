@@ -1,0 +1,5 @@
+key             p/x
+rules matched   1  p/**                 prefix "p/"
+visibility      public       default, rule 1
+classification  none         derived (public, auto); not stamped
+public_cache_ttl no-store    rule 1

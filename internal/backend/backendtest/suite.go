@@ -61,6 +61,10 @@ func Cases() []Case {
 		{"BE-CopyStaleIfMatch", "conditional_copy", testCopyStaleIfMatch},
 		{"BE-CopyMissingSource", "server_side_copy", testCopyMissingSource},
 		{"BE-CopyAwkwardKeys", "server_side_copy", testCopyAwkwardKeys},
+		{"BE-PutIfNoneMatchExisting", "conditional_put", testPutIfNoneMatchExisting},
+		{"BE-PutIfMatchStale", "conditional_put", testPutIfMatchStale},
+		{"BE-PutIfMatchCurrent", "conditional_put", testPutIfMatchCurrent},
+		{"BE-CompleteIfNoneMatchExisting", "conditional_put", testCompleteIfNoneMatchExisting},
 		{"BE-HeadersRoundTrip", "", testHeadersRoundTrip},
 	}
 }
@@ -294,7 +298,7 @@ func testMultipart(t *testing.T, e *Env) {
 	if err != nil || !looksLikeETag(e2) {
 		t.Fatalf("UploadPart 2: %q, %v", e2, err)
 	}
-	info, err := e.b.CompleteMultipart(ctx(t), k, id, []backend.CompletedPart{{Number: 1, ETag: e1}, {Number: 2, ETag: e2}})
+	info, err := e.b.CompleteMultipart(ctx(t), k, id, []backend.CompletedPart{{Number: 1, ETag: e1}, {Number: 2, ETag: e2}}, backend.WriteCondition{})
 	if err != nil {
 		t.Fatalf("CompleteMultipart: %v", err)
 	}
@@ -615,6 +619,69 @@ func testCopyStaleIfMatch(t *testing.T, e *Env) {
 	cur := e.head(t, k)
 	if _, err := e.b.Copy(ctx(t), k, dst, backend.CopyOptions{IfMatch: cur.ETag, Headers: copyHeaders("text/plain")}); err != nil {
 		t.Fatalf("Copy with the current ETag: %v", err)
+	}
+}
+
+func (e *Env) overwrite(t *testing.T, k key.Key, data []byte, c backend.WriteCondition) error {
+	t.Helper()
+	_, err := e.b.Put(ctx(t), k, bytes.NewReader(data), int64(len(data)), backend.PutOptions{Cond: c})
+	return err
+}
+
+func testPutIfNoneMatchExisting(t *testing.T, e *Env) {
+	k, _ := e.put(t, "pinm", []byte("first"), backend.PutOptions{})
+	wantKind(t, e.overwrite(t, k, []byte("second"), backend.WriteCondition{IfNoneMatch: true}), backend.ErrPreconditionFailed)
+	if got := e.bytesOf(t, k); !bytes.Equal(got, []byte("first")) {
+		t.Fatalf("the object changed: %q", got)
+	}
+	// On an absent key If-None-Match: * stores the object.
+	fresh := e.key(t, "pinm-fresh")
+	if err := e.overwrite(t, fresh, []byte("new"), backend.WriteCondition{IfNoneMatch: true}); err != nil {
+		t.Fatalf("Put on an absent key: %v", err)
+	}
+}
+
+func testPutIfMatchStale(t *testing.T, e *Env) {
+	k, v1 := e.put(t, "pims", []byte("first"), backend.PutOptions{})
+	if err := e.overwrite(t, k, []byte("second"), backend.WriteCondition{}); err != nil {
+		t.Fatalf("overwrite: %v", err)
+	}
+	wantKind(t, e.overwrite(t, k, []byte("third"), backend.WriteCondition{IfMatch: v1.ETag}), backend.ErrPreconditionFailed)
+	if got := e.bytesOf(t, k); !bytes.Equal(got, []byte("second")) {
+		t.Fatalf("the object changed: %q", got)
+	}
+}
+
+func testPutIfMatchCurrent(t *testing.T, e *Env) {
+	k, v1 := e.put(t, "pimc", []byte("first"), backend.PutOptions{})
+	if err := e.overwrite(t, k, []byte("second"), backend.WriteCondition{IfMatch: v1.ETag}); err != nil {
+		t.Fatalf("Put with the current ETag: %v", err)
+	}
+	if got := e.bytesOf(t, k); !bytes.Equal(got, []byte("second")) {
+		t.Fatalf("object = %q", got)
+	}
+}
+
+func testCompleteIfNoneMatchExisting(t *testing.T, e *Env) {
+	k, _ := e.put(t, "cinm", []byte("first"), backend.PutOptions{})
+	id, err := e.b.CreateMultipart(ctx(t), k, backend.PutOptions{})
+	if err != nil {
+		t.Fatalf("CreateMultipart: %v", err)
+	}
+	t.Cleanup(func() {
+		c, cancel := context.WithTimeout(context.Background(), opTimeout)
+		defer cancel()
+		_ = e.b.AbortMultipart(c, k, id)
+	})
+	p1 := pattern(minPart)
+	e1, err := e.b.UploadPart(ctx(t), k, id, 1, bytes.NewReader(p1), int64(len(p1)))
+	if err != nil {
+		t.Fatalf("UploadPart: %v", err)
+	}
+	_, err = e.b.CompleteMultipart(ctx(t), k, id, []backend.CompletedPart{{Number: 1, ETag: e1}}, backend.WriteCondition{IfNoneMatch: true})
+	wantKind(t, err, backend.ErrPreconditionFailed)
+	if got := e.bytesOf(t, k); !bytes.Equal(got, []byte("first")) {
+		t.Fatalf("the object changed: %d bytes", len(got))
 	}
 }
 

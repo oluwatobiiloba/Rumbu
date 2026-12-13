@@ -105,7 +105,7 @@ func TestCreateRawGeneratesKey(t *testing.T) {
 	if l["event"] != audit.EventObjectWrite || l["outcome"] != "allow" || l["object_id"] == "" || l["key_hmac"] != hmacOf(t, k) {
 		t.Errorf("audit = %v", l)
 	}
-	hn.wantProblem(hn.create("?prefix=avatars/", "x", "Rumbu-Visibility", "public"), 409, "visibility_above_ceiling")
+	hn.wantProblem(hn.create("?prefix=avatars/", "x", "Rumbu-Visibility", "public"), 403, "scope_missing")
 }
 
 func TestCreateForm(t *testing.T) {

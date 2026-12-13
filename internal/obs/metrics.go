@@ -21,6 +21,8 @@ type Metrics struct {
 	RouteTimeouts   *prometheus.CounterVec
 	ListGuardTrips  *prometheus.CounterVec
 	ListOmittedKeys *prometheus.CounterVec
+	// PublicNegativeHits counts public requests answered from the negative cache.
+	PublicNegativeHits prometheus.Counter
 }
 
 // NewMetrics builds a fresh registry with every metric registered.
@@ -61,13 +63,16 @@ func NewMetrics() *Metrics {
 		ListOmittedKeys: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "rumbu_list_omitted_keys_total", Help: "Listed keys and folders left out, by store and reason.",
 		}, []string{"store", "reason"}),
+		PublicNegativeHits: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "rumbu_public_negative_cache_hits_total", Help: "Public requests answered 404 from the negative cache.",
+		}),
 	}
 	m.Registry.MustRegister(
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 		m.HTTPRequests, m.HTTPDuration, m.BackendRequests, m.StoreDegraded,
 		m.BufferInUse, m.BudgetExhausted, m.UploadsInFlight, m.UploadsAborted,
-		m.RouteTimeouts, m.ListGuardTrips, m.ListOmittedKeys,
+		m.RouteTimeouts, m.ListGuardTrips, m.ListOmittedKeys, m.PublicNegativeHits,
 		prometheus.NewGaugeFunc(prometheus.GaugeOpts{
 			Name: "rumbu_process_max_rss_bytes", Help: "Peak resident set size of the process in bytes.",
 		}, func() float64 { return float64(MaxRSSBytes()) }),

@@ -38,37 +38,37 @@ func yamlErr(path string, line int, format string, args ...any) error {
 // document of plain mappings, sequences and scalars: no anchors, aliases or
 // merge keys, no duplicate keys, and only keys the field table knows. Scalars
 // are expanded with env after parsing.
-func parseYAML(data []byte, env func(string) (string, bool)) ([]yamlItem, error) {
+func parseYAML(data []byte, env func(string) (string, bool)) ([]yamlItem, map[string][]yamlRule, error) {
 	if len(data) > maxConfigBytes {
-		return nil, errors.New("config file is larger than 1 MiB")
+		return nil, nil, errors.New("config file is larger than 1 MiB")
 	}
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	var doc yaml.Node
 	if err := dec.Decode(&doc); err != nil {
 		if errors.Is(err, io.EOF) {
-			return nil, nil // an empty file sets nothing
+			return nil, nil, nil // an empty file sets nothing
 		}
-		return nil, fmt.Errorf("config file is not valid YAML: %w", err)
+		return nil, nil, fmt.Errorf("config file is not valid YAML: %w", err)
 	}
 	var second yaml.Node
 	if err := dec.Decode(&second); !errors.Is(err, io.EOF) {
-		return nil, errors.New("config file must hold one YAML document (found a second after ---)")
+		return nil, nil, errors.New("config file must hold one YAML document (found a second after ---)")
 	}
 	root := &doc
 	if root.Kind == yaml.DocumentNode && len(root.Content) == 1 {
 		root = root.Content[0]
 	}
 	if err := rejectAnchors(root); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if root.Kind != yaml.MappingNode {
-		return nil, yamlErr("", root.Line, "the top level must be a mapping")
+		return nil, nil, yamlErr("", root.Line, "the top level must be a mapping")
 	}
 	w := &walker{env: env}
 	if err := w.mapping(root, nil, "", ""); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return w.items, nil
+	return w.items, w.rulesOf, nil
 }
 
 func rejectAnchors(n *yaml.Node) error {
@@ -84,8 +84,9 @@ func rejectAnchors(n *yaml.Node) error {
 }
 
 type walker struct {
-	env   func(string) (string, bool)
-	items []yamlItem
+	env     func(string) (string, bool)
+	items   []yamlItem
+	rulesOf map[string][]yamlRule
 }
 
 type pair struct{ key, val *yaml.Node }
@@ -165,6 +166,11 @@ func (w *walker) mapping(n *yaml.Node, path []string, prefix, name string) error
 		base, isFile := strings.CutSuffix(tmpl, "_FILE")
 		f := fieldTable[tmpl]
 		switch {
+		case tmpl == rulesTmpl:
+			if err := w.rules(p.val, kpath, name); err != nil {
+				return err
+			}
+			continue
 		case f != nil:
 			isFile = false
 		case isFile && fieldTable[base] != nil && fieldTable[base].file:

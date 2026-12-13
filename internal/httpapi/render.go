@@ -6,7 +6,6 @@ import (
 
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
 	"github.com/oluwatobiiloba/rumbu/internal/key"
-	"github.com/oluwatobiiloba/rumbu/internal/listing"
 )
 
 // objectInfo is the 201 body of putObject (spec schema ObjectInfo).
@@ -41,19 +40,20 @@ type listFolder struct {
 }
 
 type listFile struct {
-	Kind         string `json:"kind"`
-	Key          string `json:"key"`
-	Size         int64  `json:"size"`
-	LastModified string `json:"last_modified"`
-	ETag         string `json:"etag"`
+	Kind         string      `json:"kind"`
+	Key          string      `json:"key"`
+	Size         int64       `json:"size"`
+	LastModified string      `json:"last_modified"`
+	ETag         string      `json:"etag"`
+	Access       *accessInfo `json:"access,omitempty"`
 }
 
 // listPageJSON renders one page (spec schema ListPage). Entries is never null,
 // and next_cursor is left out on the last page. Like objectInfoJSON it reads
 // raw keys and prefixes: the caller listed them and may see them.
-func listPageJSON(p listing.Page) ([]byte, error) {
-	entries := make([]any, 0, len(p.Entries))
-	for _, e := range p.Entries {
+func listPageJSON(page []listEntry, nextCursor string) ([]byte, error) {
+	entries := make([]any, 0, len(page))
+	for _, e := range page {
 		if e.Folder {
 			entries = append(entries, listFolder{Kind: "folder", Key: e.Prefix.Raw()})
 			continue
@@ -61,12 +61,13 @@ func listPageJSON(p listing.Page) ([]byte, error) {
 		entries = append(entries, listFile{
 			Kind: "file", Key: e.Key.Raw(), Size: e.Size, ETag: e.ETag,
 			LastModified: e.LastModified.UTC().Format(time.RFC3339Nano),
+			Access:       newAccessInfo(e.Access),
 		})
 	}
 	return json.Marshal(struct {
 		Entries    []any  `json:"entries"`
 		NextCursor string `json:"next_cursor,omitempty"`
-	}{entries, p.NextCursor})
+	}{entries, nextCursor})
 }
 
 // batchResultJSON renders a BatchDeleteResult. Items keep the order of the
