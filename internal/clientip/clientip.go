@@ -63,13 +63,14 @@ func (r Resolver) Addr(req *http.Request) netip.Addr {
 	return peer
 }
 
-// parseEntry reads an address with or without a port.
+// parseEntry reads an address with or without a port. A zoned IPv6 address
+// (fe80::1%a) is malformed: a client could mint one identity per zone name.
 func parseEntry(s string) (netip.Addr, bool) {
 	if ap, err := netip.ParseAddrPort(s); err == nil {
-		return ap.Addr().Unmap(), true
+		return ap.Addr().Unmap(), ap.Addr().Zone() == ""
 	}
 	if a, err := netip.ParseAddr(s); err == nil {
-		return a.Unmap(), true
+		return a.Unmap(), a.Zone() == ""
 	}
 	return netip.Addr{}, false
 }

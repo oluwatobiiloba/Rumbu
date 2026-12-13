@@ -1151,6 +1151,9 @@ type condRec struct {
 	// lostResponse makes Put and CompleteMultipart store the object, then
 	// report a failed precondition, as a retried write does.
 	lostResponse bool
+	// notFoundOnIfMatch makes a Put that carries IfMatch answer ErrNotFound,
+	// as S3 may when the key was deleted in the race window.
+	notFoundOnIfMatch bool
 }
 
 func (c *condRec) Head(ctx context.Context, k key.Key, cd backend.Conditions) (backend.ObjectInfo, error) {
@@ -1165,6 +1168,9 @@ func (c *condRec) Put(ctx context.Context, k key.Key, body io.ReadSeeker, size i
 	c.mu.Lock()
 	c.putConds = append(c.putConds, o.Cond)
 	c.mu.Unlock()
+	if c.notFoundOnIfMatch && o.Cond.IfMatch != "" {
+		return backend.ObjectInfo{}, &backend.Error{Op: "Put", Kind: backend.ErrNotFound}
+	}
 	if c.lostResponse {
 		oo := o
 		oo.Cond = backend.WriteCondition{}
@@ -1229,6 +1235,23 @@ func TestPutConditionalSinglePart(t *testing.T) {
 	}
 	if len(cr2.putConds) != 1 || cr2.putConds[0].IfMatch == "" || cr2.putConds[0].IfNoneMatch {
 		t.Errorf("conds = %+v", cr2.putConds)
+	}
+}
+
+func TestPutIfMatchNotFoundIsWriteConflict(t *testing.T) {
+	fake := memfake.New()
+	fake.PutRaw("gone", []byte("old"), nil)
+	cr := &condRec{Backend: fake, notFoundOnIfMatch: true}
+	s, _ := newSvc(testLimits(), Hooks{})
+	_, err := s.Put(context.Background(), cr, access.DefaultPolicy(), mustKey(t, "gone"), strings.NewReader("mine"), 4, "", access.WriteRequest{}, nil)
+	if !errors.Is(err, ErrWriteConflict) || errors.Is(err, backend.ErrNotFound) {
+		t.Fatalf("err = %v, want ErrWriteConflict", err)
+	}
+	if got, _, _ := fake.Object("gone"); string(got) != "old" {
+		t.Errorf("object = %q, want the old one", got)
+	}
+	if len(cr.putConds) != 1 || cr.putConds[0].IfMatch == "" {
+		t.Errorf("conds = %+v", cr.putConds)
 	}
 }
 

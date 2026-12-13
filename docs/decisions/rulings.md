@@ -254,3 +254,34 @@ Findings of the Phase 2 final review that alpha.2 does not fix.
   - versioned buckets keep old versions;
   - there is no `sweepPrefix` guard unit test;
   - the env-name `sed` misses `export` forms.
+
+## Carried to Phase 4
+
+Findings of the Phase 3 final review and task reviews that alpha.3 does not fix.
+
+- A public request racing a `Forget` can re-add a stale negative-cache entry; it is bounded by the 5 s TTL.
+- The `generatedID` package-level test seam in `httpapi/create.go`.
+- `policy explain` prints a sub-second TTL remainder (`1.5s`) while the route sends `max-age=1`.
+- `policy explain` has no `--` terminator, so a key starting with `-` cannot be explained.
+- The probe checks `If-None-Match` only, not a stale `If-Match`.
+- A self-copy on a store with `server_side_copy` but not `conditional_copy` may report `copy_conflict` when the store recomputes the ETag.
+- Config errors echo expanded `${VAR}` scalar values.
+- YAML list element paths count from 0 for existing lists and from 1 for rules.
+- `policy explain` checks the key before the config, so a bad key with a bad config exits 2, not 1.
+- The compat suite does not refuse an empty run prefix for aws or r2; `test/realprovider/run.sh` always sets one.
+- Some compat tests print raw SDK errors; the real-provider leak check covers them.
+- The gate and quickstart scripts' `docker compose down -v` also stops the shared backend containers, and they force-remove fixed container names.
+- The lower bound in `TestListIncludeAccessConcurrency` relies on a 5 ms sleep.
+- The unit canary tests drop some response headers (the create 201, the list response).
+- `TestDecideCopy` and the ADR-golden test are partly self-referential.
+- The compat canary's final access-log line can land after the check.
+- The PATCH `content_type` 415 precedes the HEAD, so a missing key gets 415.
+- Step-10 `policy.deny` records omit class and visibility although the object was read.
+- Missing tests: the `createObject` form-field ceiling and scope, and the PATCH `copy_replace_metadata` 501.
+- `409 ConditionalRequestConflict` is mapped for every operation. A retried Complete after a landed write gives `NoSuchUpload`, so the client may see a 5xx for a stored write. The `resolveCond` HEAD-error path is untested.
+- No tests for a throttled or cancelled HEAD in `include=access`.
+- `EvalPreconditions` reads the header map uncanonicalised. An empty `If-Match` line counts as present on the public route but not on the authenticated route. One test name is inverted.
+- On the public route, 304 and 412 on a plain GET open and close a full backend body.
+- `clearHeader` drops middleware headers on `/p/*`, and `forget()` is not gated on the secret.
+- `docs/deployment.md` does not say the negative cache is off without a log-HMAC secret.
+- Cosmetic engine items: tie-winner naming, the Source and ClassSource names, `effective.go` re-deriving the public class, the duplicated `keepFilename`, and missing `Effective` rows for a stamp above the rule class.

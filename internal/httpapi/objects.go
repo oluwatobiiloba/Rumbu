@@ -30,6 +30,10 @@ type objReq struct {
 	k     key.Key
 	// objectID is the object's rumbu-id once known; records name it.
 	objectID string
+	// detached is set by a handler whose backend work runs on detached(r): a
+	// client that left does not end that work, so a failure of it is still
+	// audited and logged.
+	detached bool
 }
 
 // record starts an audit record for this request.
@@ -206,7 +210,9 @@ func problemFor(err error) (Code, string) {
 }
 
 // fail answers a service error. When the client has already gone, it audits
-// nothing and the access log and metrics see status 499. It writes nothing,
+// nothing and the access log and metrics see status 499. The exception is a
+// request whose backend work ran detached (o.detached): its failure is
+// audited and logged as usual, and only the answer is skipped. It writes nothing,
 // except that an upload still gets a 400 problem when no header is out yet,
 // because a half-closed client is still reading.
 // event is the success event of the operation, for the outcome:error record.
@@ -215,7 +221,8 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, o *objReq, event s
 	// or a malformed chunk included, and those two still get their answer.
 	bodyErr := errors.Is(err, transfer.ErrClientTimeout) || errors.Is(err, transfer.ErrBodyBroken)
 	timedOut := routeTimedOut(r.Context())
-	if errors.Is(err, transfer.ErrClientGone) || (r.Context().Err() != nil && !bodyErr && !timedOut) {
+	clientLeft := r.Context().Err() != nil && !bodyErr && !timedOut
+	if errors.Is(err, transfer.ErrClientGone) || (clientLeft && !o.detached) {
 		markGone(r)
 		// An upload whose client half-closed is still connected, and an empty
 		// 200 would tell it the object was stored. The access log keeps 499
@@ -228,6 +235,12 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, o *objReq, event s
 	code, detail := problemFor(err)
 	if timedOut {
 		code, detail = CodeBackendUnavailable, "The request took too long."
+	}
+	if clientLeft {
+		// Detached work failed after the client left: it is audited and
+		// logged below as if the client were there, and the access log
+		// records 499.
+		markGone(r)
 	}
 	status := catalogue[code].Status
 	switch {
@@ -244,6 +257,9 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, o *objReq, event s
 		s.routeTimeout(r)
 	case status >= 500:
 		s.logFailure(r, code, err)
+	}
+	if clientLeft {
+		return // nobody is reading the problem.
 	}
 	if code == CodeClientTimeout {
 		w.Header().Set("Connection", "close")

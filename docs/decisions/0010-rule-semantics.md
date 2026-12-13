@@ -3,6 +3,7 @@
 - **Status:** Accepted, 2026-12-09.
 - **Amended 2026-12-09 (fix round 1):** section 6 split into the access-change API and the content PUT (R26); example 2 names its generated-key route (ADR 0007).
 - **Amended 2026-12-13 (R161, R163, R164, R165; C2, C4, C5, C6):** a trailing `**` matches one or more segments (section 1); `classification_source` (section 5); rule config in YAML only, with `allowed_types` matching (section 2); which ceilings alpha.3 enforces (section 4).
+- **Amended 2026-12-13 (R158; Task 13):** section 7, `rumbu policy explain`, is settled.
 - **Related:** [ADR 0001](0001-classification-defaults-and-public-pii.md) (classes) · [ADR 0009](0009-metadata-format.md) (metadata) · [PII and visibility](../architecture/pii-and-visibility.md) (example config) · [Architecture overview, section 8](../architecture/overview.md#8-safety-design) (fail-closed parsing) · [Delivery plan](../delivery-plan.md)
 
 ## Context

@@ -15,7 +15,7 @@ A case that cannot reach a store, or whose SDK call is refused, is `observed` wi
 
 ## Case ids
 
-- `BE-*`: the `internal/backend/backendtest` conformance cases, run on the S3 driver.
+- `BE-*`: the `internal/backend/backendtest` conformance cases, run on the S3 driver. Four of them test `conditional_put` and run only on a store that sets it: `BE-PutIfMatchCurrent`, `BE-PutIfMatchStale`, `BE-PutIfNoneMatchExisting` and `BE-CompleteIfNoneMatchExisting`.
 - `LC-*`: listing through `listing.Service` (walk, cursor replay, mutation, sort order) and observations of continuation tokens and control-byte keys.
 - `CP-*`: server-side copy and header patches, including what a patch keeps of storage class, encryption, tags, redirect and checksum.
 - `CPUT-OBS`, `KEYLIM`, `S4-B`, `S4-NFC`: conditional writes, key-length limits, key round trips and Unicode normalisation.

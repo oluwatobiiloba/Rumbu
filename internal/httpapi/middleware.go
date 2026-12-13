@@ -152,30 +152,35 @@ func statusOf(info *reqInfo) int {
 func (s *server) accessLog(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
+		// A deferred record still runs when the handler aborts the response.
+		defer s.logRequest(r, start)
 		next.ServeHTTP(w, r)
-		info := infoFrom(r.Context())
-		if info == nil {
-			return
-		}
-		attrs := []slog.Attr{
-			slog.String("request_id", info.id),
-			slog.String("method", r.Method),
-			slog.String("route", routePattern(r)),
-			slog.Int("status", statusOf(info)),
-			slog.Int("bytes_out", info.ww.BytesWritten()),
-			slog.Float64("duration_ms", float64(time.Since(start).Microseconds())/1000),
-		}
-		if info.store != "" {
-			attrs = append(attrs, slog.String("store", info.store))
-		}
-		if info.isObj {
-			attrs = append(attrs, slog.Any("key", key.Ref{Store: info.store, Key: info.key}))
-		}
-		if ip := s.clientIP(r); ip != "" {
-			attrs = append(attrs, slog.String("client_ip", ip))
-		}
-		s.log.LogAttrs(r.Context(), slog.LevelInfo, "request", attrs...)
 	})
+}
+
+func (s *server) logRequest(r *http.Request, start time.Time) {
+	info := infoFrom(r.Context())
+	if info == nil {
+		return
+	}
+	attrs := []slog.Attr{
+		slog.String("request_id", info.id),
+		slog.String("method", r.Method),
+		slog.String("route", routePattern(r)),
+		slog.Int("status", statusOf(info)),
+		slog.Int("bytes_out", info.ww.BytesWritten()),
+		slog.Float64("duration_ms", float64(time.Since(start).Microseconds())/1000),
+	}
+	if info.store != "" {
+		attrs = append(attrs, slog.String("store", info.store))
+	}
+	if info.isObj {
+		attrs = append(attrs, slog.Any("key", key.Ref{Store: info.store, Key: info.key}))
+	}
+	if ip := s.clientIP(r); ip != "" {
+		attrs = append(attrs, slog.String("client_ip", ip))
+	}
+	s.log.LogAttrs(r.Context(), slog.LevelInfo, "request", attrs...)
 }
 
 // metricMethod bounds the method label: a client picks its own method string.
@@ -193,15 +198,19 @@ func metricMethod(m string) string {
 func (s *server) metrics(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
+		defer s.recordMetrics(r, start)
 		next.ServeHTTP(w, r)
-		info := infoFrom(r.Context())
-		if info == nil {
-			return
-		}
-		route, method := routePattern(r), metricMethod(r.Method)
-		s.m.HTTPRequests.WithLabelValues(route, method, strconv.Itoa(statusOf(info))).Inc()
-		s.m.HTTPDuration.WithLabelValues(route, method).Observe(time.Since(start).Seconds())
 	})
+}
+
+func (s *server) recordMetrics(r *http.Request, start time.Time) {
+	info := infoFrom(r.Context())
+	if info == nil {
+		return
+	}
+	route, method := routePattern(r), metricMethod(r.Method)
+	s.m.HTTPRequests.WithLabelValues(route, method, strconv.Itoa(statusOf(info))).Inc()
+	s.m.HTTPDuration.WithLabelValues(route, method).Observe(time.Since(start).Seconds())
 }
 
 // clientIP is the audit form of the client address, as resolved by

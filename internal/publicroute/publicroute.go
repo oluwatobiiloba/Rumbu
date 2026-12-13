@@ -46,6 +46,10 @@ type Deps struct {
 	WriteIdle time.Duration
 	RequestID func(context.Context) string
 	Now       func() time.Time
+	// OnClientGone is called when the client left before the answer was
+	// complete, so the access log and metrics can record 499 (R73, R113).
+	// Nil is allowed.
+	OnClientGone func(*http.Request)
 }
 
 // Handler is the public route.
@@ -110,12 +114,15 @@ func (h *Handler) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		if p == nil {
 			return
 		}
-		if p == http.ErrAbortHandler || w.started { //nolint:errorlint // net/http compares by identity.
+		if p == http.ErrAbortHandler { //nolint:errorlint // net/http compares by identity.
 			panic(http.ErrAbortHandler)
 		}
 		// The panic value is not logged: it could hold anything.
 		h.d.Log.LogAttrs(r.Context(), slog.LevelError, "public route panic",
 			slog.String("request_id", h.requestID(r)), slog.String("panic_type", fmt.Sprintf("%T", p)))
+		if w.started {
+			panic(http.ErrAbortHandler)
+		}
 		unavailable(w)
 	}()
 
@@ -176,6 +183,13 @@ func parsePath(escaped string) (string, key.Key, bool) {
 	return store, k, true
 }
 
+// clientGone tells the owner of the access log that the client left.
+func (h *Handler) clientGone(r *http.Request) {
+	if h.d.OnClientGone != nil {
+		h.d.OnClientGone(r)
+	}
+}
+
 func (h *Handler) requestID(r *http.Request) string {
 	if h.d.RequestID == nil {
 		return ""
@@ -203,18 +217,25 @@ func (q *request) fail(err error) {
 		return
 	}
 	if q.r.Context().Err() != nil {
-		unavailable(q.w) // the client left: nothing to log.
+		q.h.clientGone(q.r) // the client left: write nothing, log nothing.
 		return
 	}
+	q.logFailure(err)
+	unavailable(q.w)
+}
+
+// logFailure writes one ERROR line for a backend failure. It carries the
+// driver-sanitised fields of a backend error, or the type of any other error.
+// Never the key.
+func (q *request) logFailure(err error) {
 	attrs := []slog.Attr{slog.String("request_id", q.h.requestID(q.r)), slog.String("code", "backend_unavailable")}
 	var be *backend.Error
 	if errors.As(err, &be) {
 		attrs = append(attrs, slog.String("op", be.Op), slog.String("kind", be.Kind.Error()), slog.String("cause", be.Cause))
-	} else {
+	} else if err != nil {
 		attrs = append(attrs, slog.String("err_type", fmt.Sprintf("%T", err)))
 	}
 	q.h.d.Log.LogAttrs(q.r.Context(), slog.LevelError, "request failed", attrs...)
-	unavailable(q.w)
 }
 
 // visible computes the effective access state. When the object is not
@@ -368,11 +389,34 @@ func (q *request) stream(obj *backend.Object, meta backend.Meta, eff access.Effe
 	q.auditRead(meta, eff)
 
 	rc := http.NewResponseController(q.w)
-	n, err := io.Copy(idleWriter{w: q.w, rc: rc, idle: q.h.d.WriteIdle}, obj.Body)
+	iw := &idleWriter{w: q.w, rc: rc, idle: q.h.d.WriteIdle}
+	br := &trackReader{r: obj.Body}
+	n, err := io.Copy(iw, br)
 	_ = rc.SetWriteDeadline(time.Time{})
 	if err != nil || n != length {
+		switch {
+		case iw.err != nil || q.r.Context().Err() != nil:
+			q.h.clientGone(q.r) // the client stopped reading or left.
+		default:
+			q.logFailure(br.err) // the backend read failed or ended short.
+		}
 		panic(http.ErrAbortHandler)
 	}
+}
+
+// trackReader keeps the last read error, so a failed backend read can be told
+// from a failed write to the client.
+type trackReader struct {
+	r   io.Reader
+	err error
+}
+
+func (t *trackReader) Read(p []byte) (int, error) {
+	n, err := t.r.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) {
+		t.err = err
+	}
+	return n, err
 }
 
 // auditRead writes object.read for a public read of class internal or pii
@@ -391,8 +435,18 @@ func (q *request) auditRead(meta backend.Meta, eff access.Effective) {
 		Class:      eff.Class.String(),
 		Visibility: eff.Visibility.String(),
 		RequestID:  q.h.requestID(q.r),
-		ClientIP:   q.h.d.Audit.ClientIP(q.h.d.ClientIP.Addr(q.r)),
+		ClientIP:   q.clientIPHash(),
 	})
+}
+
+// clientIPHash is the audit form of the client address, or "" when the peer
+// address does not parse.
+func (q *request) clientIPHash() string {
+	a := q.h.d.ClientIP.Addr(q.r)
+	if !a.IsValid() {
+		return ""
+	}
+	return q.h.d.Audit.ClientIP(a)
 }
 
 // idleWriter sets a fresh write deadline before every write, so a client that
@@ -402,11 +456,17 @@ type idleWriter struct {
 	w    io.Writer
 	rc   *http.ResponseController
 	idle time.Duration
+	// err is the last write error.
+	err error
 }
 
-func (iw idleWriter) Write(p []byte) (int, error) {
+func (iw *idleWriter) Write(p []byte) (int, error) {
 	if iw.idle > 0 {
 		_ = iw.rc.SetWriteDeadline(time.Now().Add(iw.idle))
 	}
-	return iw.w.Write(p)
+	n, err := iw.w.Write(p)
+	if err != nil {
+		iw.err = err
+	}
+	return n, err
 }

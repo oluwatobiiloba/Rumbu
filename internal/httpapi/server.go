@@ -94,7 +94,7 @@ func newServer(d Deps) *server {
 	s.public = publicroute.New(publicroute.Deps{
 		Stores: d.Stores, Policies: d.Policies, Settings: d.Public, ClientIP: d.ClientIP,
 		Audit: d.Audit, Log: d.Log, Metrics: d.Metrics, WriteIdle: s.timeouts.WriteIdle,
-		RequestID: requestIDFrom,
+		RequestID: requestIDFrom, OnClientGone: markGone,
 	})
 	return s
 }

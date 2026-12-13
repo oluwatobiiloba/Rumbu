@@ -421,6 +421,13 @@ func setRing(dst *Ring, v string) error {
 // prefix. It never echoes the value.
 func parseProxy(v string) (netip.Prefix, error) {
 	if p, err := netip.ParsePrefix(v); err == nil {
+		if p.Addr().Is4In6() {
+			// The resolver unmaps the peer, so a mapped prefix would never match.
+			if p.Bits() < 96 {
+				return netip.Prefix{}, errors.New("an IPv4-mapped prefix must have at least 96 bits; write the IPv4 CIDR instead")
+			}
+			return netip.PrefixFrom(p.Addr().Unmap(), p.Bits()-96).Masked(), nil
+		}
 		return p.Masked(), nil
 	}
 	if a, err := netip.ParseAddr(v); err == nil && a.Zone() == "" {

@@ -377,3 +377,107 @@ func count(calls []string, op string) int {
 	}
 	return n
 }
+
+// errLines returns the ERROR "request failed" lines of the log.
+func (hn *harness) errLines() []map[string]any {
+	hn.t.Helper()
+	var out []map[string]any
+	for _, l := range hn.logLines("request failed") {
+		if l["level"] == "ERROR" {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// wantGone499 checks that the request line of the last request is 499.
+func (hn *harness) wantGone499() {
+	hn.t.Helper()
+	lines := hn.logLines("request")
+	if len(lines) == 0 || lines[len(lines)-1]["status"] != float64(499) {
+		hn.t.Errorf("request lines = %v, want status 499", lines)
+	}
+}
+
+// TestMoveFailureAfterClientGoneIsAudited: the client leaves, the copy lands,
+// and then the source delete fails. Both objects exist, so the failure is
+// audited and logged exactly as with the client present (F2, C10).
+func TestMoveFailureAfterClientGoneIsAudited(t *testing.T) {
+	hn := newHarness(t)
+	hn.seedAccess("s", &backend.Meta{ID: accID})
+	hn.mem.Fail("Delete", &backend.Error{Op: "Delete", Kind: backend.ErrUnavailable})
+	hn.audit.Reset()
+	hn.logs.Reset()
+	hn.goneRequest(http.MethodPost, "/v1/stores/files/move", `{"source_key":"s","destination_key":"d"}`, hn.bearer())
+	if _, _, ok := hn.mem.Object("d"); !ok {
+		t.Fatal("the copy did not land")
+	}
+	var move map[string]any
+	for _, l := range hn.auditLines() {
+		if l["event"] == audit.EventObjectMove {
+			move = l
+		}
+	}
+	if move == nil || move["outcome"] != "error" || move["reason"] != "backend_unavailable" {
+		t.Errorf("audit = %v, want an object.move error record", hn.auditLines())
+	}
+	errs := hn.errLines()
+	if len(errs) != 1 || errs[0]["request_id"] == nil || errs[0]["request_id"] == "" {
+		t.Errorf("ERROR lines = %v, want one with a request_id", errs)
+	}
+	hn.wantGone499()
+}
+
+// TestAccessPatchFailureAfterClientGoneIsAudited: the same for a flip whose
+// backend is unavailable.
+func TestAccessPatchFailureAfterClientGoneIsAudited(t *testing.T) {
+	hn := newHarness(t)
+	authz := hn.accessKey(auth.AccessWrite)
+	hn.seedAccess("a", &backend.Meta{Class: backend.ClassNone, ID: accID})
+	hn.mem.Fail("Copy", &backend.Error{Op: "Copy", Kind: backend.ErrUnavailable})
+	hn.audit.Reset()
+	hn.logs.Reset()
+	hn.goneRequest(http.MethodPatch, accessBase+"a", `{"visibility":"public"}`, authz)
+	hn.wantAccessLine("error", "backend_unavailable", "", "")
+	errs := hn.errLines()
+	if len(errs) != 1 || errs[0]["request_id"] == nil || errs[0]["request_id"] == "" {
+		t.Errorf("ERROR lines = %v, want one with a request_id", errs)
+	}
+	hn.wantGone499()
+}
+
+// TestCopyFinishesAfterClientGone: a plain copy runs to the end and is audited.
+func TestCopyFinishesAfterClientGone(t *testing.T) {
+	hn := newHarness(t)
+	hn.seedAccess("s", &backend.Meta{ID: accID})
+	hn.audit.Reset()
+	hn.goneRequest(http.MethodPost, "/v1/stores/files/copy", `{"source_key":"s","destination_key":"d"}`, hn.bearer())
+	if _, _, ok := hn.mem.Object("d"); !ok {
+		t.Error("the destination is missing")
+	}
+	if _, _, ok := hn.mem.Object("s"); !ok {
+		t.Error("the source was removed by a copy")
+	}
+	var events []any
+	for _, l := range hn.auditLines() {
+		events = append(events, l["event"])
+	}
+	if len(events) != 2 || events[1] != audit.EventObjectCopy {
+		t.Errorf("audit events = %v, want object.read then object.copy", events)
+	}
+}
+
+// TestPatchMetadataFinishesAfterClientGone: a metadata PATCH runs to the end
+// and is audited.
+func TestPatchMetadataFinishesAfterClientGone(t *testing.T) {
+	hn := newHarness(t)
+	hn.put("docs/a", "x")
+	hn.audit.Reset()
+	hn.goneRequest(http.MethodPatch, objBase+"docs/a", `{"cache_control":"max-age=5"}`, hn.bearer())
+	if got := hn.headers("docs/a").CacheControl; got != "max-age=5" {
+		t.Errorf("cache_control = %q, want the patch to finish", got)
+	}
+	if lines := hn.auditLines(); len(lines) != 1 || lines[0]["event"] != audit.EventObjectWrite || lines[0]["outcome"] != "allow" {
+		t.Errorf("audit = %v, want one object.write allow", lines)
+	}
+}

@@ -2,7 +2,7 @@
 
 - **Status:** Accepted, 2026-12-09.
 - **Amended 2026-12-12 (Phase 2, C29, C30):** the audit decisions for copy, move, batch delete, 501s, listings and a client that is gone (section 4, end).
-- **Amended 2026-12-12 (Phase 3, C17):** `access.change` (section 4, end) and its fields and outcomes (sections 2 and 5).
+- **Amended 2026-12-12 (R176; Phase 3, C17):** `access.change` (section 4, end) and its fields and outcomes (sections 2 and 5).
 - **Amended 2026-12-13 (R172, R176; C13, C17):** the public read audit and the Phase 3 carry items (sections 3, 4 and 5).
 - **Related:** [ADR 0004](0004-compliance-readiness-and-audit-integrity.md) (zero-PII audit, hash chain) · [ADR 0001](0001-classification-defaults-and-public-pii.md) (keyed HMAC, classes) · [ADR 0003](0003-write-only-intake-and-redacted-copies.md) (intake) · [ADR 0017](0017-state-rule-and-errors.md) (error codes used in `reason`) · [Delivery plan](../delivery-plan.md) · [Architecture overview](../architecture/overview.md) (section 3 flows)
 
@@ -81,12 +81,12 @@ Not audited: public-route 404s and every 429, which metrics count; requests that
 - **Listings** write nothing, except denials (`policy.deny`, `auth.fail`).
 - **Client gone:** an upload body that ends early or a reset connection is status 499 with no body and no audit record. On GET, a failed write to the client counts as client gone (499). **Amended 2026-12-12 (final review):** a classified read (`internal`, `pii`, `sensitive`, or a derived class) dropped part-way is still audited as `object.read`, because bytes had left the proxy; a read of class none is audited only on a mid-stream store failure, as `backend_unavailable`. **Amended 2026-12-12 (final review, R153):** an upload answered as client gone before any header is written, for example a client that half-closes after a short body, still gets a minimal `400 invalid_request` ("The request body ended early."); the access log keeps 499 and no audit record is written. A form whose body ends cleanly at its Content-Length without the closing boundary is a plain `400 invalid_request`, not client gone.
 
-**Amended 2026-12-12 (Phase 3, C17).** `access.change` is written once for every access PATCH that passed the scope, store, key and body checks:
+**Amended 2026-12-12 (R176; Phase 3, C17).** `access.change` is written once for every access PATCH that passed the scope, store, key and body checks:
 - **Success, including a request that changes nothing** (no copy runs): `outcome: allow`, with `object_id`, `key_hmac`, `class` and `visibility` set to the object's effective values after the change.
 - **A refusal by rule** (`visibility_above_ceiling` at step 8a, then `class_cannot_be_lowered`, `sensitive_cannot_be_public` and `public_pii_needs_opaque_key` from the backend step) writes `policy.deny` instead, with the code as `reason`. Step 8a makes no backend call, so that record has no `object_id`.
 - **A permitted change that fails** writes `access.change` with `outcome: error` and the code as `reason`: `capability_not_supported` (no `object_id`, no backend call), `requires_index` (object over 5 GB), `copy_conflict` (the ETag changed twice) and `backend_unavailable`. Once the object was read, the record names it by `object_id`.
 - **Not audited:** a `404` for a missing object, a 400, 413 or 415 on the body, and the access `GET`, which reads state only and writes no record.
-- **Client gone:** a flip, a copy, a move and a metadata PATCH finish on the server when the client leaves, and their record is written as for any other request.
+- **Client gone:** a flip, a copy, a move and a metadata PATCH finish on the server when the client leaves, and their record is written as for any other request. **Amended 2026-12-13 (final review):** this holds when the change then fails: the failure is audited as `outcome: error` (or `policy.deny`) and logged as for a client that is there, and the access log records 499. On the public route a client that leaves is 499 too, with no audit line.
 
 **Amended 2026-12-13 (R172, C13).** A public read of an `internal` or `pii` object that returns a body (`200` or `206`) writes `object.read` with actor `{"type":"public"}`, no actor `id`, and the hashed `client_ip`. Public `304`, `412`, `416`, `404`, `429` and `503` answers are not audited; metrics count them under the route pattern `/p/*`.
 

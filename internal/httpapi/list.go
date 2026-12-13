@@ -169,7 +169,7 @@ type listEntry struct {
 // whose HEAD finds nothing has gone since the listing and is dropped; any
 // other failure fails the page. Order is kept.
 func (s *server) withAccess(ctx context.Context, o *objReq, entries []listEntry) ([]listEntry, error) {
-	var g errgroup.Group
+	g, ctx := errgroup.WithContext(ctx)
 	g.SetLimit(headWorkers)
 	gone := make([]bool, len(entries))
 	for i := range entries {
@@ -177,6 +177,9 @@ func (s *server) withAccess(ctx context.Context, o *objReq, entries []listEntry)
 			continue
 		}
 		g.Go(func() error {
+			if ctx.Err() != nil {
+				return nil // an earlier HEAD failed: start no new one.
+			}
 			info, err := o.be.Head(ctx, entries[i].Key, backend.Conditions{})
 			switch {
 			case errors.Is(err, backend.ErrNotFound):
@@ -184,7 +187,13 @@ func (s *server) withAccess(ctx context.Context, o *objReq, entries []listEntry)
 			case err != nil:
 				if !errors.Is(err, backend.ErrThrottled) && !errors.Is(err, backend.ErrUnavailable) {
 					// Any other failure is a 503 here (C11), never a 500.
-					err = &backend.Error{Op: "Head", Kind: backend.ErrUnavailable}
+					// The original cause is kept: the driver already sanitised it.
+					cause := ""
+					var be *backend.Error
+					if errors.As(err, &be) {
+						cause = be.Cause
+					}
+					err = &backend.Error{Op: "Head", Kind: backend.ErrUnavailable, Cause: cause}
 				}
 				return err
 			default:

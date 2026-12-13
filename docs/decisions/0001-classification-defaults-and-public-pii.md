@@ -3,6 +3,7 @@
 - **Status:** Accepted, 2026-12-09 (accepted for scoping 2026-12-07). Locks in Phase 0.
 - **Amended 2026-12-13 (R157, R160, R166):** the exit-gate verification runs on AWS and R2, and B2 moves to the beta.1 gate (R157); public serving headers are made exact in section 4 (R166, C7); "public" means effectively public (R160, C1).
 - **Amended 2026-12-13 (alpha.3 compat run):** the exit-gate verification passed on AWS and R2 (Verification).
+- **Amended 2026-12-13 (R172):** the public `pii` read audit covers a read that returns a body (section 4).
 - **Related:** [Delivery plan](../delivery-plan.md) · [PII and visibility](../architecture/pii-and-visibility.md)
 
 ## Context
@@ -58,7 +59,7 @@ For `pii` objects, explicit or derived:
   - `X-Robots-Tag: noindex, nofollow` and `Referrer-Policy: no-referrer`;
   - `Cache-Control: no-store` by default. A per-rule `public_cache_ttl` can raise it to at most 1 hour. The docs state the revocation lag until the v0.7 CDN purge webhook exists;
   - inline display only for PNG, JPEG, WebP and GIF; everything else, and never SVG or HTML, downloads as an attachment.
-- **Every public read of a `pii` object is audited.** Erasure, residency and the encryption check treat public `pii` exactly like private `pii`.
+- **Every public read of a `pii` object is audited.** Erasure, residency and the encryption check treat public `pii` exactly like private `pii`. **Amended 2026-12-13 (R172):** "every read" means every read that returns a body (`200` or `206`). A `304`, `412` or `416` returns no body and is not audited.
 
 **Amended 2026-12-13 (R160, C1).** An object is effectively `public` only while it is stamped `public` and public is legal for it now: the current `max_visibility` allows it, its class is not `sensitive`, and a `pii` object is under a generated key. Otherwise it is effectively `private`, and the derived class follows. The public route, the authenticated headers, `include=access`, the access GET and the audit all read this one value.
 

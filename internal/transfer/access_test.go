@@ -110,6 +110,20 @@ func TestSetAccessRefusals(t *testing.T) {
 	})
 }
 
+func TestSetAccessNoChangeOverMaxSingleCopy(t *testing.T) {
+	f := memfake.New()
+	k := mustKey(t, "a")
+	seed(t, f, k, "12345678901", backend.Meta{Class: backend.ClassNone, Visibility: backend.Public, ID: flipID}.Encode(), testHeaders)
+	l := testLimits()
+	l.MaxSingleCopy = 10
+	s, _ := newSvc(l, Hooks{})
+	base := count(f.Calls(), "Copy")
+	res, err := s.SetAccess(context.Background(), f, access.DefaultPolicy(), k, public())
+	if err != nil || res.Changed || count(f.Calls(), "Copy") != base {
+		t.Fatalf("err = %v, changed %v, copies %d", err, res.Changed, count(f.Calls(), "Copy")-base)
+	}
+}
+
 func TestSetAccessStaleRetriesOnceThenConflict(t *testing.T) {
 	stale := &backend.Error{Op: "Copy", Kind: backend.ErrPreconditionFailed}
 	for _, n := range []int{1, 2} {

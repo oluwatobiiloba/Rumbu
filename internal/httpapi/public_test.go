@@ -3,10 +3,13 @@ package httpapi
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
+	"net/netip"
 	"sort"
 	"strings"
 	"testing"
@@ -14,6 +17,7 @@ import (
 
 	"github.com/oluwatobiiloba/rumbu/internal/auth"
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
+	"github.com/oluwatobiiloba/rumbu/internal/clientip"
 	"github.com/oluwatobiiloba/rumbu/internal/key"
 	"github.com/oluwatobiiloba/rumbu/internal/publicroute"
 	"github.com/oluwatobiiloba/rumbu/internal/ratelimit"
@@ -395,5 +399,136 @@ func TestObjectHeadersDeclared(t *testing.T) {
 			t.Fatalf("%s = %d, want %d", c.method, r.Status, c.status)
 		}
 		wantDeclared(t, c.method, objBase+"a", c.status, r.Header)
+	}
+}
+
+// publicStatusLines returns the status of every /p/* access line.
+func (hn *harness) publicStatusLines() []float64 {
+	hn.t.Helper()
+	var out []float64
+	for _, l := range hn.logLines("request") {
+		if l["route"] == "/p/*" {
+			out = append(out, l["status"].(float64))
+		}
+	}
+	return out
+}
+
+// waitPublicLines waits for n /p/* access lines, the handler having finished
+// on the server's own goroutine.
+func (hn *harness) waitPublicLines(n int) []float64 {
+	hn.t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if got := hn.publicStatusLines(); len(got) >= n || time.Now().After(deadline) {
+			return got
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// TestPublicAbortedStreamIs499: a client that closes in the middle of a public
+// body leaves exactly one /p/* access line, with status 499, and a metric.
+func TestPublicAbortedStreamIs499(t *testing.T) {
+	hn := newHarness(t)
+	authz := hn.publicKey()
+	if r := hn.put("big", strings.Repeat("x", 32<<20), "Authorization", authz, "Rumbu-Visibility", "public"); r.Status != 201 {
+		t.Fatalf("PUT = %d %s", r.Status, r.Body)
+	}
+	hn.logs.Reset()
+	addr := liveServer(t, hn).Listener.Addr().String()
+	c, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fmt.Fprintf(c, "GET %sbig HTTP/1.1\r\nHost: x\r\n\r\n", pubBase); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 100)
+	if _, err := io.ReadFull(c, buf); err != nil {
+		t.Fatal(err)
+	}
+	_ = c.Close()
+	hn.waitPublicLines(1)
+	time.Sleep(100 * time.Millisecond) // a second line would be a bug: give it time.
+	got := hn.publicStatusLines()
+	if len(got) != 1 || got[0] != 499 {
+		t.Fatalf("/p/* access lines = %v, want one 499", got)
+	}
+	_, mb := hn.serve(http.MethodGet, "/metrics", "", "192.0.2.10:4000")
+	if !strings.Contains(string(mb), `rumbu_http_requests_total{method="GET",route="/p/*",status="499"} 1`) {
+		t.Errorf("metrics:\n%s", grepLines(string(mb), "rumbu_http_requests"))
+	}
+	if n := len(hn.logLines("request failed")); n != 0 {
+		t.Errorf("an ERROR line for a client that left: %s", hn.logs.String())
+	}
+}
+
+// TestPublicClientGoneBeforeHeaders: the client left while the backend call ran.
+// Nothing is written and the line is 499, not 503.
+func TestPublicClientGoneBeforeHeaders(t *testing.T) {
+	hn := newHarness(t)
+	authz := hn.publicKey()
+	hn.put("o", "hello", "Authorization", authz, "Rumbu-Visibility", "public")
+	for _, hdr := range [][]string{nil, {"Range", "bytes=0-1"}} {
+		hn.logs.Reset()
+		hn.mem.Fail("Get", context.Canceled)
+		hn.mem.Fail("Head", context.Canceled)
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		r := httptest.NewRequest(http.MethodGet, pubBase+"o", nil).WithContext(ctx)
+		r.RemoteAddr = "192.0.2.10:4000"
+		for i := 0; i+1 < len(hdr); i += 2 {
+			r.Header.Set(hdr[i], hdr[i+1])
+		}
+		rec := serveReq(hn.h, r)
+		if rec.Body.Len() != 0 || len(rec.Header()) != 0 {
+			t.Errorf("wrote to a gone client: %d %q", rec.Code, rec.Body.String())
+		}
+		if got := hn.publicStatusLines(); len(got) != 1 || got[0] != 499 {
+			t.Errorf("%v: access lines = %v, want one 499", hdr, got)
+		}
+		if n := len(hn.logLines("request failed")); n != 0 {
+			t.Errorf("an ERROR line for a client that left: %s", hn.logs.String())
+		}
+	}
+}
+
+// TestPublicClientIPThroughProxy: the public limiter and the audit use the
+// trusted-proxy resolver that server.go wires in.
+func TestPublicClientIPThroughProxy(t *testing.T) {
+	hn := newHarness(t)
+	hn.deps.ClientIP = clientip.New([]netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}, "X-Forwarded-For")
+	hn.deps.Public.RateLimit.PerSecond, hn.deps.Public.RateLimit.Burst = 0.001, 1
+	hn.h = New(hn.deps)
+	hn.seedAccess("pub", &backend.Meta{Class: backend.ClassInternal, Visibility: backend.Public, ID: accID})
+	hn.audit.Reset()
+	get := func(remote, xff string) int {
+		r := newReq(http.MethodGet, pubBase+"pub", remote)
+		r.Header.Set("X-Forwarded-For", xff)
+		return serveReq(hn.h, r).Code
+	}
+	for _, c := range []string{"203.0.113.1", "203.0.113.2", "203.0.113.3"} {
+		if got := get("10.0.0.2:1", c); got != 200 {
+			t.Errorf("trusted peer, client %s: %d, want 200", c, got)
+		}
+	}
+	if got := get("198.51.100.1:1", "203.0.113.50"); got != 200 {
+		t.Fatalf("untrusted first request: %d", got)
+	}
+	if got := get("198.51.100.1:1", "203.0.113.51"); got != 429 {
+		t.Errorf("untrusted peer rotating X-Forwarded-For: %d, want 429", got)
+	}
+	lines := hn.auditLines()
+	if len(lines) != 4 {
+		t.Fatalf("audit lines = %v", lines)
+	}
+	for i, want := range []string{"203.0.113.1", "203.0.113.2", "203.0.113.3", "198.51.100.1"} {
+		if lines[i]["client_ip"] != key.Sum("ip|"+want) {
+			t.Errorf("line %d client_ip = %v, want the hash of %s", i, lines[i]["client_ip"], want)
+		}
+	}
+	if strings.Contains(hn.audit.String()+hn.logs.String(), "203.0.113.") {
+		t.Error("a raw client address was logged")
 	}
 }

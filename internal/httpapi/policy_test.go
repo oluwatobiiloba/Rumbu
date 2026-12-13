@@ -295,6 +295,18 @@ func TestPatchContentTypeNotAllowed(t *testing.T) {
 	hn.wantDeny("unsupported_media_type")
 }
 
+func TestPatchClearContentTypeChecked(t *testing.T) {
+	hn := newHarness(t)
+	hn.put("docs/a", "x", "Content-Type", "image/png")
+	hn.setRules(access.Rule{Match: "docs/**", AllowedTypes: []string{"image/png"}})
+	hn.audit.Reset()
+	hn.wantProblem(hn.patch("docs/a", `{"content_type":null}`), 415, "unsupported_media_type")
+	hn.wantDeny("unsupported_media_type")
+	if got := hn.headers("docs/a").ContentType; got != "image/png" {
+		t.Errorf("content type = %q, want it untouched", got)
+	}
+}
+
 func TestPutRuleMaxBytesAbortsOpenMultipart(t *testing.T) {
 	hn := newHarness(t)
 	hn.setRules(access.Rule{Match: "**", MaxBytes: 10 << 20})

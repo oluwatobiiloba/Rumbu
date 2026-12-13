@@ -439,3 +439,20 @@ func TestPublicConfigRefused(t *testing.T) {
 		}
 	}
 }
+
+func TestParseProxyMappedPrefix(t *testing.T) {
+	for in, want := range map[string]string{
+		"::ffff:10.0.0.0/104": "10.0.0.0/8",
+		"::ffff:10.1.2.3/128": "10.1.2.3/32",
+		"::ffff:10.0.0.7":     "10.0.0.7/32",
+	} {
+		p, err := parseProxy(in)
+		if err != nil || p != netip.MustParsePrefix(want) {
+			t.Errorf("%s: got %v, %v; want %s", in, p, err, want)
+		}
+	}
+	_, err := parseProxy("::ffff:0:0/80")
+	if err == nil || !strings.Contains(err.Error(), "96") {
+		t.Errorf("short mapped prefix: %v", err)
+	}
+}

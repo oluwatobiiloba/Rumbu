@@ -98,3 +98,12 @@ func TestClientIPBadRemote(t *testing.T) {
 		t.Fatalf("got %v", got)
 	}
 }
+
+func TestClientIPZonedEntryIsMalformed(t *testing.T) {
+	r := New(trusted(t, "10.0.0.0/8"), "X-Forwarded-For")
+	for _, v := range []string{"fe80::1%a", "[fe80::1%a]:443", "1.1.1.1, fe80::1%eth0"} {
+		if got := r.Addr(req("10.0.0.9:1", v)); got != addr("10.0.0.9") {
+			t.Errorf("%q: got %v, want the socket address", v, got)
+		}
+	}
+}

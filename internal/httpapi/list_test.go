@@ -388,12 +388,15 @@ type headCounter struct {
 	max      int
 	failKey  string
 	failErr  error
+	failAll  bool
+	calls    int
 	delay    time.Duration
 }
 
 func (h *headCounter) Head(ctx context.Context, k key.Key, c backend.Conditions) (backend.ObjectInfo, error) {
 	h.mu.Lock()
 	h.inflight++
+	h.calls++
 	h.max = max(h.max, h.inflight)
 	h.mu.Unlock()
 	defer func() {
@@ -402,7 +405,7 @@ func (h *headCounter) Head(ctx context.Context, k key.Key, c backend.Conditions)
 		h.mu.Unlock()
 	}()
 	time.Sleep(h.delay)
-	if h.failErr != nil && k.Raw() == h.failKey {
+	if h.failErr != nil && (h.failAll || k.Raw() == h.failKey) {
 		return backend.ObjectInfo{}, h.failErr
 	}
 	return h.Backend.Head(ctx, k, c)
@@ -506,5 +509,24 @@ func TestListIncludeAccessConcurrency(t *testing.T) {
 	}
 	if h.max < 2 || h.max > 8 {
 		t.Errorf("max in flight = %d, want 2..8", h.max)
+	}
+}
+
+func TestListIncludeAccessStopsAfterFailure(t *testing.T) {
+	hn := newHarness(t)
+	for i := range 100 {
+		hn.mem.PutRaw(fmt.Sprintf("s/%03d", i), []byte("x"), nil)
+	}
+	h := &headCounter{failAll: true, failErr: &backend.Error{Op: "Head", Kind: backend.ErrBackend, Cause: "access denied"}}
+	hn.withHeads(h)
+	hn.wantProblem(hn.list("include=access"), 503, "backend_unavailable")
+	h.mu.Lock()
+	calls := h.calls
+	h.mu.Unlock()
+	if calls > headWorkers {
+		t.Errorf("%d HEADs started, want at most %d", calls, headWorkers)
+	}
+	if out := hn.logs.String(); !strings.Contains(out, `"cause":"access denied"`) || !strings.Contains(out, `"request_id"`) {
+		t.Errorf("the cause was lost: %s", out)
 	}
 }

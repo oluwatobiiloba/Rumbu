@@ -36,9 +36,6 @@ func (s *Service) SetAccess(ctx context.Context, be backend.Backend, pol *access
 		if seen.Meta.ID == "" { // a retry may find the object rewritten; the first sight names it.
 			seen = AccessResult{Meta: existing}
 		}
-		if info.Size > s.l.MaxSingleCopy {
-			return false, ErrRequiresIndex
-		}
 		meta, eff, err := pol.DecideFlip(k, existing, c)
 		if err != nil {
 			return false, err
@@ -46,6 +43,10 @@ func (s *Service) SetAccess(ctx context.Context, be backend.Backend, pol *access
 		if meta == existing {
 			res = AccessResult{Info: info, Meta: meta, Eff: eff}
 			return false, nil
+		}
+		// Only a change copies, so only a change needs the size to fit (C9).
+		if info.Size > s.l.MaxSingleCopy {
+			return false, ErrRequiresIndex
 		}
 		if meta.ID == "" {
 			meta.ID = s.newID()

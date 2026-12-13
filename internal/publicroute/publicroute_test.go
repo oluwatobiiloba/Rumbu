@@ -91,6 +91,7 @@ type rig struct {
 	audit   *bytes.Buffer
 	logs    *bytes.Buffer
 	metrics *obs.Metrics
+	gone    int
 }
 
 type opts struct {
@@ -128,6 +129,8 @@ func newRig(t *testing.T, o opts) *rig {
 		WriteIdle: time.Second,
 		RequestID: func(context.Context) string { return "req-1" },
 		Now:       clk.Now,
+
+		OnClientGone: func(*http.Request) { r.gone++ },
 	})
 	return r
 }
@@ -380,6 +383,30 @@ func TestPublicCacheTTL(t *testing.T) {
 	}
 }
 
+func TestPublicPIIRangedAndConditionalHeaders(t *testing.T) {
+	ttl := 10 * time.Minute
+	pol, _, err := access.NewPolicy(access.DefaultAuto, []access.Rule{{Match: "**", PublicCacheTTL: &ttl}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := newRig(t, opts{pol: pol})
+	r.put(t, "p", "0123456789", "text/plain", pub(backend.ClassPII))
+	etag := r.do("GET", "/p/s/p").Header().Get("ETag")
+	for name, w := range map[string]*httptest.ResponseRecorder{
+		"206": r.do("GET", "/p/s/p", "Range", "bytes=0-3"),
+		"304": r.do("GET", "/p/s/p", "If-None-Match", etag),
+	} {
+		h := w.Header()
+		if (name == "206") != (w.Code == 206) || (name == "304") != (w.Code == 304) {
+			t.Errorf("%s: status %d", name, w.Code)
+		}
+		if h.Get("X-Robots-Tag") != "noindex, nofollow" || h.Get("Referrer-Policy") != "no-referrer" ||
+			h.Get("Cache-Control") != "private, max-age=600" {
+			t.Errorf("%s: headers %v", name, h)
+		}
+	}
+}
+
 func TestPublicConditions(t *testing.T) {
 	r := newRig(t, opts{})
 	r.put(t, "o", "0123456789", "text/plain", pub(backend.ClassNone))
@@ -597,10 +624,68 @@ func TestMidStreamFailureAborts(t *testing.T) {
 		if p := recover(); p != http.ErrAbortHandler { //nolint:errorlint // net/http compares by identity.
 			t.Fatalf("recovered %v, want ErrAbortHandler", p)
 		}
+		out := r.logs.String()
+		if n := strings.Count(out, `"level":"ERROR"`); n != 1 || !strings.Contains(out, `"request_id":"req-1"`) {
+			t.Errorf("backend failure log: %s", out)
+		}
+		if r.gone != 0 {
+			t.Error("a backend failure was recorded as client gone")
+		}
 	}()
 	r.do("GET", "/p/s/o")
 	t.Fatal("no panic")
 }
+
+// failWriter is a response writer whose client has stopped reading.
+type failWriter struct{ *httptest.ResponseRecorder }
+
+func (failWriter) Write([]byte) (int, error) { return 0, errors.New("broken pipe") }
+
+func TestMidStreamClientGone(t *testing.T) {
+	r := newRig(t, opts{})
+	r.put(t, "o", "0123456789", "text/plain", pub(backend.ClassNone))
+	req := httptest.NewRequest("GET", "/p/s/o", nil)
+	req.RemoteAddr = "192.0.2.1:1234"
+	func() {
+		defer func() {
+			if p := recover(); p != http.ErrAbortHandler { //nolint:errorlint // net/http compares by identity.
+				t.Fatalf("recovered %v, want ErrAbortHandler", p)
+			}
+		}()
+		r.h.ServeHTTP(failWriter{httptest.NewRecorder()}, req)
+		t.Fatal("no panic")
+	}()
+	if r.gone != 1 {
+		t.Errorf("client gone hook calls: %d", r.gone)
+	}
+	if r.logs.Len() != 0 {
+		t.Errorf("logged: %s", r.logs.String())
+	}
+}
+
+func TestPanicAfterHeadersLogs(t *testing.T) {
+	r := newRig(t, opts{})
+	r.put(t, "o", "0123456789", "text/plain", pub(backend.ClassNone))
+	r.be.tweak = func(o *backend.Object) { o.Body = io.NopCloser(panicReader{}) }
+	func() {
+		defer func() {
+			if p := recover(); p != http.ErrAbortHandler { //nolint:errorlint // net/http compares by identity.
+				t.Fatalf("recovered %v, want ErrAbortHandler", p)
+			}
+		}()
+		r.do("GET", "/p/s/o")
+		t.Fatal("no panic")
+	}()
+	out := r.logs.String()
+	if n := strings.Count(out, `"level":"ERROR"`); n != 1 || !strings.Contains(out, `"request_id":"req-1"`) ||
+		!strings.Contains(out, `"panic_type":"string"`) || strings.Contains(out, "kaboom") {
+		t.Errorf("panic log: %s", out)
+	}
+}
+
+type panicReader struct{}
+
+func (panicReader) Read([]byte) (int, error) { panic("kaboom") }
 
 func TestPanicBeforeHeaders503(t *testing.T) {
 	for _, op := range []string{"Get", "Head"} {
@@ -720,8 +805,28 @@ func TestClientGoneLogsNothing(t *testing.T) {
 	req.RemoteAddr = "192.0.2.1:1234"
 	w := httptest.NewRecorder()
 	r.h.ServeHTTP(w, req)
-	assertFixed(t, "gone", w, 503, want503)
+	if w.Body.Len() != 0 || w.Flushed || len(w.Header()) != 0 {
+		t.Errorf("wrote to a gone client: %d %q %v", w.Code, w.Body.String(), w.Header())
+	}
+	if r.gone != 1 {
+		t.Errorf("client gone hook calls: %d", r.gone)
+	}
 	if r.logs.Len() != 0 {
 		t.Errorf("logged: %s", r.logs.String())
+	}
+}
+
+func TestAuditOmitsInvalidClientIP(t *testing.T) {
+	r := newRig(t, opts{})
+	r.put(t, "p.png", "PNG", "image/png", pub(backend.ClassPII))
+	req := httptest.NewRequest("GET", "/p/s/p.png", nil)
+	req.RemoteAddr = "not-an-address"
+	w := httptest.NewRecorder()
+	r.h.ServeHTTP(w, req)
+	if w.Code != 200 {
+		t.Fatalf("status %d", w.Code)
+	}
+	if line := r.audit.String(); !strings.Contains(line, `"event":"object.read"`) || strings.Contains(line, "client_ip") {
+		t.Errorf("audit line: %s", line)
 	}
 }

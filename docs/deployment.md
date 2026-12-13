@@ -142,7 +142,7 @@ The rate limiter and the audit `client_ip` need the visitor's address. By defaul
 
 - `RUMBU_SERVER__TRUSTED_PROXIES` (`server.trusted_proxies`) lists CIDRs, or bare addresses meaning one host: a comma list in the environment, a sequence in YAML. It is unset by default, which means none. **Leave the variable unset for "none"; setting it to an empty value refuses startup.**
 - `RUMBU_SERVER__CLIENT_IP_HEADER` (`server.client_ip_header`) is `X-Forwarded-For` by default. `Forwarded` (RFC 7239) is refused.
-- Rumbu reads the header only when the socket peer is in `trusted_proxies`. It reads every line of the header, splits on commas, and walks from the right, skipping entries that are themselves trusted. The first untrusted entry (with or without a port) is the client. If no entry qualifies, or one does not parse, it uses the socket address. List every proxy that sits between the visitor and Rumbu, and no others: a proxy you list that does not append the visitor's address lets a client choose its own.
+- Rumbu reads the header only when the socket peer is in `trusted_proxies`. It reads every line of the header, splits on commas, and walks from the right, skipping entries that are themselves trusted. The first untrusted entry (with or without a port) is the client. If no entry qualifies, or one does not parse, it uses the socket address. List every proxy that sits between the visitor and Rumbu, and no others: a proxy you list that does not append the visitor's address lets a client choose its own. Behind a proxy that does not append the client address, a malformed or empty entry makes Rumbu use the proxy's own address, which is one shared rate-limit bucket.
 
 ## Checking a policy: `rumbu policy explain`
 

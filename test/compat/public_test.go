@@ -755,8 +755,8 @@ func (e *httpEnv) auditSeen(event, ref string) bool {
 // through every route, and the canary appears in no log or audit line (the
 // server's captured output) and in no response, apart from the places that
 // return a key by design: the 201 of a write, the result of a copy or move,
-// the listing and the batch-delete result. Those are checked for it in their
-// headers only.
+// the listing and the batch-delete result. Their headers are checked for it,
+// and so is the rest of each such body once its key members are dropped.
 func httpCanary(t *testing.T, e *httpEnv) {
 	raw := make([]byte, 8)
 	if _, err := rand.Read(raw); err != nil {

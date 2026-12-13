@@ -295,9 +295,15 @@ loop:
 // response comes back as a failed precondition on the retry: when the stored
 // rumbu-id is the one this write stamped, the write is ours and succeeded.
 // Any other object means the write lost a race (ErrWriteConflict). A write
-// without a condition passes through unchanged.
+// without a condition passes through unchanged. A write that carried IfMatch
+// and found nothing (S3 may answer NoSuchKey when the key was deleted in the
+// race window) is settled the same way as a failed precondition.
 func (u *upload) resolveCond(ctx context.Context, cond backend.WriteCondition, out backend.ObjectInfo, err error) (backend.ObjectInfo, error) {
-	if err == nil || cond.IsZero() || !errors.Is(err, backend.ErrPreconditionFailed) {
+	if err == nil || cond.IsZero() {
+		return out, err
+	}
+	lostRace := errors.Is(err, backend.ErrPreconditionFailed) || (cond.IfMatch != "" && errors.Is(err, backend.ErrNotFound))
+	if !lostRace {
 		return out, err
 	}
 	hctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), u.s.l.AbortTimeout)
