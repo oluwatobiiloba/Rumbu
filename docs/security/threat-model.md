@@ -259,7 +259,7 @@ No record contained a mitigation for these when the model was drafted. The owner
 | --- | --- | --- | --- | --- | --- |
 | U1 | **Client IP source behind proxies.** Per-IP limits (public route, intake) and the audit `client_ip` need an address, and ADR 0016 says "the one Rumbu uses for rate limiting", but no record says how it is found. Trusting `X-Forwarded-For` blindly lets a client pick any address, so it dodges the limiter; ignoring it makes every visitor behind a CDN share one bucket | B5, B6, B1 | Medium | alpha.3 | Use the socket address by default; add an opt-in `trusted_proxies` list of CIDRs from which one forwarding header is read, rightmost untrusted entry; decide before alpha.3. Recorded in [ADR 0015](../decisions/0015-config-health-capabilities.md) section 7. **Closed 2026-12-13 (alpha.3, Task 10):** the header is read only when the socket peer is in `trusted_proxies`, every line is read and split on commas, and Rumbu walks right to left skipping trusted entries and takes the first untrusted one (R174). With no trusted proxy the socket address is used. See section 13 |
 | U2 | **No rate limit on authenticated routes until `0.5.0-beta.1`** (overview: all-routes limiter lands then), although the contract declares 429 | B1 | Medium | v0.1 guide | State in the v0.1 deployment guide that operators rate-limit at the proxy; or add a simple per-key limiter in alpha.2 |
-| U3 | **Storage cost of an unbounded presigned PUT.** Size is bounded only at `complete`; a holder can upload up to the provider's maximum (and repeat the PUT within the token's life) before `complete` deletes it. No quota until v0.7. The sweeper age is not set | B2, B7 | Medium | beta.1 | Set the sweeper's default age; try signing `Content-Length` when the client knows it (ADR 0011 s5 allows it as an extra); cap direct-upload token lifetimes. The sweeper default age and the token-lifetime cap are set when presign ships. **Decided 2026-12-22:** 48 hours (R181), multipart uploads only (R178); a single PUT that is never completed keeps its storage until someone deletes it |
+| U3 | **Storage cost of an unbounded presigned PUT.** Size is bounded only at `complete`; a holder can upload up to the provider's maximum (and repeat the PUT within the token's life) before `complete` deletes it. No quota until v0.7 | B2, B7 | Medium | beta.1 | Set the sweeper's default age; try signing `Content-Length` when the client knows it (ADR 0011 s5 allows it as an extra); cap direct-upload token lifetimes. The sweeper default age and the token-lifetime cap are set when presign ships. **Decided 2026-12-22 (beta.1):** the sweeper aborts multipart uploads after 48 hours (R178, R181), and the token and its URL live as long as the class cap at most (R202). Signing `Content-Length` was not tried. **Still open:** a single PUT that is never completed keeps its storage, up to 5 GiB, until someone deletes it |
 | U4 | **A direct upload's type is the client's declared (signed) `Content-Type`.** MIME sniffing is specified for intake only (ADR 0011 s5), so a script can be stored as `image/png` in a prefix whose `types` allow images. Serving stays attachment-only for non-raster types, so impact is bounded | B2, B7 | Low | beta.1 | Sniff the first bytes at `complete` for every direct upload that sets `types`. Recorded in [ADR 0011](../decisions/0011-overwrite-and-copy.md) section 5. **Closed 2026-12-22 (beta.1):** the mint sets `types` wherever a rule sets `allowed_types`, and `complete` compares the first 512 bytes with the type (R191, R200). A prefix with no `allowed_types` is not sniffed, as for a proxy PUT |
 | U5 | **Out-of-band writers.** Anyone with bucket credentials can stamp `rumbu-visibility: public` or alter classes without Rumbu; v0.1 has no detection (`audit-public` is v0.2) | B3 | Medium | v0.1 guide | Move a minimal `audit-public` earlier, or state in the v0.1 guide that bucket write access equals access-admin. **Stated 2026-12-13 (alpha.3):** the [deployment notes](../deployment.md#bucket-write-access-equals-access-admin-u5) say it. Detection stays v0.2 |
 | U6 | **Flip side effects on untested attributes.** REPLACE may reset storage class, SSE, tagging, website redirect and checksums; untested on every provider (ADR 0011 s2; S3 untested). A flip could silently drop encryption or tags | B3 | Medium | Phase 2 compat test; document until then | Phase 2 compat test per provider; until it passes, refuse flips on objects that carry those attributes, or document |
@@ -442,3 +442,66 @@ Local Garage and SeaweedFS runs (n=40, negative cache off; median and p90 in mil
 | seaweedfs | 3 | 0.52 | 0.60 | 0.41 | 0.45 |
 
 The local figures vary between runs by more than the gap between private and missing. A negative cache hit should answer faster than either (not measured), which is a second way to tell a repeat probe from a first one; set `public.negative_cache.ttl` to `0s` if that matters more to you than the backend load.
+
+## 14. beta.1 evidence
+
+Each beta.1 mitigation maps to the tests that prove it, named as in section 13. `browser.*` is the browser test (`cmd/rumbu`, build tag `browser`), which runs a real Chrome against Rumbu on its in-memory store.
+
+> **Not yet proven on a real provider.** The compat cases marked † are written and pass against a stand-in for a store, not against Garage, SeaweedFS, AWS, R2 or B2. What stands for the real providers until then is spike S1, which ran the tampering cases on garage, seaweedfs, aws and r2 in Phase 0. The release waits for these runs (delivery plan, Phase 4 gate).
+
+### Presigned URLs (B2)
+
+| ID | Test(s) |
+| --- | --- |
+| B2-1 | `token.TestCapsFor`, `token.TestGrant`; `httpapi.TestPresignPutLifetime`, `httpapi.TestPresignGetRefusals` |
+| B2-2, B2-3, SP2 | `s3.TestPresignPutSignsEverything` (every access header and the type are signed as headers, none moves to the query); `httpapi.TestPresignPutDefaultVisibility` (the stamp is always `private`), `httpapi.TestCompleteTamperedStore`; `cmd.TestProbePresignTampering`; `HTTP-DIRECT` † |
+| B2-4, SP1 | `httpapi.TestCompleteChecks`; `HTTP-DIRECT` † |
+| B2-5 | `httpapi.TestPresignPut`, `httpapi.TestPresignGet`, `httpapi.TestComplete` (the audit lines) |
+| B2-6 | `httpapi.TestPresignGetRefusals`. A class raised after the mint is U12, open |
+| B2-7 | `backend.TestPresets` (`presign` is false for b2, gcs and custom), `httpapi.TestPresignPutCapabilities`; `cmd.TestProbePresignTampering` |
+| B2-8 | `httpapi.TestCompleteChecks` (an oversized file is deleted); `sweeper.TestSweepByAge`, `cmd.TestServeSweeps`. An uncompleted single PUT is U3, open |
+| B2-9 | `token.TestAllows`; `httpapi.TestCompleteAfterRuleTightened`, `httpapi.TestCompleteAfterClassRaised`, `httpapi.TestRedeemAfterClassRaised`, `httpapi.TestRedeemAfterRuleTightened`, `httpapi.TestIntakeAfterRuleTightened`, `httpapi.TestMultipartAfterRuleChange` |
+| B2-10 | `httpapi.TestCompleteVisibilityNowIllegal` |
+| B2-11 | `httpapi.TestCompleteSwappedFile`, `httpapi.TestCompleteKeepsChanging` |
+| B2-12 | `httpapi.TestCompleteMultipartWrongParts`, `httpapi.TestCompleteMultipartList`, `httpapi.TestCompleteMultipartForeignObject`; `HTTP-MULTIPART` † |
+
+### Provider (B3)
+
+| ID | Test(s) |
+| --- | --- |
+| B3-12 | `sweeper.TestSweepByAge`, `sweeper.TestSweepSkips` (no date, a key Rumbu does not accept), `sweeper.TestSweepGivesUp`, `sweeper.TestSweepAlreadyGone`, `sweeper.TestSweepEndlessListing`; `cmd.TestServeSweeps`. Another tool's old upload is aborted by design; the [upgrade note](../upgrade/0.1.0-beta.1.md) says so first |
+| B3-6, B4-6 | `config.TestExpandedValuesNeverShown`, `config.TestExpandedFilePathNotShown`, `config.TestExpandedValueInWarning` (a secret that `${VAR}` brings into any setting appears in no error or warning) |
+
+### Token holders (B7)
+
+| ID | Test(s) |
+| --- | --- |
+| B7-1, B7-3 | `token.TestVerifyRefusesStrings`, `token.TestVerifyRefusesClaims`, `token.TestCanonical`, `token.FuzzVerify`; `httpapi.TestTokenErrorsHTTP` |
+| B7-2 | `token.TestPurposeIsBound` |
+| B7-4 | `httpapi.TestRedeemDownload`, `httpapi.TestIntakeRaw`, `httpapi.TestComplete` |
+| B7-5 | `token.TestErrorsHoldNoClaims`; `httpapi.TestTokenNeverLogged`, `httpapi.TestIntakeTokenNeverLogged`, `httpapi.TestDirectNeverLogged`, `httpapi.TestMultipartNeverLogged`. A proxy's own access log is the operator's; the [deployment notes](../deployment.md#keep-tokens-out-of-access-logs) say how to keep tokens out |
+| B7-6 | `token.TestExpiryAfterSignature`; `httpapi.TestTokenInvalidIsOneAnswer` |
+| B7-7 | `httpapi.TestRedeemAfterClassRaised`, `httpapi.TestRedeemObjectChangesMidway` |
+| B7-8 | Accepted. The limits: `httpapi.TestTokenRateLimit`, `httpapi.TestIntakeRateLimits`, `httpapi.TestCompleteRateLimits` |
+| B7-9 | `token.TestRotation`; `httpapi.TestRotatedKeyStillRedeems`, `httpapi.TestIntakeRemovedKey` |
+| B7-10 | Open, low. `httpapi.TestAbortMultipart` (a finished object is not touched) |
+
+### Write-only intake (I)
+
+| ID | Test(s) |
+| --- | --- |
+| I-1 | `httpapi.TestMintUploadTokenLifetime`, `httpapi.TestIntakeTokenErrors` |
+| I-2, I-10, I-11 | `httpapi.TestIntakeForm`, `httpapi.TestIntakeClass`, `httpapi.TestIntakeAfterRuleTightened`; `browser.TestBrowser` (a form that asks for `public` and another prefix gets neither) |
+| I-3 | `httpapi.TestIntakeContentChecks` |
+| I-4, I-6 | `httpapi.TestIntakeRaw` |
+| I-5, I-7 | `httpapi.TestReceiptGrantsNothing`; `browser.TestBrowser` (the page that uploaded cannot open the file with the token or the receipt); `HTTP-INTAKE` † |
+| I-8 | `httpapi.TestIntakeRateLimits`, `httpapi.TestIntakeMultipartAborts` |
+| I-9 | `httpapi.TestIntakeSlowClient408`, `httpapi.TestIntakeDisconnect`; `HTTP-DISCONNECT` † |
+
+### Cross-origin access (R180, R192)
+
+`httpapi.TestCORS`, `httpapi.TestIntakeCORS`, `httpapi.TestCompleteCORS`, `httpapi.TestMultipartCORS`; `browser.TestBrowserOtherOrigin` (a real browser keeps the answer from a page that is not on the list). The CORS rule of a bucket is the operator's and is not tested.
+
+### Open after beta.1
+
+U2 (no limit on the API-key routes), U3 (an uncompleted single PUT), U6, U7, U8, U9, U11 (a repeated `complete` publishes again) and U12 (a presigned GET outlives a change to its object).

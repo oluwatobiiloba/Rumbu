@@ -1,6 +1,6 @@
 # Uploads and downloads
 
-How Rumbu moves object bodies in 0.1.0-alpha.3. It is written for two readers: developers writing a client, and operators sizing and running Rumbu. Where it states a value, the value is the one in the code. The decisions behind it are [ADR 0013](decisions/0013-streaming.md) (streaming), [ADR 0011](decisions/0011-overwrite-and-copy.md) (overwrite) and [ADR 0009](decisions/0009-metadata-format.md) (metadata). The wire contract is [`api/openapi.yaml`](../api/openapi.yaml).
+How Rumbu moves object bodies in 0.1.0-beta.1. It is written for two readers: developers writing a client, and operators sizing and running Rumbu. Where it states a value, the value is the one in the code. The decisions behind it are [ADR 0013](decisions/0013-streaming.md) (streaming), [ADR 0011](decisions/0011-overwrite-and-copy.md) (overwrite) and [ADR 0009](decisions/0009-metadata-format.md) (metadata). The wire contract is [`api/openapi.yaml`](../api/openapi.yaml).
 
 Rumbu never holds a whole body. An upload is read in parts and each part goes to the store as it fills. A download is copied from the store to the client in small chunks.
 
@@ -114,7 +114,7 @@ Part buffers come from one process-wide budget. These are the settings, with the
 | `RUMBU_TRANSFER__MAX_CONCURRENT_UPLOADS` | 16 | Uploads that may write at once. A further one is `503 budget_exhausted` |
 | `RUMBU_TRANSFER__PART_READ_TIMEOUT` | `60s` | How long one part may take to arrive |
 
-Fixed values (not configurable in alpha.3):
+Fixed values (not configurable):
 
 | Value | Setting |
 | --- | --- |
@@ -382,3 +382,107 @@ sequenceDiagram
         R->>R: object.read audit line (class is not none)
     end
 ```
+
+## Without an API key: links, tokens and presigned URLs
+
+A browser or a partner's server should never hold your API key. Your own server asks Rumbu for a link or a token with its key, and passes that on. Each one is for a single purpose and ends by itself.
+
+| You want | Ask Rumbu for | The bytes go through |
+| --- | --- | --- |
+| Someone to download one file | A [signed link](#signed-links) | Rumbu |
+| Someone to send you files, and see nothing | An [intake token](#intake-uploads) | Rumbu |
+| A large upload that does not pass through Rumbu | A [presigned upload](#presigned-uploads) | The store |
+| A download of an unclassified file that does not pass through Rumbu | A [presigned download](#presigned-downloads) | The store |
+
+Start with the first two. They need no change to the bucket, work for every class, and every use is checked and audited by Rumbu. Presigned URLs save Rumbu's bandwidth. They need a store with the `presign` flag, an address that the client can reach, and for a web page a [CORS rule on the bucket](deployment.md#browsers-on-another-origin).
+
+**Treat every link, token and presigned URL like a password.** Whoever has it can use it. Send it over HTTPS only and keep it out of logs. How long each may live, and how to end them early, is in [Tokens and signing keys](deployment.md#tokens-and-signing-keys). `ttl_seconds` asks for a shorter or longer life; above the cap it is shortened, so read `expires_at`.
+
+### Signed links
+
+Your server needs `objects:read` on the key:
+
+```sh
+curl -X POST "https://rumbu.example.internal/v1/stores/files/download-urls" \
+  -H "Authorization: Bearer $RUMBU_KEY" -H "Content-Type: application/json" \
+  -d '{"key":"reports/2026/q4.pdf","ttl_seconds":600}'
+# {"url":"/v1/d/v4.local...","expires_at":"2026-12-22T10:10:00Z"}
+```
+
+`url` is a path. Put the address that your clients use for Rumbu in front of it. `GET` on it serves the file as an attachment, with `Range` support. `"disposition":"inline"` shows it in the browser instead, for class `none` and a PNG, JPEG, WebP or GIF only.
+
+The link follows the key: if the file is replaced, it serves the new one, as long as the rules still allow it. If the class was raised or a rule became stricter so that the link would now live too long, it answers `401 token_invalid`.
+
+### Intake uploads
+
+Your server needs `objects:write` on the prefix:
+
+```sh
+curl -X POST "https://rumbu.example.internal/v1/stores/files/upload-tokens" \
+  -H "Authorization: Bearer $RUMBU_KEY" -H "Content-Type: application/json" \
+  -d '{"prefix":"kyc/case-4711/","classification":"pii","max_bytes":10485760,"types":["image/*","application/pdf"],"bound_meta":"case-4711"}'
+# {"token":"v4.local...","expires_at":"..."}
+```
+
+The page then sends the file, as the raw body or as a form:
+
+```js
+const r = await fetch(`https://rumbu.example.internal/v1/u/${token}`, { method: "POST", body: file });
+const receipt = await r.json(); // {object_id, sha256, size_bytes, classification}
+```
+
+- The file is always `private` and its key is always generated. The sender cannot choose a key, a visibility or a lower class, and the receipt does not show the key.
+- The first 512 bytes must agree with the declared type, else `415 unsupported_media_type`.
+- **Give each form its own prefix,** as above. The receipt does not name the key, and no route turns its `object_id` into one. Your server finds the file by listing `kyc/case-4711/`. The log line `object.created` carries the `object_id` and your `bound_meta`, for matching afterwards. Webhooks come in v0.4.
+- A token can be used more than once until it expires. Give each form its own token, with a short life and a `max_bytes`.
+
+### Presigned uploads
+
+The client sends the file to the store and then tells Rumbu. Until that last step the file is `private`, whatever was asked for, and nothing has checked it.
+
+1. **Your server** calls `POST /v1/stores/{store}/presign/put` with `{"key":"media/clip.mp4","content_type":"video/mp4","size":73400320,"visibility":"public"}` and gets `url`, `headers`, `upload_token` and `expires_at`. The key must be new, else `409 object_exists`.
+2. **The client** sends the file with exactly those headers. They are signed, so a changed or missing one is refused by the store.
+3. **The client** calls `POST /v1/u/{upload_token}/complete` and gets the object's `ObjectInfo`.
+
+```js
+const put = await fetch(p.url, { method: "PUT", headers: p.headers, body: file });
+if (!put.ok) throw new Error(`upload: ${put.status}`);
+const done = await fetch(`https://rumbu.example.internal/v1/u/${p.upload_token}/complete`, { method: "POST" });
+```
+
+All three steps must finish before `expires_at`. `complete` checks the size and the type, and only then makes a public file public. A file that fails (`413`, `415` or `422`) is deleted. `complete` can be called again after a lost answer.
+
+An upload that never reaches `complete` stays in the bucket as a private file, and nobody is told. Rumbu does not remove it. Set `size` when you know it, so that a cut-off file is noticed.
+
+**In parts,** for a file over 5 GiB or a connection that breaks:
+
+1. `POST /v1/stores/{store}/multipart` with `key` and `size` returns `upload_token` and `part_size`.
+2. `POST /v1/u/{token}/parts` with `{"part_numbers":[1,2,3]}` returns a URL for each part, at most 1,000 per call. Part 1 is the first `part_size` bytes, and so on; only the last part is shorter.
+3. `PUT` each part to its URL and keep the `ETag` response header. Parts can run at the same time, and a failed one can be sent again.
+4. `POST /v1/u/{token}/complete` with `{"parts":[{"part_number":1,"etag":"..."}]}`, naming every part once.
+
+`DELETE /v1/u/{token}` gives up and removes the parts. An upload that is simply dropped is removed by the [sweeper](deployment.md#orphaned-multipart-uploads) after 48 hours. A file is at most 5 TiB, and one that will be public at most 5 GiB (`501 requires_index`).
+
+The lifetime is short for a large file: an upload with no class counts as `pii` until it is finished, so it has 15 minutes. State `"classification":"none"` or `"internal"` where that is true, with a `ttl_seconds` of up to 24 hours.
+
+### Presigned downloads
+
+`POST /v1/stores/{store}/presign/get` with `{"key":"media/clip.mp4"}` returns a URL that reads the file from the store. It is issued for class `none` only (`409 presign_not_allowed` otherwise), because Rumbu does not see the request and cannot audit it.
+
+**It cannot be taken back.** Unlike a signed link, it keeps working until it expires, up to 24 hours, also after the file is replaced or its class is raised. Only deleting the file stops it. Use a signed link for a key that may ever hold something private.
+
+### What the client sees when it fails
+
+| Answer | Meaning | What to do |
+| --- | --- | --- |
+| `401 token_expired` | The link or token is too old | Ask your server for a new one |
+| `401 token_revoked` | Its signing key was removed | Same |
+| `401 token_invalid` | Damaged, or no longer allowed by the file's class or the rules | Same; if it repeats, look at the rules |
+| `409 copy_conflict` | The file kept changing while `complete` ran | Call `complete` again |
+| `409 visibility_above_ceiling` and other `409`s of `complete` | The rules no longer allow it to be public | The file is stored and stays `private` |
+| `413`, `415`, `422` | Too large, of a wrong type, or not what was declared | Start again with a new token |
+| `429` with `Retry-After` | Over the rate limit | Wait and repeat |
+
+### Audit
+
+`url.mint` and `token.mint` record who created a link or a token. `url.redeem` records a download through a link, `intake.upload` a file that arrived, and `object.write` a finished presigned upload. The traffic between the client and the store is not in Rumbu's log.

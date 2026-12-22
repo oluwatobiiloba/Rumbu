@@ -288,9 +288,9 @@ The input classes most likely to hurt a user that no happy-path test reaches.
 
 ### Task 11: Close out
 
-- [ ] **Step 1:** Triage "Carried to Phase 4": fix correctness items, re-defer cosmetic ones with a reason.
-- [ ] **Step 2:** Threat model (a beta.1 section, U3 and U4 closed or restated, U11), deployment guide, quickstart, uploads and downloads, the bucket CORS guide, `docs/upgrade/0.1.0-beta.1.md`.
-- [ ] **Step 3:** `make check`, the compat suite, the memory gate, the quickstart, the browser test.
+- [x] **Step 1:** (R208) Triage "Carried to Phase 4": fix correctness items, re-defer cosmetic ones with a reason.
+- [x] **Step 2:** Threat model (a beta.1 section, U3 and U4 closed or restated, U11), deployment guide, quickstart, uploads and downloads, the bucket CORS guide, `docs/upgrade/0.1.0-beta.1.md`.
+- [ ] **Step 3:** (`make check`'s parts and the browser test pass locally; the rest needs the storage machine or CI) `make check`, the compat suite, the memory gate, the quickstart, the browser test.
 - [ ] **Step 4:** Whole-branch review, then the PR. The owner merges and tags `v0.1.0-beta.1`.
 
 ## Exit gate

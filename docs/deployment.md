@@ -1,14 +1,16 @@
 # Deployment notes
 
-For release 0.1.0-alpha.3. Rumbu is a single static binary, usually run as a container. See the [quickstart](quickstart.md) for a first run.
+For release 0.1.0-beta.1. Rumbu is a single static binary, usually run as a container. See the [quickstart](quickstart.md) for a first run.
 
-## Scope of alpha.3
+## Scope of beta.1
 
 - Several stores in one process. Every store names a preset (see [Presets](#presets-and-rumbu-probe)).
 - A PUT over an existing key checks that the object did not change between Rumbu's read and its write, on a store that honours conditional writes (aws, r2, seaweedfs): a lost race is `409 write_conflict` and nothing is stored. On the other stores the last writer wins, as before. There is no locking. See [Conditional writes](#conditional-writes).
 - Public objects are served on `/p/{store}/{key}`. See [The public route](#the-public-route).
-- `Idempotency-Key` has no effect in alpha.2 or alpha.3 (R82). Rumbu accepts the header on the POST routes and ignores it, so a retried request runs again. A retried `createObject` makes a second object under a new generated key. A retried batch delete is safe: a key that is already gone counts as deleted. A move retried after its delete failed is safe. A move retried after it completed answers `404 not_found`, because the source is gone.
-- Upgrading from alpha.2? See the [upgrade note](upgrade/0.1.0-alpha.3.md). From alpha.1? Read the [alpha.2 note](upgrade/0.1.0-alpha.2.md) first.
+- Clients without an API key can move files through signed links, intake tokens and presigned URLs. See [Tokens and signing keys](#tokens-and-signing-keys) and [Uploads and downloads](uploads-and-downloads.md#without-an-api-key-links-tokens-and-presigned-urls).
+- Rumbu aborts multipart uploads older than 48 hours in every store's bucket. See [Orphaned multipart uploads](#orphaned-multipart-uploads).
+- `Idempotency-Key` has no effect yet (R82). Rumbu accepts the header on the POST routes and ignores it, so a retried request runs again. A retried `createObject` makes a second object under a new generated key. A retried batch delete is safe: a key that is already gone counts as deleted. A move retried after its delete failed is safe. A move retried after it completed answers `404 not_found`, because the source is gone.
+- Upgrading from alpha.3? Read the [upgrade note](upgrade/0.1.0-beta.1.md) before you start beta.1. From an older release, read the [alpha.2](upgrade/0.1.0-alpha.2.md) and [alpha.3](upgrade/0.1.0-alpha.3.md) notes first.
 
 ## Configuration
 
@@ -120,7 +122,7 @@ stores:
 - **Matching.** `*` matches one segment. A trailing `**` matches one or more segments, so `public/**` matches `public/` and `public/a/b` but not `public`. Any other `**` matches zero or more. Rule order never matters.
 - **Combining.** `visibility` comes from the most specific matching rule. `classification` is the highest of all matching rules and never goes down. The other settings are ceilings: the strictest matching rule wins. Two equally specific rules that disagree on `visibility` refuse startup and the message names both. [ADR 0010](decisions/0010-rule-semantics.md) has the rules and worked examples.
 - **`allowed_types`** compares the media type without parameters, lowercased. A type is allowed when every matching rule's list allows it. Two overlapping rules whose lists share no type log a startup warning (only pairs are checked).
-- **Enforced in alpha.3:** `max_visibility` (writes, flips and the public route), `public_cache_ttl` (the public route), and `max_bytes` and `allowed_types` (the proxy PUT, `createObject`, the destination of a copy or move, and the `content_type` of a metadata PATCH). `presign_direct` and `signed_url_max_ttl` are parsed, validated and shown by `explain`, and take effect in beta.1. A refusal by a rule writes a `policy.deny` audit line.
+- **Where the ceilings apply:** `max_visibility` (writes, flips, `complete` and the public route), `public_cache_ttl` (the public route), `presign_direct` (presigned uploads and downloads), `signed_url_max_ttl` (every link, token and presigned URL, at least `1s`), and `max_bytes` and `allowed_types` (the proxy PUT, `createObject`, the destination of a copy or move, the `content_type` of a metadata PATCH, and every upload through a token). A rule that became stricter also applies to tokens that were minted before. A refusal by a rule writes a `policy.deny` audit line.
 - **Who may publish.** Asking for `public` above the rule default needs the `access:write` scope; a rule whose default is `public` lets `objects:write` alone store public objects. The access PATCH always needs `access:write`. A `pii` object can be public only under a key Rumbu generated, and a `sensitive` object never.
 
 ### Bucket write access equals access-admin (U5)
@@ -182,6 +184,26 @@ The environment form is shown; the YAML path is the same name lowercased with `.
 | `RUMBU_PUBLIC__NEGATIVE_CACHE__TTL` | `5s` | At least 0; `0s` turns the cache off |
 | `RUMBU_PUBLIC__NEGATIVE_CACHE__ENTRIES` | `10000` | At least 1 |
 
+## New settings in beta.1
+
+| Name | Default | Limits |
+| --- | --- | --- |
+| `RUMBU_TOKENS__TTL_CAP__NONE`, `RUMBU_TOKENS__TTL_CAP__INTERNAL` | `24h` | At least `1s`; can only be lowered |
+| `RUMBU_TOKENS__TTL_CAP__PII` | `15m` | Same |
+| `RUMBU_TOKENS__TTL_CAP__SENSITIVE` | `5m` | Same |
+| `RUMBU_TOKENS__INTAKE_DEFAULT_TTL` | `15m` | Same |
+| `RUMBU_TOKENS__RATE_LIMIT__PER_SECOND` | `50` | A decimal above 0. Per client address, on `/v1/d` and `/v1/u` together |
+| `RUMBU_TOKENS__RATE_LIMIT__BURST` | `100` | At least 1 |
+| `RUMBU_TOKENS__RATE_LIMIT__CLIENTS` | `10000` | At least 1 |
+| `RUMBU_TOKENS__UPLOAD_RATE_LIMIT__PER_SECOND` | `5` | A decimal above 0. Per upload token, on `/v1/u` |
+| `RUMBU_TOKENS__UPLOAD_RATE_LIMIT__BURST` | `20` | At least 1 |
+| `RUMBU_TOKENS__UPLOAD_RATE_LIMIT__TOKENS` | `10000` | At least 1 |
+| `RUMBU_TOKENS__CORS_ORIGINS` | none | Origins as a browser sends them, or `*` alone. Leave unset for none; an empty value refuses startup |
+| `RUMBU_SWEEPER__MAX_AGE` | `48h` | At least `25h` |
+| `RUMBU_SWEEPER__INTERVAL` | `1h` | Above 0 |
+| `RUMBU_STORES__<NAME>__SWEEP_MULTIPART` | `true` | `true` or `false` |
+| `RUMBU_STORES__<NAME>__CAPABILITIES__PRESIGN` | the preset's value | `true` or `false` |
+
 ## Checksums and connections
 
 - `checksums` is per store: `when_required` (the default for every preset) or `when_supported`. It sets request checksum calculation and response validation together. Keep `when_required` unless a provider's weekly run shows `when_supported` works.
@@ -231,6 +253,20 @@ example.com {
     reverse_proxy rumbu:8080
 }
 ```
+
+### Keep tokens out of access logs
+
+The path of `/v1/d/{token}` and `/v1/u/{token}` holds a secret, and the path of `/p/{store}/{key}` holds an object key. Rumbu logs neither. nginx, and most load balancers and CDNs, log every path by default. Leave these routes out. In nginx, in the `http` block:
+
+```nginx
+map $request_uri $log_request {
+    ~^/(v1/[du]|p)/ 0;
+    default         1;
+}
+access_log /var/log/nginx/access.log combined if=$log_request;
+```
+
+An error log can hold a path too, so keep both logs where you keep other secrets.
 
 ## Memory
 
@@ -284,8 +320,67 @@ How uploads and downloads use these settings is in [Uploads and downloads](uploa
 
 ## Secrets and replicas
 
-- Every replica shares all three secrets: `RUMBU_LOG_HMAC_KEY`, `RUMBU_SIGNING_KEYS` and `RUMBU_CURSOR_KEY`. Replicas with different values will disagree on log hashes and cursors.
+- Every replica shares all three secrets: `RUMBU_LOG_HMAC_KEY`, `RUMBU_SIGNING_KEYS` and `RUMBU_CURSOR_KEY`. Replicas with different values will disagree on log hashes and cursors, and refuse each other's links and tokens.
 - Each secret, and a store's `ACCESS_KEY_ID` and `SECRET_ACCESS_KEY`, can come from a file with the `_FILE` form of the variable, which suits Docker and Kubernetes secrets.
+
+## Tokens and signing keys
+
+A signed download link (`/v1/d/{token}`), an intake token and the token of a presigned upload (`/v1/u/{token}`) all work without an API key: whoever holds one can use it until it expires. Rumbu stores none of them, so a single one cannot be taken back. Their contents are encrypted, so a link shows neither the key nor the class of the file.
+
+**Lifetime.** 15 minutes unless the caller asks for another, and never above the cap for the file's class: 24 hours for `none` and `internal`, 15 minutes for `pii`, 5 minutes for `sensitive`. A private file with no class counts as `pii`. `RUMBU_TOKENS__TTL_CAP__<CLASS>` lowers a cap for all stores and `signed_url_max_ttl` lowers it for a prefix. Rumbu checks the class and the rules again on every use, so raising a file's class or tightening a rule ends the links that no longer fit.
+
+**The keys.** `RUMBU_SIGNING_KEYS` is a list of `<id>:<key>`, separated by commas. The key is 32 random bytes in standard base64, and the ID is 1 to 32 characters of `A-Z a-z 0-9 _ -`. The first key signs. All of them are accepted.
+
+```sh
+echo "k1:$(openssl rand -base64 32)"
+```
+
+**To replace a key** without breaking links in use:
+
+1. Add the new key at the end of the list on every replica, and restart them.
+2. Move it to the front on every replica, and restart them. New links use it.
+3. After 24 hours, the longest a link can live, remove the old key.
+
+**To end every link at once,** for example after a leak, put a new key in the list, remove the old one and restart every replica. Each link the old key signed answers `401 token_revoked`. This does not end presigned URLs, which the store answers by itself: they stop when they expire, or when the file is deleted.
+
+**Rate limits.** Per client address, 50 requests per second on `/v1/d` and `/v1/u` together. Per upload token, 5 requests per second on top. Behind a proxy, set `RUMBU_SERVER__TRUSTED_PROXIES`, or all visitors share one limit ([client address](#client-address-and-trusted-proxies)).
+
+## Browsers on another origin
+
+A page on `https://app.example.com` that talks to Rumbu or to the bucket on another host needs permission from that host (CORS). There are two separate settings, because there are two hosts.
+
+**Rumbu's own routes** (`/v1/d` and `/v1/u`): list the origins of your pages. Nothing else in Rumbu answers cross-origin requests, so keep API keys on your server.
+
+```sh
+RUMBU_TOKENS__CORS_ORIGINS=https://app.example.com,https://admin.example.com
+```
+
+**The bucket**, only when pages use presigned URLs. Rumbu cannot set this for you. The rule must allow the headers that are signed into the upload and must expose `ETag`, which a multipart upload has to report back:
+
+```json
+[
+  {
+    "AllowedOrigins": ["https://app.example.com"],
+    "AllowedMethods": ["PUT", "GET"],
+    "AllowedHeaders": [
+      "content-type",
+      "if-none-match",
+      "x-amz-meta-rumbu-id",
+      "x-amz-meta-rumbu-v",
+      "x-amz-meta-rumbu-visibility",
+      "x-amz-meta-rumbu-classification"
+    ],
+    "ExposeHeaders": ["ETag"],
+    "MaxAgeSeconds": 600
+  }
+]
+```
+
+This is the form that the R2 dashboard and the S3 console take. With the AWS CLI, wrap it as `{"CORSRules": [...]}` and run `aws s3api put-bucket-cors --bucket <bucket> --cors-configuration file://cors.json`, with `--endpoint-url` for another provider. The headers are written out because not every provider documents wildcards there. Rumbu's tests do not cover the CORS setup of a real bucket, so try one upload from your page.
+
+- **A CORS rule is not access control.** It only tells browsers which pages may read the answers. The signature decides what a request may do.
+- **The browser must reach the bucket's address.** A presigned URL starts with the store's `endpoint`. If that is an internal host name, use intake tokens and signed links instead: they go through Rumbu.
+- **A strict `Content-Security-Policy` on your page** needs both hosts in `connect-src`.
 
 ## Metrics
 

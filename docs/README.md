@@ -10,11 +10,11 @@ Rumbu is an open-source Go file service: a REST file API over S3-compatible buck
 | [Compliance and HIPAA readiness](architecture/compliance-and-hipaa.md) | What Rumbu does for HIPAA, GDPR, NDPA and SOC 2, and what the operator owns |
 | [Threat model v1](security/threat-model.md) | Assets, trust boundaries, STRIDE, and the risks accepted or still open |
 | [Quickstart](quickstart.md) | Run Rumbu against a bucket and store, read and delete a file |
-| [Uploads and downloads](uploads-and-downloads.md) | How a PUT, a form upload and a GET move bytes: checks, parts, memory budget, ranges, deadlines, failures and audit |
+| [Uploads and downloads](uploads-and-downloads.md) | How a PUT, a form upload and a GET move bytes, and how a browser uploads and downloads without an API key |
 | [Deployment notes](deployment.md) | Config, rules and default classification, the public route, trusted proxies, TLS, memory, shutdown sizing and backend limits |
-| [Upgrading to 0.1.0-alpha.3](upgrade/0.1.0-alpha.3.md) | What changes from alpha.2, and the new settings (the [alpha.2 note](upgrade/0.1.0-alpha.2.md) covers alpha.1) |
+| [Upgrading to 0.1.0-beta.1](upgrade/0.1.0-beta.1.md) | What changes from alpha.3, what to check first, and the new settings (older: [alpha.3](upgrade/0.1.0-alpha.3.md), [alpha.2](upgrade/0.1.0-alpha.2.md)) |
 | [API contract](../api/README.md) | The v0.1 OpenAPI operations, scopes and design calls |
-| [Rulings map](decisions/rulings.md) | What the R1 to R192 and N1 to N6 labels in the docs refer to, and what Phase 0 carries forward |
+| [Rulings map](decisions/rulings.md) | What the R1 to R208 and N1 to N6 labels in the docs refer to, and what Phase 0 carries forward |
 
 ## Decision records
 
