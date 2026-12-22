@@ -130,6 +130,51 @@ func TestPresignGetAndPart(t *testing.T) {
 
 // TestPresignRefusesLifetimes: the SDK turns a zero lifetime into 15 minutes
 // and drops part seconds, so the driver must refuse both.
+// TestPresignEndpoint: every presigned URL is signed for the address that
+// clients use, and the driver's own calls still go to the store's.
+func TestPresignEndpoint(t *testing.T) {
+	t.Parallel()
+	var hosts []string
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { hosts = append(hosts, r.Host) }))
+	t.Cleanup(srv.Close)
+	const public = "https://files.example.com"
+	split := newCfgDriver(t, srv.URL, func(c *Config) { c.PresignEndpoint = public })
+	same := newTestDriver(t, public) // signs for that address without the setting.
+	urls := func(d *Driver) []string {
+		ctx, k := context.Background(), mustKey(t, "a/b")
+		get, err1 := d.PresignGet(ctx, k, backend.PresignGetOptions{}, time.Minute)
+		put, err2 := d.PresignPut(ctx, k, backend.PutOptions{Metadata: map[string]string{"rumbu-visibility": "private"}}, time.Minute)
+		part, err3 := d.PresignPart(ctx, k, "u", 1, time.Minute)
+		if err := errors.Join(err1, err2, err3); err != nil {
+			t.Fatal(err)
+		}
+		return []string{get.URL, put.URL, part.URL}
+	}
+	var got, want []string
+	for range 5 { // equal once both sign in the same second.
+		if got, want = urls(split), urls(same); slices.Equal(got, want) {
+			break
+		}
+	}
+	if !slices.Equal(got, want) || !strings.HasPrefix(got[0], public+"/"+testBucket+"/a/b?") {
+		t.Errorf("signed\n%q\nwant\n%q", got, want)
+	}
+	if _, err := split.Head(context.Background(), mustKey(t, "a/b"), backend.Conditions{}); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{strings.TrimPrefix(srv.URL, "http://")}; !slices.Equal(hosts, want) {
+		t.Errorf("the driver called %v, want %v", hosts, want)
+	}
+
+	hosted := newCfgDriver(t, srv.URL, func(c *Config) { c.PresignEndpoint, c.PathStyle = public, false })
+	if u := urls(hosted)[0]; !strings.HasPrefix(u, "https://"+testBucket+".files.example.com/a/b?") {
+		t.Errorf("without path style: %s", u)
+	}
+	if _, err := New(Config{Region: "r", Bucket: "b", AccessKeyID: "a", SecretAccessKey: "s", PresignEndpoint: "files.example.com"}); err == nil {
+		t.Error("an address without a scheme was accepted")
+	}
+}
+
 func TestPresignRefusesLifetimes(t *testing.T) {
 	t.Parallel()
 	d := newTestDriver(t, "https://s3.example")

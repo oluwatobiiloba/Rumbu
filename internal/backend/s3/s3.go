@@ -30,9 +30,12 @@ import (
 // Config describes one store.
 type Config struct {
 	Endpoint, Region, Bucket string
-	PathStyle                bool
-	AccessKeyID              string
-	SecretAccessKey          string
+	// PresignEndpoint is the address in presigned URLs, for clients that cannot
+	// reach Endpoint. Empty means Endpoint. The driver itself never calls it.
+	PresignEndpoint string
+	PathStyle       bool
+	AccessKeyID     string
+	SecretAccessKey string
 	// Caps says which optional operations the store supports.
 	Caps backend.Capabilities
 	// Checksums is "when_required" (default) or "when_supported".
@@ -43,8 +46,8 @@ type Config struct {
 
 // String omits the credentials so a Config never prints them.
 func (c Config) String() string {
-	return fmt.Sprintf("s3.Config{Endpoint:%q Region:%q Bucket:%q PathStyle:%t Checksums:%q MaxConns:%d AccessKeyID:[redacted] SecretAccessKey:[redacted]}",
-		c.Endpoint, c.Region, c.Bucket, c.PathStyle, c.Checksums, c.MaxConns)
+	return fmt.Sprintf("s3.Config{Endpoint:%q PresignEndpoint:%q Region:%q Bucket:%q PathStyle:%t Checksums:%q MaxConns:%d AccessKeyID:[redacted] SecretAccessKey:[redacted]}",
+		c.Endpoint, c.PresignEndpoint, c.Region, c.Bucket, c.PathStyle, c.Checksums, c.MaxConns)
 }
 
 // GoString is the %#v form; it redacts like String.
@@ -75,13 +78,13 @@ func newDriver(c Config, optFns ...func(*awss3.Options)) (*Driver, error) {
 	if c.Region == "" || c.Bucket == "" || c.AccessKeyID == "" || c.SecretAccessKey == "" {
 		return nil, errors.New("s3: region, bucket and credentials are required")
 	}
-	var baseEndpoint *string
-	if c.Endpoint != "" { // empty means AWS: the SDK resolves the regional endpoint
-		u, err := url.Parse(c.Endpoint)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return nil, errors.New("s3: endpoint must be an http or https URL")
+	for _, e := range []string{c.Endpoint, c.PresignEndpoint} {
+		if e == "" { // for Endpoint this means AWS: the SDK resolves the regional endpoint
+			continue
 		}
-		baseEndpoint = aws.String(c.Endpoint)
+		if u, err := url.Parse(e); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return nil, errors.New("s3: an endpoint must be an http or https URL")
+		}
 	}
 	reqChecksum, respChecksum := aws.RequestChecksumCalculationWhenRequired, aws.ResponseChecksumValidationWhenRequired
 	switch c.Checksums {
@@ -103,16 +106,23 @@ func newDriver(c Config, optFns ...func(*awss3.Options)) (*Driver, error) {
 		MaxConnsPerHost:       c.MaxConns,
 		ForceAttemptHTTP2:     true,
 	}
-	client := awss3.New(awss3.Options{
-		BaseEndpoint:               baseEndpoint,
+	opts := awss3.Options{
+		BaseEndpoint:               optStr(c.Endpoint),
 		Region:                     c.Region,
 		Credentials:                credentials.NewStaticCredentialsProvider(c.AccessKeyID, c.SecretAccessKey, ""),
 		UsePathStyle:               c.PathStyle,
 		HTTPClient:                 &http.Client{Transport: tr},
 		RequestChecksumCalculation: reqChecksum,
 		ResponseChecksumValidation: respChecksum,
-	}, optFns...)
-	return &Driver{client: client, signer: awss3.NewPresignClient(client), bucket: c.Bucket, caps: c.Caps, tr: tr}, nil
+	}
+	client := awss3.New(opts, optFns...)
+	signing := client
+	if c.PresignEndpoint != "" {
+		// The host is part of the signature, so it cannot be swapped afterwards.
+		opts.BaseEndpoint = aws.String(c.PresignEndpoint)
+		signing = awss3.New(opts, optFns...)
+	}
+	return &Driver{client: client, signer: awss3.NewPresignClient(signing), bucket: c.Bucket, caps: c.Caps, tr: tr}, nil
 }
 
 func (d *Driver) bkt() *string { return aws.String(d.bucket) }

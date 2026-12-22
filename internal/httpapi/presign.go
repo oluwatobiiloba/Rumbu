@@ -94,6 +94,8 @@ type directGrant struct {
 	stamp backend.Meta
 	// eff is the access state after complete.
 	eff access.Effective
+	// tokenID is the jti of the upload token.
+	tokenID string
 	// ttl is the lifetime of the token and of the provider URL.
 	ttl time.Duration
 	// maxBytes and types go into the token.
@@ -186,7 +188,7 @@ func (s *server) newDirectObject(w http.ResponseWriter, r *http.Request, o *objR
 		s.fail(w, r, o, audit.EventTokenMint, err)
 		return false
 	}
-	g.stamp.ID = newV7()
+	g.stamp.ID, g.tokenID = newV7(), newV7()
 	o.objectID = g.stamp.ID
 	return true
 }
@@ -195,7 +197,7 @@ func (s *server) newDirectObject(w http.ResponseWriter, r *http.Request, o *objR
 // single PUT.
 func (s *server) mintDirect(o *objReq, d directRequest, g directGrant, uploadID string) (string, time.Time, error) {
 	return s.tokens.Ring.MintUpload(token.Upload{
-		ID: newV7(), Store: o.store, Mode: token.Direct, Key: o.k, Class: g.stamp.Class, Visibility: g.eff.Visibility,
+		ID: g.tokenID, Store: o.store, Mode: token.Direct, Key: o.k, Class: g.stamp.Class, Visibility: g.eff.Visibility,
 		MaxBytes: g.maxBytes, Types: g.types, BoundMeta: d.boundMeta,
 		Size: max(d.size, 0), SizeSet: d.size >= 0, UploadID: uploadID, ObjectID: g.stamp.ID,
 	}, g.ttl)
@@ -213,7 +215,7 @@ func (s *server) failMint(w http.ResponseWriter, r *http.Request, o *objReq, err
 // auditDirectMint records a mint, with the access state after complete.
 func (s *server) auditDirectMint(r *http.Request, o *objReq, g directGrant) {
 	rec := s.objRecord(r, o, audit.EventTokenMint, audit.OutcomeAllow, "")
-	rec.Class, rec.Visibility = g.eff.Class.String(), g.eff.Visibility.String()
+	rec.Class, rec.Visibility, rec.TokenID = g.eff.Class.String(), g.eff.Visibility.String(), g.tokenID
 	s.audit.Emit(rec)
 }
 
@@ -234,7 +236,17 @@ func (s *server) presignPut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	g, ok := s.grantDirect(w, r, o, d, transfer.MaxDirectPut, "One presigned PUT stores at most 5 GiB.")
-	if !ok || !s.newDirectObject(w, r, o, &g) {
+	if !ok {
+		return
+	}
+	if c := o.be.Capabilities(); c.Presign && !c.ConditionalPut && !s.reusableUploads[o.store] {
+		// Nothing would stop a second PUT through the same URL, and it replaces
+		// whatever is at the key by then (U13). The part URLs of a multipart
+		// upload end with the upload.
+		s.refuseMint(w, r, o, CodeCapabilityNotSupported, "On this store one URL could be used for more than one upload. Start a multipart upload instead; one part is enough.")
+		return
+	}
+	if !s.newDirectObject(w, r, o, &g) {
 		return
 	}
 	var tok string

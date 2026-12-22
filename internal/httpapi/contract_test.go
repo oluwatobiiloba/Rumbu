@@ -80,6 +80,8 @@ type harness struct {
 	limits   transfer.Limits
 	policies map[string]*access.Policy
 	public   publicroute.Settings
+	// reusable allows presigned PUTs on a store without conditional_put.
+	reusable bool
 	// signing is the token key ring, clock its time and tokens the rest of the
 	// token routes' settings (rebuild sets Ring).
 	signing []token.Key
@@ -158,19 +160,20 @@ func (hn *harness) rebuild() {
 	})
 	hn.tokens.Ring = hn.ring(hn.signing...)
 	hn.deps = Deps{
-		Listing:   lsvc,
-		Tokens:    hn.tokens,
-		Stores:    map[string]backend.Backend{"files": hn.mem, "other": hn.other},
-		Verifier:  v,
-		Transfer:  transfer.NewService(transfer.NewBudget(hn.limits, hooks), hn.limits, newV7),
-		Audit:     audit.NewLogger(hn.audit, "r1", false, time.Now),
-		Log:       log,
-		Timeouts:  hn.timeouts,
-		Metrics:   hn.metrics,
-		Readiness: hn.ready,
-		Version:   "0.0.0-test",
-		Policies:  hn.policies,
-		Public:    hn.public,
+		Listing:         lsvc,
+		Tokens:          hn.tokens,
+		Stores:          map[string]backend.Backend{"files": hn.mem, "other": hn.other},
+		Verifier:        v,
+		Transfer:        transfer.NewService(transfer.NewBudget(hn.limits, hooks), hn.limits, newV7),
+		Audit:           audit.NewLogger(hn.audit, "r1", false, time.Now),
+		Log:             log,
+		Timeouts:        hn.timeouts,
+		Metrics:         hn.metrics,
+		Readiness:       hn.ready,
+		Version:         "0.0.0-test",
+		Policies:        hn.policies,
+		ReusableUploads: map[string]bool{"files": hn.reusable},
+		Public:          hn.public,
 	}
 	hn.h = New(hn.deps)
 }

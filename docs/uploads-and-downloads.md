@@ -454,14 +454,18 @@ const done = await fetch(`https://rumbu.example.internal/v1/u/${p.upload_token}/
 
 All three steps must finish before `expires_at`. `complete` checks the size and the type, and only then makes a public file public. A file that fails is deleted (`413`, `415`, or `422` for another size). `complete` can be called again after a lost answer. If the file at the key is no longer the one that was sent, because someone replaced it or changed its content type, the answer is `422` and nothing is touched.
 
-**Two things a token holder can do until it expires:**
+**On garage** this kind of upload is off, because the same URL would take a second upload. Use the steps [in parts](#in-parts) below; a small file is one part. The [deployment notes](deployment.md#presigned-urls) say how to allow it anyway.
+
+**What a token holder can do until it expires:**
 
 - **Publish again.** Each `complete` applies the visibility that was asked for. If you set a finished public file back to `private`, the holder can make it public again. Delete the file to prevent that.
-- **Send the file again, on a store without `conditional_put`** (garage, or custom with `presign` switched on). The same URL replaces whatever is at the key by then, also after `complete` and also a newer version of your own. The new file is `private` and unchecked until the next `complete`. aws, r2 and seaweedfs refuse the second upload with `412`. Give out short lifetimes, and do not reuse the key until the URL has expired.
+- **Send the file again, only where a store sets `allow_reusable_upload_urls`.** The same URL replaces whatever is at the key by then, also after `complete` and also a newer version of your own. The new file is `private` and unchecked until the next `complete`. Give out short lifetimes, and do not reuse the key until the URL has expired. aws, r2 and seaweedfs refuse a second upload with `412` while the file is there.
 
 An upload that never reaches `complete` stays in the bucket as a private file, and nobody is told. Rumbu does not remove it. Set `size` when you know it, so that a cut-off file is noticed.
 
-**In parts,** for a file over 5 GiB or a connection that breaks:
+#### In parts
+
+For a file over 5 GiB, a connection that breaks, or a store on garage:
 
 1. `POST /v1/stores/{store}/multipart` with `key` and `size` returns `upload_token` and `part_size`.
 2. `POST /v1/u/{token}/parts` with `{"part_numbers":[1,2,3]}` returns a URL for each part, at most 1,000 per call. Part 1 is the first `part_size` bytes, and so on; only the last part is shorter.
@@ -496,3 +500,5 @@ The lifetime is short for a large file: an upload with no class counts as `pii` 
 ### Audit
 
 `url.mint` and `token.mint` record who created a link or a token. `url.redeem` records a download through a link, `intake.upload` a file that arrived, and `object.write` a finished presigned upload. The traffic between the client and the store is not in Rumbu's log.
+
+**Who allowed this upload?** Both mint lines carry a `token_id`. Every use of that link or token has the same value as its `actor.id`. So take the `actor.id` of the upload or download, find the mint line with that `token_id`, and its `actor` is the API key.

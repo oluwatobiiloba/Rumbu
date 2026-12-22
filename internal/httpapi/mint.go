@@ -106,7 +106,7 @@ func (s *server) mintDownloadURL(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rec := s.objRecord(r, o, audit.EventURLMint, audit.OutcomeAllow, "")
-	rec.Class, rec.Visibility = eff.Class.String(), eff.Visibility.String()
+	rec.Class, rec.Visibility, rec.TokenID = eff.Class.String(), eff.Visibility.String(), downloadID(tok)
 	s.audit.Emit(rec)
 	writeObjectInfo(w, http.StatusOK, out)
 }

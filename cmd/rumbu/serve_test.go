@@ -110,6 +110,11 @@ func eventually(t *testing.T, what string, f func() bool) {
 
 func startNode(t *testing.T, extra ...string) *node {
 	t.Helper()
+	return startNodeOn(t, memfake.New(), extra...)
+}
+
+func startNodeOn(t *testing.T, fake *memfake.Fake, extra ...string) *node {
+	t.Helper()
 	apiKey, stored, err := auth.Generate(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -126,7 +131,7 @@ func startNode(t *testing.T, extra ...string) *node {
 		"RUMBU_API_KEYS__TEST__SCOPES=objects:read,objects:write,objects:delete",
 		"RUMBU_API_KEYS__TEST__PREFIXES=*",
 	}, extra...)
-	n := &node{apiKey: apiKey, fake: memfake.New(), out: &syncBuf{}, errOut: &syncBuf{}, done: make(chan int, 1)}
+	n := &node{apiKey: apiKey, fake: fake, out: &syncBuf{}, errOut: &syncBuf{}, done: make(chan int, 1)}
 	listening := make(chan string, 1)
 	hooks := serveHooks{
 		newBackend: func(string, config.Store) (backend.Backend, error) { return n.fake, nil },
@@ -711,5 +716,43 @@ func TestServeSweeps(t *testing.T) {
 	}
 	if strings.Contains(off.out.String(), "sweeping") {
 		t.Error("the log says it sweeps")
+	}
+}
+
+// TestServeDirectTransferSettings: the two store settings for presigned URLs
+// reach the driver and the routes.
+func TestServeDirectTransferSettings(t *testing.T) {
+	cfg, _, err := config.Load(config.Sources{Environ: []string{
+		"RUMBU_DEV=true", "RUMBU_STORES__FILES__PRESET=garage", "RUMBU_STORES__FILES__BUCKET=bkt", "RUMBU_STORES__FILES__REGION=r",
+		"RUMBU_STORES__FILES__PATH_STYLE=true", "RUMBU_STORES__FILES__PRESIGN_ENDPOINT=https://files.example.com",
+		"RUMBU_STORES__FILES__ACCESS_KEY_ID=AKIDEXAMPLEVALUE", "RUMBU_STORES__FILES__SECRET_ACCESS_KEY=SECRETEXAMPLEVALUE",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := newS3("files", cfg.Stores["files"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, _ := key.Parse("a")
+	if p, err := b.PresignGet(context.Background(), k, backend.PresignGetOptions{}, time.Minute); err != nil || !strings.HasPrefix(p.URL, "https://files.example.com/bkt/a?") {
+		t.Errorf("presigned %q, %v", p.URL, err)
+	}
+
+	caps := memfake.New().Capabilities()
+	caps.ConditionalPut = false
+	for setting, want := range map[string]int{"false": 501, "true": 200} {
+		n := startNodeOn(t, memfake.NewWithCaps(caps).Serve(t), "RUMBU_STORES__FILES__ALLOW_REUSABLE_UPLOAD_URLS="+setting)
+		req, _ := http.NewRequest(http.MethodPost, "http://"+n.addr+"/v1/stores/files/presign/put", strings.NewReader(`{"key":"a"}`))
+		req.Header.Set("Authorization", "Bearer "+n.apiKey)
+		req.Header.Set("Content-Type", "application/json")
+		r, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = r.Body.Close()
+		if r.StatusCode != want {
+			t.Errorf("allowed %s: %d, want %d", setting, r.StatusCode, want)
+		}
 	}
 }

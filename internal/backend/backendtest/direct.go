@@ -320,6 +320,7 @@ func testPresignPart(t *testing.T, e *Env) {
 	id := e.create(t, k, backend.PutOptions{ContentType: "image/png", Metadata: meta})
 	bodies := [][]byte{pattern(minPart), []byte("tail")}
 	var done []backend.CompletedPart
+	var last backend.PresignedRequest
 	for i, body := range bodies {
 		n := int32(i + 1) //nolint:gosec // two parts.
 		p, err := e.b.PresignPart(ctx(t), k, id, n, presignTTL)
@@ -348,6 +349,7 @@ func testPresignPart(t *testing.T, e *Env) {
 			t.Fatalf("part %d = %d, ETag %q", n, a.status, a.header.Get("ETag"))
 		}
 		done = append(done, backend.CompletedPart{Number: n, ETag: a.header.Get("ETag")})
+		last = p
 	}
 	parts, err := backend.AllParts(ctx(t), e.b, k, id)
 	if err != nil {
@@ -367,6 +369,15 @@ func testPresignPart(t *testing.T, e *Env) {
 	}
 	if info.Size != int64(minPart+len("tail")) || info.ContentType != "image/png" || !maps.Equal(info.Metadata, meta) {
 		t.Fatalf("stored %d bytes as %q with %v", info.Size, info.ContentType, info.Metadata)
+	}
+
+	// A part URL ends with its upload. Where a presigned PUT works more than
+	// once, that is why clients are sent to multipart uploads (R213).
+	if a := send(t, last, []byte("late"), nil); a.accepted() {
+		t.Errorf("a part URL after the upload was completed = %d, want refused", a.status)
+	}
+	if now, err := e.b.Head(ctx(t), k, backend.Conditions{}); err != nil || now.ETag != info.ETag || now.Size != info.Size {
+		t.Errorf("the object after a late part: %d bytes, %v", now.Size, err)
 	}
 }
 

@@ -296,7 +296,7 @@ func TestPresignPutCapabilities(t *testing.T) {
 		"no copy":              {func(c *backend.Capabilities) { c.ServerSideCopy = false }, true, false},
 		"no metadata replace":  {func(c *backend.Capabilities) { c.CopyReplaceMetadata = false }, true, false},
 		"no conditional copy":  {func(c *backend.Capabilities) { c.ConditionalCopy = false }, true, false},
-		"no conditional write": {func(c *backend.Capabilities) { c.ConditionalPut = false }, true, true},
+		"no conditional write": {func(c *backend.Capabilities) { c.ConditionalPut = false }, false, false},
 	} {
 		hn.useCaps(tc.change)
 		authz := hn.writeKey(auth.AccessWrite)
@@ -316,6 +316,89 @@ func TestPresignPutCapabilities(t *testing.T) {
 			if l := hn.onlyAudit(1)[0]; l["event"] != audit.EventTokenMint || l["outcome"] != "error" {
 				t.Errorf("%s: audit = %v", name, l)
 			}
+		}
+	}
+}
+
+// TestReusableUploadURLs: without conditional writes one presigned PUT URL
+// works more than once, so the store has to opt in. The ways that end with the
+// upload, or only read, stay open.
+func TestReusableUploadURLs(t *testing.T) {
+	noConditions := func(c *backend.Capabilities) { c.ConditionalPut = false }
+	hn := newHarness(t)
+	hn.useCaps(noConditions)
+	r := hn.post("presign/put", directBody("a"))
+	hn.wantProblem(r, 501, "capability_not_supported")
+	if !strings.Contains(string(r.Body), "multipart") {
+		t.Errorf("the refusal names no other way: %s", r.Body)
+	}
+
+	m := hn.start("a", 5, `"classification":"none"`)
+	part := hn.partURL(m, 1)
+	etag := hn.sendPart(m, 1, "hello")
+	if r := hn.join(m, etag); r.Status != 200 {
+		t.Fatalf("complete = %d %s", r.Status, r.Body)
+	}
+	if r := toStore(t, http.MethodPut, part.URL, nil, "again"); r.Status != 404 {
+		t.Errorf("a part URL after complete = %d, want 404", r.Status)
+	}
+	hn.wantStored("a", "hello", "private")
+	if r := hn.post("presign/get", `{"key":"a"}`); r.Status != 200 {
+		t.Errorf("presign get = %d %s", r.Status, r.Body)
+	}
+
+	hn = newHarness(t)
+	hn.reusable = true
+	hn.useCaps(noConditions)
+	p := hn.uploaded("a", "first")
+	if p.Headers["if-none-match"] != "" {
+		t.Errorf("headers = %v", p.Headers)
+	}
+	if status := hn.send(p, "again"); status != 200 { // what the setting accepts.
+		t.Errorf("a second PUT = %d", status)
+	}
+	hn.useCaps(func(c *backend.Capabilities) { noConditions(c); c.Presign = false })
+	hn.wantProblem(hn.post("presign/put", directBody("a")), 501, "capability_not_supported")
+}
+
+// TestMintNamesItsToken: the audit line of a mint holds the actor id of every
+// use, so a file can be traced to the API key that allowed it.
+func TestMintNamesItsToken(t *testing.T) {
+	hn := directHarness(t)
+	if r := hn.put("dl", "x", "Rumbu-Classification", "none"); r.Status != 201 {
+		t.Fatal(r.Status)
+	}
+	for name, run := range map[string]func() resp{
+		"download link": func() resp { u, _ := hn.mintOK("dl"); return hn.redeem(u) },
+		"intake": func() resp {
+			return hn.intake(hn.intakeURL("in/"), "x", "Content-Type", "text/plain")
+		},
+		"presigned PUT": func() resp { return hn.finish(hn.uploaded("put", "x")) },
+		"multipart":     func() resp { m, etags := hn.sent("parts", "x"); return hn.join(m, etags...) },
+	} {
+		hn.setRules(access.Rule{Match: "none/**", Class: backend.ClassNone})
+		hn.audit.Reset()
+		if r := run(); r.Status/100 != 2 {
+			t.Errorf("%s = %d %s", name, r.Status, r.Body)
+			continue
+		}
+		l := hn.onlyAudit(2)
+		minter, _ := actorOf(l[0])
+		_, used := actorOf(l[1])
+		if id, _ := l[0]["token_id"].(string); minter != "api_key" || id == "" || id != used || l[1]["token_id"] != nil {
+			t.Errorf("%s: mint %v, use %v", name, l[0], l[1])
+		}
+	}
+
+	// A provider URL has no token, and neither has a mint that failed.
+	hn.audit.Reset()
+	if r := hn.post("presign/get", `{"key":"dl"}`); r.Status != 200 {
+		t.Fatal(r.Status)
+	}
+	hn.wantProblem(hn.post("presign/put", directBody("dl")), 409, "object_exists")
+	for _, l := range hn.onlyAudit(2) {
+		if _, ok := l["token_id"]; ok {
+			t.Errorf("audit = %v", l)
 		}
 	}
 }

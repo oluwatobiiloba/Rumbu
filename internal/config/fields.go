@@ -259,6 +259,16 @@ var baseFields = []*field{
 		l.store(n, "ENDPOINT").Endpoint = v
 		return nil
 	}),
+	scalar("STORES__<NAME>__PRESIGN_ENDPOINT", func(l *loader, n, v string) error {
+		if err := checkEndpoint(v); err != nil {
+			return err
+		}
+		l.store(n, "PRESIGN_ENDPOINT").PresignEndpoint = v
+		return nil
+	}),
+	scalar("STORES__<NAME>__ALLOW_REUSABLE_UPLOAD_URLS", func(l *loader, n, v string) error {
+		return setBool(&l.store(n, "ALLOW_REUSABLE_UPLOAD_URLS").ReusableUploadURLs, v)
+	}),
 	scalar("STORES__<NAME>__REGION", func(l *loader, n, v string) error {
 		if v == "" {
 			return errors.New("must not be empty")

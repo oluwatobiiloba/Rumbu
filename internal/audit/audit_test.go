@@ -53,7 +53,7 @@ func TestRecordFieldOrder(t *testing.T) {
 	l.Emit(Record{
 		Event: EventObjectWrite, Outcome: OutcomeError, Reason: "upload_mismatch",
 		Actor: Actor{Type: "api_key", ID: "k"}, Store: "s", ObjectID: "o", KeyHMAC: "h",
-		Class: "pii", Visibility: "private", RequestID: "q", ClientIP: "c",
+		Class: "pii", Visibility: "private", RequestID: "q", ClientIP: "c", TokenID: "t",
 	})
 	dec := json.NewDecoder(&buf)
 	if _, err := dec.Token(); err != nil {
@@ -68,7 +68,7 @@ func TestRecordFieldOrder(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	want := []string{"v", "ts", "event", "outcome", "reason", "actor", "store", "object_id", "key_hmac", "class", "visibility", "request_id", "replica", "client_ip"}
+	want := []string{"v", "ts", "event", "outcome", "reason", "actor", "store", "object_id", "key_hmac", "class", "visibility", "request_id", "replica", "client_ip", "token_id"}
 	if !reflect.DeepEqual(keys, want) {
 		t.Fatalf("got %v", keys)
 	}

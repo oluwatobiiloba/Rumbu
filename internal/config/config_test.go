@@ -198,6 +198,29 @@ func TestPlainHTTPEndpointRefusedOutsideDev(t *testing.T) {
 	}
 }
 
+func TestDirectTransferSettings(t *testing.T) {
+	c, _ := mustLoad(t, devEnv()...)
+	if st := c.Stores["files"]; st.PresignEndpoint != "" || st.ReusableUploadURLs {
+		t.Errorf("defaults: %q, %v", st.PresignEndpoint, st.ReusableUploadURLs)
+	}
+	const pe, re = "RUMBU_STORES__FILES__PRESIGN_ENDPOINT", "RUMBU_STORES__FILES__ALLOW_REUSABLE_UPLOAD_URLS"
+	c, _ = mustLoad(t, with(prodEnv(), pe+"=https://files.example.com", re+"=true")...)
+	if st := c.Stores["files"]; st.PresignEndpoint != "https://files.example.com" || !st.ReusableUploadURLs {
+		t.Errorf("set: %q, %v", st.PresignEndpoint, st.ReusableUploadURLs)
+	}
+	mustLoad(t, with(devEnv(), pe+"=http://localhost:3900")...)
+	mustLoad(t, with(devEnv(), pe+"=")...)
+	wantErr(t, pe, with(prodEnv(), pe+"=http://files.example.com")...)
+	for _, bad := range []string{"files.example.com", "https://x/path", "https://u:p@x"} {
+		wantErr(t, pe, with(devEnv(), pe+"="+bad)...)
+	}
+	wantErr(t, re, with(devEnv(), re+"=yes")...)
+	c = mustYAML(t, strings.Replace(twoStores, "  docs:\n", "  docs:\n    presign_endpoint: https://files.example.com\n    allow_reusable_upload_urls: true\n", 1))
+	if st := c.Stores["docs"]; st.PresignEndpoint != "https://files.example.com" || !st.ReusableUploadURLs {
+		t.Errorf("yaml: %q, %v", st.PresignEndpoint, st.ReusableUploadURLs)
+	}
+}
+
 func TestEndpointShape(t *testing.T) {
 	for _, ok := range []string{"", "https://s3.amazonaws.com", "http://localhost:9000", "https://[::1]:9000"} {
 		if _, _, err := load(t, with(devEnv(), "RUMBU_STORES__FILES__ENDPOINT="+ok)...); err != nil {

@@ -6,7 +6,7 @@
 - **Amended 2026-12-12 (R159):** the `conditional_put` flag is appended to the section 8 presets table (true for aws, r2 and seaweedfs; false for garage, b2, gcs and custom).
 - **Amended 2026-12-22 (R187):** the `presign` flag is appended to the section 8 presets table (true for garage, seaweedfs, aws and r2; false for b2, gcs and custom).
 - **Amended 2026-12-13 (R174; Phase 3 config names):** client IP as built (section 7); the alpha.3 config names (section 8).
-- **Amended 2026-12-22 (Phase 4):** the beta.1 config names (section 8).
+- **Amended 2026-12-22 (Phase 4; R212 and R213, owner):** the beta.1 config names (section 8).
 - **Related:** [Delivery plan](../delivery-plan.md) (Phase 0 decisions: config, health, capabilities) · [Architecture overview](../architecture/overview.md) (section 6, configuration) · [ADR 0001](0001-classification-defaults-and-public-pii.md) (`RUMBU_LOG_HMAC_KEY`) · [ADR 0014](0014-listing.md) (`RUMBU_CURSOR_KEY`, hidden `.rumbu/`) · [ADR 0012](0012-tokens-and-key-ring.md) (`RUMBU_SIGNING_KEYS`) · [ADR 0016](0016-audit-record.md) (store names and API key IDs in the audit record) · [ADR 0017](0017-state-rule-and-errors.md) (`unauthenticated`) · [S5 streaming memory](../spikes/S5-streaming-memory.md) · [S3 copy to self](../spikes/S3-copy-to-self.md)
 
 ## Context
@@ -158,6 +158,8 @@ The rule fields are `match` (required), `visibility`, `classification`, `max_vis
 | `RUMBU_SWEEPER__MAX_AGE` | `48h` | At least `25h`, so an upload with a live token is never aborted (R181) |
 | `RUMBU_SWEEPER__INTERVAL` | `1h` | Above 0. The pause between two sweeps of a store |
 | `RUMBU_STORES__<NAME>__SWEEP_MULTIPART` | `true` | `false` turns the sweeper off for the store (R206) |
+| `RUMBU_STORES__<NAME>__PRESIGN_ENDPOINT` | the `ENDPOINT` | `https://host[:port]`, or `http://` in dev mode. The address in presigned URLs; Rumbu itself never calls it (R212) |
+| `RUMBU_STORES__<NAME>__ALLOW_REUSABLE_UPLOAD_URLS` | `false` | `true` allows presigned PUTs on a store without `conditional_put`; no effect elsewhere (R213) |
 
 ## Consequences
 

@@ -44,7 +44,7 @@ type serveHooks struct {
 
 func newS3(_ string, c config.Store) (backend.Backend, error) {
 	return s3.New(s3.Config{
-		Endpoint: c.Endpoint, Region: c.Region, Bucket: c.Bucket, PathStyle: c.PathStyle,
+		Endpoint: c.Endpoint, PresignEndpoint: c.PresignEndpoint, Region: c.Region, Bucket: c.Bucket, PathStyle: c.PathStyle,
 		AccessKeyID: string(c.AccessKeyID.Bytes()), SecretAccessKey: string(c.SecretAccessKey.Bytes()),
 		Caps: c.Caps, Checksums: c.Checksums, MaxConns: c.MaxConnections,
 	})
@@ -199,6 +199,7 @@ func serve(ctx context.Context, environ []string, configFile string, stdout, std
 	}
 	stores := map[string]backend.Backend{}
 	policies := map[string]*access.Policy{}
+	reusable := map[string]bool{}
 	checkers := map[string]httpapi.Checker{}
 	var drivers []backend.Backend // the raw drivers, closed after shutdown
 	for name, sc := range cfg.Stores {
@@ -213,6 +214,7 @@ func serve(ctx context.Context, environ []string, configFile string, stdout, std
 		})
 		stores[name] = b
 		policies[name] = sc.Policy
+		reusable[name] = sc.ReusableUploadURLs
 		checkers[name] = b
 	}
 
@@ -286,7 +288,7 @@ func serve(ctx context.Context, environ []string, configFile string, stdout, std
 	stopSweeper := startSweeper(cfg, stores, aud, log, m)
 
 	handler := &inflight{h: httpapi.New(httpapi.Deps{
-		Stores: stores, Policies: policies, Verifier: verifier, Transfer: svc, Audit: aud, Log: log,
+		Stores: stores, Policies: policies, ReusableUploads: reusable, Verifier: verifier, Transfer: svc, Audit: aud, Log: log,
 		Metrics: m, Readiness: ready, Version: version, Listing: listSvc,
 		Timeouts: httpapi.Timeouts(cfg.Server.Timeouts),
 		ClientIP: clientip.New(cfg.Server.TrustedProxies, cfg.Server.ClientIPHeader),

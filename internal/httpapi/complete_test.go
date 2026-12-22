@@ -214,6 +214,7 @@ func TestCompleteChecks(t *testing.T) {
 // neither deleted, published nor described.
 func TestCompleteForeignObjectUntouched(t *testing.T) {
 	hn := directHarness(t)
+	hn.reusable = true
 	hn.useCaps(func(c *backend.Capabilities) { c.ConditionalPut = false })
 	hn.setRules(access.Rule{Match: "r/**", MaxBytes: 3})
 	for name, k := range map[string]string{"fits": "a", "over the token's limits": "r/a"} {
@@ -613,6 +614,7 @@ func (s *swapOnHead) Head(ctx context.Context, k key.Key, c backend.Conditions) 
 // no conditional writes, so one presigned URL can be used again.
 func swapping(t *testing.T, rule access.Rule) (*harness, func(n int, swap func(left int))) {
 	hn := directHarness(t)
+	hn.reusable = true
 	hn.useCaps(func(c *backend.Capabilities) { c.ConditionalPut = false })
 	rule.Match = "**"
 	hn.setRules(rule)
@@ -761,6 +763,7 @@ func TestCompleteSeesChangeDuringRead(t *testing.T) {
 	})
 	t.Run("a good file sent again", func(t *testing.T) {
 		hn := directHarness(t)
+		hn.reusable = true
 		hn.useCaps(func(c *backend.Capabilities) { c.ConditionalPut = false })
 		hn.setRules(access.Rule{Match: "**", AllowedTypes: []string{"image/png"}})
 		p := hn.uploaded("a", "<html><script>", `"content_type":"image/png"`)

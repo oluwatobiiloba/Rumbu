@@ -4,6 +4,7 @@
 - **Amended 2026-12-12 (Phase 2, C29, C30):** the audit decisions for copy, move, batch delete, 501s, listings and a client that is gone (section 4, end).
 - **Amended 2026-12-12 (R176; Phase 3, C17):** `access.change` (section 4, end) and its fields and outcomes (sections 2 and 5).
 - **Amended 2026-12-13 (R172, R176; C13, C17):** the public read audit and the Phase 3 carry items (sections 3, 4 and 5).
+- **Amended 2026-12-22 (R214, owner):** the optional field `token_id` (section 2). `v` stays 1.
 - **Related:** [ADR 0004](0004-compliance-readiness-and-audit-integrity.md) (zero-PII audit, hash chain) · [ADR 0001](0001-classification-defaults-and-public-pii.md) (keyed HMAC, classes) · [ADR 0003](0003-write-only-intake-and-redacted-copies.md) (intake) · [ADR 0017](0017-state-rule-and-errors.md) (error codes used in `reason`) · [Delivery plan](../delivery-plan.md) · [Architecture overview](../architecture/overview.md) (section 3 flows)
 
 ## Context
@@ -37,6 +38,7 @@
 | `request_id` | When a request caused the event | The same value as the problem body's `request_id` ([ADR 0017](0017-state-rule-and-errors.md)) |
 | `replica` | Always | The replica's name: the host name by default, or `audit.replica` from config |
 | `client_ip` | When a client made the request | `hmac:<32 hex>` of the client address by default (section 6) |
+| `token_id` (R214) | On a `token.mint` or `url.mint` that gave out a link or token of Rumbu's own | The `actor.id` that every use of it will have (section 3): the token's `jti`, or for a download link the keyed HMAC of the whole token. It joins a use to the actor that allowed it. A presigned GET has none, because the store answers it |
 
 ### 3. Actors
 

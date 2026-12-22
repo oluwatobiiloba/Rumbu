@@ -15,6 +15,9 @@ import (
 	"github.com/oluwatobiiloba/rumbu/internal/transfer"
 )
 
+// downloadID names a signed URL in audit records: its mint and every use.
+func downloadID(tok string) string { return key.Sum("tok|" + tok) }
+
 // getSignedDownload is GET /v1/d/{token}. The token proves what was allowed at
 // mint; every use is checked again against the rules and the object as they
 // are now, and a token that is over a limit is refused, never trimmed
@@ -26,7 +29,7 @@ func (s *server) getSignedDownload(w http.ResponseWriter, r *http.Request) {
 	// client's own text, so it names nobody.
 	actor := audit.Actor{Type: actorSignedURL}
 	if err == nil || errors.Is(err, token.ErrExpired) {
-		actor.ID = key.Sum("tok|" + raw)
+		actor.ID = downloadID(raw)
 	}
 	if err != nil {
 		s.refuseToken(w, r, s.recordAs(r, actor, "", "", "", ""), tokenCode(err))

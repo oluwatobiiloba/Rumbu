@@ -108,7 +108,9 @@ type Transfer struct {
 
 // Store is one S3 bucket.
 type Store struct {
-	Endpoint, Region, Bucket     string
+	Endpoint, Region, Bucket string
+	// PresignEndpoint is the address in presigned URLs. Empty means Endpoint.
+	PresignEndpoint              string
 	PathStyle                    bool
 	AccessKeyID, SecretAccessKey Secret
 	// Preset names the provider; Caps is the preset's capabilities with any
@@ -121,6 +123,9 @@ type Store struct {
 	// SweepMultipart lets the sweeper abort old multipart uploads in the
 	// bucket, whoever started them.
 	SweepMultipart bool
+	// ReusableUploadURLs allows presigned PUTs on a store without
+	// conditional_put, where one URL works more than once.
+	ReusableUploadURLs bool
 	// Policy is the store's access policy; it is never nil after Load.
 	Policy *access.Policy
 }
@@ -449,8 +454,10 @@ func (l *loader) buildStores() ([]string, error) {
 				return nil, fmt.Errorf("%s is required", ref(f))
 			}
 		}
-		if strings.HasPrefix(p.Endpoint, "http://") && !c.Dev {
-			return nil, fmt.Errorf("%s: plain-HTTP endpoints are only allowed in dev mode (RUMBU_DEV=true)", ref("ENDPOINT"))
+		for _, e := range []struct{ field, value string }{{"ENDPOINT", p.Endpoint}, {"PRESIGN_ENDPOINT", p.PresignEndpoint}} {
+			if strings.HasPrefix(e.value, "http://") && !c.Dev {
+				return nil, fmt.Errorf("%s: plain-HTTP endpoints are only allowed in dev mode (RUMBU_DEV=true)", ref(e.field))
+			}
 		}
 		st := p.Store
 		st.Caps, _ = backend.Preset(st.Preset)

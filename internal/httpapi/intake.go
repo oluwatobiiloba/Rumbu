@@ -161,12 +161,13 @@ func (s *server) mintUploadToken(w http.ResponseWriter, r *http.Request) {
 	var tok string
 	var expires time.Time
 	var ttl time.Duration
+	id := newV7()
 	if err == nil {
 		ttl, err = s.tokens.Caps.Grant(eff.Class, seconds, s.tokens.IntakeTTL, ev.SignedURLMaxTTL.Value)
 	}
 	if err == nil {
 		tok, expires, err = s.tokens.Ring.MintUpload(token.Upload{
-			ID: newV7(), Store: o.store, Mode: token.Intake, Prefix: pre, Class: meta.Class,
+			ID: id, Store: o.store, Mode: token.Intake, Prefix: pre, Class: meta.Class,
 			MaxBytes: maxBytes, Types: body.Types, BoundMeta: body.BoundMeta,
 		}, ttl)
 	}
@@ -186,7 +187,7 @@ func (s *server) mintUploadToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rec := record(audit.EventTokenMint, audit.OutcomeAllow)
-	rec.Class, rec.Visibility = eff.Class.String(), eff.Visibility.String()
+	rec.Class, rec.Visibility, rec.TokenID = eff.Class.String(), eff.Visibility.String(), id
 	s.audit.Emit(rec)
 	writeObjectInfo(w, http.StatusOK, out)
 }

@@ -28,14 +28,17 @@ type Deps struct {
 	Stores map[string]backend.Backend
 	// Policies are the stores' access policies. A store without an entry
 	// has access.DefaultPolicy().
-	Policies  map[string]*access.Policy
-	Verifier  *auth.Verifier
-	Transfer  *transfer.Service
-	Audit     *audit.Logger
-	Log       *slog.Logger
-	Metrics   *obs.Metrics
-	Readiness *Readiness
-	Version   string
+	Policies map[string]*access.Policy
+	// ReusableUploads names the stores without conditional_put that may still
+	// give out presigned PUTs.
+	ReusableUploads map[string]bool
+	Verifier        *auth.Verifier
+	Transfer        *transfer.Service
+	Audit           *audit.Logger
+	Log             *slog.Logger
+	Metrics         *obs.Metrics
+	Readiness       *Readiness
+	Version         string
 	// Timeouts are the route deadlines; a zero field takes its default.
 	Timeouts Timeouts
 	// Listing serves the list route.
@@ -52,21 +55,22 @@ type Deps struct {
 }
 
 type server struct {
-	stores     map[string]backend.Backend
-	policies   map[string]*access.Policy
-	verifier   *auth.Verifier
-	transfer   *transfer.Service
-	audit      *audit.Logger
-	log        *slog.Logger
-	m          *obs.Metrics
-	readiness  *Readiness
-	version    string
-	newID      func() string
-	timeouts   Timeouts
-	listing    *listing.Service
-	clientAddr clientip.Resolver
-	public     *publicroute.Handler
-	tokens     TokenSettings
+	stores          map[string]backend.Backend
+	policies        map[string]*access.Policy
+	reusableUploads map[string]bool
+	verifier        *auth.Verifier
+	transfer        *transfer.Service
+	audit           *audit.Logger
+	log             *slog.Logger
+	m               *obs.Metrics
+	readiness       *Readiness
+	version         string
+	newID           func() string
+	timeouts        Timeouts
+	listing         *listing.Service
+	clientAddr      clientip.Resolver
+	public          *publicroute.Handler
+	tokens          TokenSettings
 	// tokenLimiter limits the token routes per client address, and
 	// uploadLimiter the upload routes per token ID.
 	tokenLimiter  *ratelimit.Limiter
@@ -93,7 +97,7 @@ func newV7() string { return uuid.Must(uuid.NewV7()).String() }
 
 func newServer(d Deps) *server {
 	s := &server{
-		stores: d.Stores, policies: d.Policies, verifier: d.Verifier, transfer: d.Transfer, audit: d.Audit, log: d.Log,
+		stores: d.Stores, policies: d.Policies, reusableUploads: d.ReusableUploads, verifier: d.Verifier, transfer: d.Transfer, audit: d.Audit, log: d.Log,
 		m: d.Metrics, readiness: d.Readiness, version: d.Version, newID: d.NewID,
 		timeouts: d.Timeouts.withDefaults(), listing: d.Listing, clientAddr: d.ClientIP,
 		tokens: d.Tokens, tokenLimiter: ratelimit.New(d.Tokens.RateLimit, time.Now),

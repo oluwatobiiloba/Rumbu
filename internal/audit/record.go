@@ -49,4 +49,6 @@ type Record struct {
 	RequestID  string `json:"request_id,omitempty"`
 	Replica    string `json:"replica"`
 	ClientIP   string `json:"client_ip,omitempty"`
+	// TokenID is the actor id that every use of a minted link or token has.
+	TokenID string `json:"token_id,omitempty"`
 }

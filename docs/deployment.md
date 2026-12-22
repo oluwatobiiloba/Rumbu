@@ -74,13 +74,31 @@ Every store names a preset: `aws`, `b2`, `custom`, `garage`, `gcs`, `r2` or `sea
 b2 and gcs were never run, so they claim nothing. Override one flag with `RUMBU_STORES__<NAME>__CAPABILITIES__<FLAG>` (`capabilities.<flag>` in YAML). An operation that needs a false flag answers `501 capability_not_supported`. Two flags are exceptions:
 
 - `conditional_copy`: with it false, copy, move and metadata PATCH compare the object's ETag before and after the copy, retry once, then answer `409 copy_conflict`. The last writer wins.
-- `conditional_put`: with it false, a content PUT is not conditional, and the last writer wins. It is not a 501. See [Conditional writes](#conditional-writes).
+- `conditional_put`: with it false, a content PUT is not conditional, and the last writer wins. It is not a 501. See [Conditional writes](#conditional-writes). A presigned PUT is a 501, because its URL would take more than one upload ([below](#presigned-urls)).
 
 Copy and move need `copy_replace_metadata` as well as `server_side_copy`, because they stamp the destination's access state. The access PATCH needs both too.
 
 `presign` says that presigned URLs work and that the store refuses a presigned upload whose signed headers were changed. Set it to true for a store of your own only after `rumbu probe` agrees: on a store that ignores the signature, a client could make its own upload public.
 
-A presigned URL starts with the store's configured `endpoint`, and the host name is part of the signature. So the endpoint must be a name that the clients of these URLs can reach: with an internal one, such as `http://garage:3900`, a browser outside the network cannot use them. Intake uploads and signed download URLs go through Rumbu and do not have this limit.
+### Presigned URLs
+
+A presigned URL starts with the store's `endpoint`, and the host name is part of the signature. When Rumbu reaches the store under an internal name, such as `https://garage:3900`, set the address that browsers use as well:
+
+```yaml
+stores:
+  docs:
+    endpoint: https://garage.example.internal:3900   # what Rumbu calls
+    presign_endpoint: https://files.example.com      # what presigned URLs start with
+```
+
+- As an environment variable it is `RUMBU_STORES__<NAME>__PRESIGN_ENDPOINT`. It has the form of `endpoint`: `https://host[:port]`, without a path. Plain HTTP needs dev mode. `path_style` applies to both.
+- It must lead to the same store. A proxy in between must pass on the `Host` header and the path unchanged, or the store refuses the signature.
+- Rumbu calls it only in `rumbu probe`, whose `presign` check acts as a client. Run the probe where that address can be reached.
+- Clients send their files to it, so point it only at a host you control.
+
+Intake uploads and signed download URLs go through Rumbu and need none of this.
+
+**Garage and presigned uploads.** Garage ignores `If-None-Match`, so one presigned PUT URL would take a second upload and replace whatever is at the key by then. Rumbu therefore answers `501 capability_not_supported` to `presign/put` on a store without `conditional_put`. Use a [multipart upload](uploads-and-downloads.md#presigned-uploads) there; it works for small files too, with one part. If you accept the risk, set `allow_reusable_upload_urls: true` for the store (`RUMBU_STORES__<NAME>__ALLOW_REUSABLE_UPLOAD_URLS`).
 
 A direct upload must be finished within the life of its token: every part and the `complete` call. Without a class, a private upload counts as `pii` and has at most 15 minutes. For a large file on a slow line, set `classification` to `none` or `internal`, where that is true of the file, and ask for a longer `ttl_seconds` (at most 24 hours).
 
@@ -379,9 +397,9 @@ RUMBU_TOKENS__CORS_ORIGINS=https://app.example.com,https://admin.example.com
 
 This is the form that the R2 dashboard and the S3 console take. With the AWS CLI, wrap it as `{"CORSRules": [...]}` and run `aws s3api put-bucket-cors --bucket <bucket> --cors-configuration file://cors.json`, with `--endpoint-url` for another provider. The headers are written out because not every provider documents wildcards there. Rumbu's tests do not cover the CORS setup of a real bucket, so try one upload from your page.
 
-- **On garage the upload URL works more than once.** See [Presigned uploads](uploads-and-downloads.md#presigned-uploads).
+- **On garage use multipart uploads.** A single presigned PUT is off there ([why](#presigned-urls)).
 - **A CORS rule is not access control.** It only tells browsers which pages may read the answers. The signature decides what a request may do.
-- **The browser must reach the bucket's address.** A presigned URL starts with the store's `endpoint`. If that is an internal host name, use intake tokens and signed links instead: they go through Rumbu.
+- **The browser must reach the bucket's address.** If the store's `endpoint` is an internal host name, set [`presign_endpoint`](#presigned-urls), or use intake tokens and signed links: they go through Rumbu.
 - **A strict `Content-Security-Policy` on your page** needs both hosts in `connect-src`.
 
 ## Metrics

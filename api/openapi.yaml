@@ -657,13 +657,15 @@ paths:
         Refused with `409 presign_not_allowed` for a `sensitive` object and where a matching rule has
         `presign_direct: false` (ADR 0001 section 3, R33). A provider preset that lacks presign is
         `501 capability_not_supported`, and so is a `public` upload on a store without a conditional server-side copy,
-        which `complete` needs. A size over a rule's `max_bytes`, or over 5 GiB, is `413 payload_too_large`. A
+        which `complete` needs. So is every presigned PUT on a store without conditional writes, such as Garage: one
+        URL would take more than one upload there. Use `createMultipart`, for which one part is enough, or allow it
+        with the store setting `allow_reusable_upload_urls` (R213). A size over a rule's `max_bytes`, or over 5 GiB, is `413 payload_too_large`. A
         `content_type` outside a rule's `allowed_types` is `415 unsupported_media_type`.
 
         The URL and the token have one lifetime: 15 minutes unless `ttl_seconds` is given, and never more than the
         rules and the class allow. The class is the one the object has while it is private, so an upload with no class
-        counts as `pii`. The PUT and `complete` must both happen within it. The URL starts with the store's configured
-        endpoint.
+        counts as `pii`. The PUT and `complete` must both happen within it. The URL starts with the store's
+        `presign_endpoint`, or with its `endpoint` where none is set.
       security:
         - apiKey: [objects:write]
       parameters:
