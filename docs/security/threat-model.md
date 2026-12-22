@@ -66,7 +66,7 @@ Proxies and CDNs in front of Rumbu sit on B1, B5 and B7. Their effect on keys is
 | B1-9 | I | Download XSS from an uploaded file | `attachment` by default, `nosniff`, sandboxing CSP, never inline HTML or SVG (plan v0.1 blockers; ADR 0001 s3) | alpha.3 |
 | B1-10 | I | Caller who cannot read an object copies it somewhere readable (publishing what it cannot read) | Copy and move need `objects:read` on the source (owner decision 2026-12-09; API README call 1). Copy and move do not carry `rumbu-key: generated`, so a copy cannot unlock public PII under a readable key (ADR 0009 s5) | alpha.2 (flow); class rules alpha.3 |
 | B1-11 | I | Access state of an object is read without `objects:read` | `include=access` and every read operation need `objects:read` (API README call 1) | alpha.3 |
-| B1-12 | D | Large or slow uploads exhaust memory | 8 MiB parts, 64 MiB shared budget, at most 16 concurrent part-uploading requests, `503 budget_exhausted` after 1 s, per-part read deadline of 60 s with `408 client_timeout`, broken body aborts the multipart upload (ADR 0013; S5) | alpha.1 |
+| B1-12 | D | Large or slow uploads exhaust memory | 8 MiB parts, 64 MiB shared budget, at most 16 concurrent part-uploading requests, `503 budget_exhausted` after 1 s, per-part read deadline of 60 s with `408 client_timeout`, broken body aborts the multipart upload (ADR 0013; S5). From beta.1 also 30 s for a JSON body and 5 s for a body that no route reads (R211) | alpha.1 |
 | B1-13 | D | Fan-out and bodies: batch delete, form fields, `bound_meta`, cursor | 1,000 keys per batch; form fields 64 KiB total; one file per form; `bound_meta` 1 KB; cursor 4 KiB (API README call 12; ADR 0013 s5; ADR 0012 s4; ADR 0014 s2) | alpha.2 |
 | B1-14 | D | Request flood on authenticated routes | Not mitigated before `0.5.0-beta.1` (U2) | 0.5.0-beta.1 |
 | B1-15 | E | Key with `objects:write` publishes a file | Asking `public` above the rule default needs `access:write` (ADR 0010 s6, R26); `max_visibility` ceiling (`visibility_above_ceiling`); `pii` public only under a generated key, `sensitive` never | alpha.3 |
@@ -203,7 +203,7 @@ An intake token lets a public form put a file into private PII storage with no r
 
 | ID | Spike | Threat | Mitigation | Ships |
 | --- | --- | --- | --- | --- |
-| SP1 | S1 T10 | **`Content-Length` is unsigned.** A presigned PUT accepts a body longer than declared and keeps the first bytes (200 on garage, seaweedfs, aws and r2), so the URL does not bound object size | Size is enforced at `complete`: HEAD (multipart: sum `ListParts`), compare with `max_bytes` and the declared size and check the type. Over `max_bytes` is `413`, a differing size `422 upload_mismatch`, a bad type `415`; the object is deleted and no `object.created` is emitted. Until `complete`, the oversized object exists but is stamped `private` (ADR 0011 s5). Signing `Content-Length` was not tried | beta.1 |
+| SP1 | S1 T10 | **`Content-Length` is unsigned.** A presigned PUT accepts a body longer than declared and keeps the first bytes (200 on garage, seaweedfs, aws and r2), so the URL does not bound object size | Size is enforced at `complete`: HEAD (multipart: sum `ListParts`), compare with `max_bytes` and the declared size and check the first bytes against the type. Over `max_bytes` is `413`, a differing size `422 upload_mismatch`, bytes of another type `415`; the object is deleted and no `object.created` is emitted. Until `complete`, the oversized object exists but is stamped `private` (ADR 0011 s5). Signing `Content-Length` was not tried | beta.1 |
 | SP2 | S1 T1 to T12 | Forged `public`, ACL or grant headers on a presigned PUT | All rejected, nothing stored, on four targets; quarantine fallback for any target that fails T1 to T4, T6 or T7 (ADR 0011 s4). b2 and gcs not run | beta.1 |
 | SP3 | S1 T5 | Unsigned extra metadata riding on a presigned PUT | Rejected on all four targets; Rumbu additionally reads only its six names and ignores every other, including unknown `rumbu-*` (ADR 0009 s6) | alpha.3 |
 | SP4 | S2 C1 | **A provider puts visibility metadata on a 304** (aws and r2 do; garage and seaweedfs do not), so a relayed 304 would confirm an object exists and reveal its stamp | Rumbu never forwards `If-*`, so it never gets a backend 304 to relay, never reads metadata from a 304, and builds its own 304 only for a verified public object (ADR 0011 s6; ADR 0009 s6) | alpha.3 |
@@ -267,10 +267,12 @@ No record contained a mitigation for these when the model was drafted. The owner
 | U8 | **Versioned buckets.** A flip rewrites only the current version; old versions keep their old metadata and may stay reachable outside Rumbu; erasure on versioned buckets is v0.7 work. Nothing was run (S3 C5) | B3 | Medium | "unsupported" in the v0.1 guide until CP6 runs | Run CP6 on a versioned AWS bucket; until then say "unsupported" in the guide |
 | U9 | **Provider credential scope.** No record says which permissions Rumbu's credential needs, and `HeadBucket` under minimal permissions was not tested (ADR 0015 open question 2). An over-privileged credential widens B3-11 | B3 | Medium | v0.1 guide, with a minimal policy per provider, tested with `rumbu probe` | Publish a minimal policy per provider in the v0.1 guide and test `/ready` and `rumbu probe` under it |
 | U10 | **Transport from client to Rumbu.** No record requires TLS on Rumbu's listener, though API keys and tokens travel in headers and URLs. ADR 0004 asks for TLS on every hop only in the v0.7 HIPAA guide | B1, B5, B7 | Medium | v0.1 guide plus the alpha.1 startup warning | Document "terminate TLS in front of Rumbu" in v0.1; add a startup warning for a non-loopback plain-HTTP listener without an explicit setting (`server.allow_plain_http`). Recorded in [ADR 0015](../decisions/0015-config-health-capabilities.md) section 7 |
-| U11 | **A repeated `complete` can publish again.** `complete` is retryable and applies the token's `vis` each time (ADR 0011 s5). If someone sets a completed upload back to `private`, the holder of a token minted with `vis: public` can make it public again until the token expires. Without stored state Rumbu cannot tell a retry from a replay. Found while planning Phase 4 (2026-12-22) | B2, B7 | Low | beta.1 | None yet. The effect is limited to an object that token uploaded, to a visibility its minter was allowed to ask for, and to the token's life. To revoke sooner, delete the object, or remove the signing key |
+| U11 | **A repeated `complete` can publish again.** `complete` is retryable and applies the token's `vis` each time (ADR 0011 s5). If someone sets a completed upload back to `private`, the holder of a token minted with `vis: public` can make it public again until the token expires. The reverse holds too: a repeat with a `private` token makes a file private that someone published since. Without stored state Rumbu cannot tell a retry from a replay. Found while planning Phase 4 (2026-12-22) | B2, B7 | Low | beta.1 | None yet. The effect is limited to an object that token uploaded, to a visibility its minter was allowed to ask for, and to the token's life. To revoke sooner, delete the object, or remove the signing key |
 | U12 | **A presigned GET outlives a change to its object.** The store answers it, so Rumbu cannot check the class again. If a file of a higher class replaces the object, or its class is raised, a URL minted while it was class `none` keeps reading that key until it expires (24 hours at most). A signed download URL does not have this gap: it is checked on every use (B2-9). Found while building Phase 4 (2026-12-22) | B2 | Medium | beta.1 | None yet. Use `mintDownloadUrl` where a key may later hold classified data, keep `ttl_seconds` short, set `presign_direct: false` on such prefixes, or lower the cap with `tokens.ttl_cap.none`. Deleting the object stops the URL; replacing it does not |
+| U13 | **A presigned PUT URL can be used again on a store without `conditional_put`** (garage; b2, gcs and custom have no presign by default). Without `If-None-Match` in the signature, the store takes a second upload through the same URL until it expires, also after `complete`. It replaces the object at the key, including a newer version the owner wrote. The replacement is stamped `private`, so unchecked bytes are never public, but the earlier file is lost. Found in the whole-branch review and reproduced on the in-memory store (2026-12-22) | B2 | Medium | beta.1 | None yet. Stated in the client guide and the upgrade note: short lifetimes, and no reuse of a key before the URL has expired. `presign: false` for the store, or `presign_direct: false` for a prefix, removes it |
+| U14 | **Two access changes at the same moment: the last one wins.** A visibility or class change is a HEAD and a copy onto itself, conditional on the ETag (ADR 0011 s2). Changing metadata does not change the ETag of a single PUT on the providers tested, so a change that lands between the two is overwritten. A class raised in that moment can be lost, and with `complete` or an access PATCH the file can become public. In the same gap `complete` can delete a file that another writer just put at the key, because the store has no conditional delete. The gap is one round trip. The access PATCH has had it since alpha.3. Found in the whole-branch review (2026-12-22) | B2, B3 | Medium | beta.1 | None yet. `complete` looks again after it has read the file (R209), which closed the longer gap. Read the access state back after raising a class while uploads are in progress. Closing it for good needs stored state |
 
-Count: 12. U1 to U10 were adopted on 2026-12-09; U11 and U12 were added on 2026-12-22 and have no adopted decision.
+Count: 14. U1 to U10 were adopted on 2026-12-09; U11 to U14 were added on 2026-12-22 and have no adopted decision.
 
 ## 10. My calls (open to the owner's veto)
 
@@ -447,7 +449,7 @@ The local figures vary between runs by more than the gap between private and mis
 
 Each beta.1 mitigation maps to the tests that prove it, named as in section 13. `browser.*` is the browser test (`cmd/rumbu`, build tag `browser`), which runs a real Chrome against Rumbu on its in-memory store.
 
-> **Not yet proven on a real provider.** The compat cases marked † are written and pass against a stand-in for a store, not against Garage, SeaweedFS, AWS, R2 or B2. What stands for the real providers until then is spike S1, which ran the tampering cases on garage, seaweedfs, aws and r2 in Phase 0. The release waits for these runs (delivery plan, Phase 4 gate).
+> **Not yet proven on a real provider.** The compat cases marked † are written and passed against a stand-in for a store on the developer's machine, which is not in the repository. They have not run against Garage, SeaweedFS, AWS, R2 or B2. What stands for the real providers until then is spike S1, which ran the tampering cases on garage, seaweedfs, aws and r2 in Phase 0. The release waits for these runs (delivery plan, Phase 4 gate).
 
 ### Presigned URLs (B2)
 
@@ -462,14 +464,15 @@ Each beta.1 mitigation maps to the tests that prove it, named as in section 13. 
 | B2-8 | `httpapi.TestCompleteChecks` (an oversized file is deleted); `sweeper.TestSweepByAge`, `cmd.TestServeSweeps`. An uncompleted single PUT is U3, open |
 | B2-9 | `token.TestAllows`; `httpapi.TestCompleteAfterRuleTightened`, `httpapi.TestCompleteAfterClassRaised`, `httpapi.TestRedeemAfterClassRaised`, `httpapi.TestRedeemAfterRuleTightened`, `httpapi.TestIntakeAfterRuleTightened`, `httpapi.TestMultipartAfterRuleChange` |
 | B2-10 | `httpapi.TestCompleteVisibilityNowIllegal` |
-| B2-11 | `httpapi.TestCompleteSwappedFile`, `httpapi.TestCompleteKeepsChanging` |
+| B2-11 | `httpapi.TestCompleteSwappedFile`, `httpapi.TestCompleteKeepsChanging`, `httpapi.TestCompleteSeesChangeDuringRead` (a class raised, or another writer's file, while `complete` reads), `httpapi.TestCompleteAfterTypeChanged` (a repeat does not delete a file whose type was corrected). The last round trip is U14, open |
 | B2-12 | `httpapi.TestCompleteMultipartWrongParts`, `httpapi.TestCompleteMultipartList`, `httpapi.TestCompleteMultipartForeignObject`; `HTTP-MULTIPART` † |
 
 ### Provider (B3)
 
 | ID | Test(s) |
 | --- | --- |
-| B3-12 | `sweeper.TestSweepByAge`, `sweeper.TestSweepSkips` (no date, a key Rumbu does not accept), `sweeper.TestSweepGivesUp`, `sweeper.TestSweepAlreadyGone`, `sweeper.TestSweepEndlessListing`; `cmd.TestServeSweeps`. Another tool's old upload is aborted by design; the [upgrade note](../upgrade/0.1.0-beta.1.md) says so first |
+| B3-12 | `sweeper.TestSweepByAge`, `sweeper.TestSweepSkips` (no date, a key Rumbu does not accept), `sweeper.TestSweepGivesUp`, `sweeper.TestSweepPassesStuckUploads`, `sweeper.TestSweepAlreadyGone`, `sweeper.TestSweepEndlessListing`; `cmd.TestServeSweeps`. Another tool's old upload is aborted by design; the [upgrade note](../upgrade/0.1.0-beta.1.md) says so first |
+| B1-12, B5 (slow bodies) | `httpapi.TestUnsentBody` (no route waits longer than its limit, and none holds a store connection meanwhile), `httpapi.TestBodyLimitIsLifted` (a long download is not cut off), `httpapi.TestStrayBodyTooLarge` |
 | B3-6, B4-6 | `config.TestExpandedValuesNeverShown`, `config.TestExpandedFilePathNotShown`, `config.TestExpandedValueInWarning` (a secret that `${VAR}` brings into any setting appears in no error or warning) |
 
 ### Token holders (B7)
@@ -492,7 +495,7 @@ Each beta.1 mitigation maps to the tests that prove it, named as in section 13. 
 | --- | --- |
 | I-1 | `httpapi.TestMintUploadTokenLifetime`, `httpapi.TestIntakeTokenErrors` |
 | I-2, I-10, I-11 | `httpapi.TestIntakeForm`, `httpapi.TestIntakeClass`, `httpapi.TestIntakeAfterRuleTightened`; `browser.TestBrowser` (a form that asks for `public` and another prefix gets neither) |
-| I-3 | `httpapi.TestIntakeContentChecks` |
+| I-3 | `httpapi.TestIntakeContentChecks`; `sniff.TestAgrees` |
 | I-4, I-6 | `httpapi.TestIntakeRaw` |
 | I-5, I-7 | `httpapi.TestReceiptGrantsNothing`; `browser.TestBrowser` (the page that uploaded cannot open the file with the token or the receipt); `HTTP-INTAKE` † |
 | I-8 | `httpapi.TestIntakeRateLimits`, `httpapi.TestIntakeMultipartAborts` |
@@ -504,4 +507,4 @@ Each beta.1 mitigation maps to the tests that prove it, named as in section 13. 
 
 ### Open after beta.1
 
-U2 (no limit on the API-key routes), U3 (an uncompleted single PUT), U6, U7, U8, U9, U11 (a repeated `complete` publishes again) and U12 (a presigned GET outlives a change to its object).
+U2 (no limit on the API-key routes), U3 (an uncompleted single PUT), U6, U7, U8, U9, U11 (a repeated `complete` publishes again), U12 (a presigned GET outlives a change to its object), U13 (a presigned PUT works more than once on garage) and U14 (two access changes at the same moment).

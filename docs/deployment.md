@@ -122,7 +122,7 @@ stores:
 - **Matching.** `*` matches one segment. A trailing `**` matches one or more segments, so `public/**` matches `public/` and `public/a/b` but not `public`. Any other `**` matches zero or more. Rule order never matters.
 - **Combining.** `visibility` comes from the most specific matching rule. `classification` is the highest of all matching rules and never goes down. The other settings are ceilings: the strictest matching rule wins. Two equally specific rules that disagree on `visibility` refuse startup and the message names both. [ADR 0010](decisions/0010-rule-semantics.md) has the rules and worked examples.
 - **`allowed_types`** compares the media type without parameters, lowercased. A type is allowed when every matching rule's list allows it. Two overlapping rules whose lists share no type log a startup warning (only pairs are checked).
-- **Where the ceilings apply:** `max_visibility` (writes, flips, `complete` and the public route), `public_cache_ttl` (the public route), `presign_direct` (presigned uploads and downloads), `signed_url_max_ttl` (every link, token and presigned URL, at least `1s`), and `max_bytes` and `allowed_types` (the proxy PUT, `createObject`, the destination of a copy or move, the `content_type` of a metadata PATCH, and every upload through a token). A rule that became stricter also applies to tokens that were minted before. A refusal by a rule writes a `policy.deny` audit line.
+- **Where the ceilings apply:** `max_visibility` (writes, flips, `complete` and the public route), `public_cache_ttl` (the public route), `presign_direct` (presigned uploads and downloads), `signed_url_max_ttl` (every link, token and presigned URL, at least `1s`), and `max_bytes` and `allowed_types` (the proxy PUT, `createObject`, the destination of a copy or move, the `content_type` of a metadata PATCH, and every upload through a token). A stricter `signed_url_max_ttl`, `max_bytes` or `allowed_types` also ends the links and tokens that no longer fit it (`401 token_invalid`, audited as `auth.fail`). `presign_direct: false` stops new presigned URLs, part URLs included; one that was already issued works until it expires, and its upload can still be completed. Every other refusal by a rule writes a `policy.deny` audit line.
 - **Who may publish.** Asking for `public` above the rule default needs the `access:write` scope; a rule whose default is `public` lets `objects:write` alone store public objects. The access PATCH always needs `access:write`. A `pii` object can be public only under a key Rumbu generated, and a `sensitive` object never.
 
 ### Bucket write access equals access-admin (U5)
@@ -291,8 +291,9 @@ From beta.1 Rumbu removes them itself: the sweeper lists the open multipart uplo
 
 - **At startup** Rumbu logs an INFO line `sweeping old multipart uploads, whoever started them` with the stores and the age. The first sweep starts within 5 minutes.
 - **What it leaves alone:** finished objects, uploads younger than the age, uploads the store lists without a date, and uploads whose key Rumbu does not accept. A single presigned PUT that was never completed is a finished object, `private`, and stays (R178).
-- **What you see:** each abort is an `upload.abort` audit line by `system`/`sweeper`. The metric `rumbu_sweeper_uploads_total` counts by store and result (`aborted`, `failed`, `skipped`). A sweep that fails logs a WARN `multipart sweep did not finish cleanly`, and the next one tries again.
+- **What you see:** each abort is an `upload.abort` audit line by `system`/`sweeper`. The metric `rumbu_sweeper_uploads_total` counts by store and result (`aborted`, `failed`, `skipped`). A sweep that fails logs a WARN `multipart sweep did not finish cleanly`. After 5 failed aborts in a row it stops, and the next sweep passes over those uploads and goes on behind them, up to 5 more at a time. When a sweep has reached the end, all of them are tried again (R210).
 - **Permissions:** on AWS the credential needs `s3:ListBucketMultipartUploads` on the bucket and `s3:AbortMultipartUpload` on its objects. Without them every sweep logs that WARN.
+- **Keys with control characters.** An open upload whose key holds a control character, started by another tool, can make the store's list of uploads unreadable. Listing objects has the same known limit on Garage, AWS and R2 ([ADR 0014](decisions/0014-listing.md), section 5); for uploads it has not been tested on a real store. Every sweep then logs that WARN and removes nothing until you abort that upload with another tool. Keep a lifecycle rule as well if other tools write such keys.
 - **Replicas** each sweep on their own. An upload that another replica aborted first is not an error.
 - With the sweeper off, add a bucket lifecycle rule with `AbortIncompleteMultipartUpload` set to 2 to 7 days. A shorter rule can end a direct upload whose token is still valid.
 
@@ -309,8 +310,8 @@ Each route has a deadline. A route that runs past it answers `503 backend_unavai
 | Name | Default | Applies to |
 | --- | --- | --- |
 | `LIST` | `30s` | `listObjects` |
-| `OBJECT` | `30s` | HEAD, DELETE and metadata PATCH |
-| `COPY` | `5m` | copy and move |
+| `OBJECT` | `30s` | HEAD, DELETE, metadata PATCH and the access GET; minting a link, token or presigned URL; starting and aborting a presigned multipart upload, and its part URLs |
+| `COPY` | `5m` | copy, move, the access PATCH and `complete` of a presigned upload |
 | `BATCH_DELETE` | `2m` | batch delete |
 | `WRITE_IDLE` | `60s` | GET: the longest one write to the client may wait |
 
@@ -378,6 +379,7 @@ RUMBU_TOKENS__CORS_ORIGINS=https://app.example.com,https://admin.example.com
 
 This is the form that the R2 dashboard and the S3 console take. With the AWS CLI, wrap it as `{"CORSRules": [...]}` and run `aws s3api put-bucket-cors --bucket <bucket> --cors-configuration file://cors.json`, with `--endpoint-url` for another provider. The headers are written out because not every provider documents wildcards there. Rumbu's tests do not cover the CORS setup of a real bucket, so try one upload from your page.
 
+- **On garage the upload URL works more than once.** See [Presigned uploads](uploads-and-downloads.md#presigned-uploads).
 - **A CORS rule is not access control.** It only tells browsers which pages may read the answers. The signature decides what a request may do.
 - **The browser must reach the bucket's address.** A presigned URL starts with the store's `endpoint`. If that is an internal host name, use intake tokens and signed links instead: they go through Rumbu.
 - **A strict `Content-Security-Policy` on your page** needs both hosts in `connect-src`.

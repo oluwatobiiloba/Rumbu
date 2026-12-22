@@ -100,7 +100,7 @@ The size of a multipart part:
 | Unknown | 8 MiB | 10,000 parts, about 78 GiB |
 | Known | `ceil(size / 10,000)`, rounded up to a whole MiB, never below 8 MiB, never above 16 MiB | About 156 GiB |
 
-Above the largest size the answer is `413 payload_too_large`. For a known length this is answered at step 9, before any store call. For an unknown length it is answered when the 10,001st part would start, and the multipart upload is aborted. Larger objects need presigned multipart, which is not in alpha.3.
+Above the largest size the answer is `413 payload_too_large`. For a known length this is answered at step 9, before any store call. For an unknown length it is answered when the 10,001st part would start, and the multipart upload is aborted. Larger objects need a [presigned multipart upload](#presigned-uploads).
 
 Send `Content-Length` when you can: it raises the largest object from about 78 GiB to about 156 GiB, and it rejects an object that is too large before any store call.
 
@@ -151,6 +151,8 @@ A **per-part read deadline** (`PART_READ_TIMEOUT`, 60 s by default) is set on th
 | Sends a part slower than the deadline | `408 client_timeout`, with `Connection: close`. The multipart upload is aborted. A `object.write` audit line with `outcome: error` is written |
 | Disconnects, resets the connection, or sends fewer bytes than its `Content-Length` | Nothing: Rumbu has no one to answer. The access log and metrics show status `499`. The upload is aborted. No audit line is written |
 | Sends a malformed body (a bad chunk, a broken form) | `400 invalid_request`. The upload is aborted. No audit line |
+
+**Other requests.** A JSON body must arrive within 30 seconds, whatever its size. A request that takes no body, such as a `GET`, should not announce one: Rumbu waits 5 seconds for it before it does anything else, and refuses more than 256 KiB with `413`. Both answer `408 client_timeout`. These limits are fixed.
 
 If the server cannot set a read deadline, Rumbu logs one WARN, `read deadline unsupported; slow uploads are not cut off`, and the body is read with no time limit.
 
@@ -440,7 +442,7 @@ const receipt = await r.json(); // {object_id, sha256, size_bytes, classificatio
 
 The client sends the file to the store and then tells Rumbu. Until that last step the file is `private`, whatever was asked for, and nothing has checked it.
 
-1. **Your server** calls `POST /v1/stores/{store}/presign/put` with `{"key":"media/clip.mp4","content_type":"video/mp4","size":73400320,"visibility":"public"}` and gets `url`, `headers`, `upload_token` and `expires_at`. The key must be new, else `409 object_exists`.
+1. **Your server** calls `POST /v1/stores/{store}/presign/put` with `{"key":"media/clip.mp4","content_type":"video/mp4","size":73400320,"visibility":"public"}` and gets `url`, `headers`, `upload_token` and `expires_at`. The key must be new, else `409 object_exists`. Asking for `public` needs the `access:write` scope, unless a rule makes the prefix public.
 2. **The client** sends the file with exactly those headers. They are signed, so a changed or missing one is refused by the store.
 3. **The client** calls `POST /v1/u/{upload_token}/complete` and gets the object's `ObjectInfo`.
 
@@ -450,7 +452,12 @@ if (!put.ok) throw new Error(`upload: ${put.status}`);
 const done = await fetch(`https://rumbu.example.internal/v1/u/${p.upload_token}/complete`, { method: "POST" });
 ```
 
-All three steps must finish before `expires_at`. `complete` checks the size and the type, and only then makes a public file public. A file that fails (`413`, `415` or `422`) is deleted. `complete` can be called again after a lost answer.
+All three steps must finish before `expires_at`. `complete` checks the size and the type, and only then makes a public file public. A file that fails is deleted (`413`, `415`, or `422` for another size). `complete` can be called again after a lost answer. If the file at the key is no longer the one that was sent, because someone replaced it or changed its content type, the answer is `422` and nothing is touched.
+
+**Two things a token holder can do until it expires:**
+
+- **Publish again.** Each `complete` applies the visibility that was asked for. If you set a finished public file back to `private`, the holder can make it public again. Delete the file to prevent that.
+- **Send the file again, on a store without `conditional_put`** (garage, or custom with `presign` switched on). The same URL replaces whatever is at the key by then, also after `complete` and also a newer version of your own. The new file is `private` and unchecked until the next `complete`. aws, r2 and seaweedfs refuse the second upload with `412`. Give out short lifetimes, and do not reuse the key until the URL has expired.
 
 An upload that never reaches `complete` stays in the bucket as a private file, and nobody is told. Rumbu does not remove it. Set `size` when you know it, so that a cut-off file is noticed.
 
@@ -479,8 +486,11 @@ The lifetime is short for a large file: an upload with no class counts as `pii` 
 | `401 token_revoked` | Its signing key was removed | Same |
 | `401 token_invalid` | Damaged, or no longer allowed by the file's class or the rules | Same; if it repeats, look at the rules |
 | `409 copy_conflict` | The file kept changing while `complete` ran | Call `complete` again |
-| `409 visibility_above_ceiling` and other `409`s of `complete` | The rules no longer allow it to be public | The file is stored and stays `private` |
-| `413`, `415`, `422` | Too large, of a wrong type, or not what was declared | Start again with a new token |
+| `409 write_conflict` from `complete` | Another file was at the key for a moment. Nothing was stored, and the upload is still open | Call `complete` again |
+| `409 visibility_above_ceiling`, `sensitive_cannot_be_public` or `public_pii_needs_opaque_key` from `complete` | The rules no longer allow it to be public | The file is stored and stays `private` |
+| `400 invalid_request` from `complete` | The list of parts is not right. The upload is still open | Send the full list |
+| `413`, `415`, `422` | Too large, of a wrong type, or not what was declared | Start again with a new token. After a `422` to a repeated `complete`, look at the file first: it may be finished and changed since |
+| `408 client_timeout` | The request body did not arrive in time | Repeat the request |
 | `429` with `Retry-After` | Over the rate limit | Wait and repeat |
 
 ### Audit

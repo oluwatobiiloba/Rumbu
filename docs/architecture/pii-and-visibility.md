@@ -26,7 +26,7 @@ A fresh Rumbu install treats every private file as PII and every public file as 
 
 | | `none` / `internal` | `pii` | `sensitive` |
 | --- | --- | --- | --- |
-| **Private** | Proxy GET, service-signed URL or provider-presigned GET; keys HMAC-hashed in logs for both; reads of `internal` audited | **The default for any unclassified private object.** Proxy GET or service-signed URL only; reads audited; keys HMAC-hashed in logs; `attachment`, `no-store`; presigned PUT allowed | As `pii`, plus no presigned PUT and a shorter maximum link lifetime |
+| **Private** | Proxy GET or service-signed URL, and a provider-presigned GET for `none` only (R199); keys HMAC-hashed in logs for both; reads of `internal` audited | **The default for any unclassified private object.** Proxy GET or service-signed URL only; reads audited; keys HMAC-hashed in logs; `attachment`, `no-store`; presigned PUT allowed | As `pii`, plus no presigned PUT and a shorter maximum link lifetime |
 | **Public** | **The default for any unclassified public object.** Served on the public route with safe-serving headers. `no-store` unless a rule sets `public_cache_ttl`; then `public, max-age` for class `none` (shared caches may keep it) and `private, max-age` for `internal`. Public `internal` reads are audited | Allowed **only under a generated key**, otherwise `409 public_pii_needs_opaque_key`. Served with `noindex`, `no-referrer`, `no-store` (or `private, max-age` from a `public_cache_ttl` of at most 1 hour); inline only for PNG, JPEG, WebP and GIF; every read that returns a body is audited (R172) | Never; returns `409` |
 
 **The public route serves only objects stamped `rumbu-visibility: public`.**
