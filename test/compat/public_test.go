@@ -526,17 +526,18 @@ func httpPubCopy(t *testing.T, e *httpEnv) {
 	e.want(t, "GET of the moved source", e.call(t, http.MethodGet, e.objectPath(base+"move-src"), nil, nil), http.StatusNotFound)
 }
 
-// httpZero1 is ADR 0001's zero-rules case 1: no provider-presigned GET exists,
+// httpZero1 is ADR 0001's zero-rules case 1: no provider-presigned GET is given,
 // a private read is audited as class pii, and the key is hashed in the logs.
 func httpZero1(t *testing.T, e *httpEnv) {
 	name := "zero1-" + newUUID(t)
 	k := testKey(t, name)
-	r := e.callRaw(t, http.MethodPost, "/v1/stores/"+e.target+"/presign/get", jsonHdr, e.jsonBody(t, map[string]string{"key": k}))
-	if r.status != http.StatusNotFound {
-		t.Errorf("POST presign/get: status %d, want 404 (the route does not exist)", r.status)
-	}
-
 	e.put(t, k, "text/plain", "private read")
+	r := e.presign(t, "get", map[string]any{"key": k})
+	if hasFlag(e.target, "presign") {
+		e.wantProblem(t, "presign get", r, http.StatusConflict, "presign_not_allowed")
+	} else {
+		e.wantProblem(t, "presign get", r, http.StatusNotImplemented, "capability_not_supported")
+	}
 	e.getBody(t, k)
 	ref := e.srv.logRef(e.target, k)
 	var line map[string]any
@@ -565,30 +566,6 @@ func httpZero1(t *testing.T, e *httpEnv) {
 			t.Errorf("the key's name is in the server's %s", stream)
 		}
 	}
-}
-
-// callRaw is call without the contract check, for a route the contract lists
-// but this build does not serve.
-func (e *httpEnv) callRaw(t *testing.T, method, target string, hdr map[string]string, body []byte) apiResp {
-	t.Helper()
-	req, err := http.NewRequest(method, e.srv.base+target, bytes.NewReader(body))
-	if err != nil {
-		t.Fatalf("request: %v", err)
-	}
-	req.Header.Set("Authorization", "Bearer "+e.srv.fullKey)
-	for n, v := range hdr {
-		req.Header.Set(n, v)
-	}
-	resp, err := httpClient.Do(req)
-	if err != nil {
-		t.Fatalf("%s: transport error", method)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	data, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatalf("%s: reading the response: %v", method, err)
-	}
-	return apiResp{resp.StatusCode, resp.Header, data}
 }
 
 // httpFlipKeep is ADR 0009 verification 6: a visibility flip on an object
@@ -804,7 +781,8 @@ func httpCanary(t *testing.T, e *httpEnv) {
 	add("access GET", e.call(t, http.MethodGet, e.accessPath(k), nil, nil), false, false)
 	add("GET on an unknown store", e.call(t, http.MethodGet, "/v1/stores/nostore/objects/"+url.PathEscape(k), nil, nil), false, false)
 	add("GET with a bad key", e.callAs(t, "rbk_notakey", http.MethodGet, obj, nil, nil), false, false)
-	add("presign get", e.callRaw(t, http.MethodPost, "/v1/stores/"+e.target+"/presign/get", jsonHdr, e.jsonBody(t, map[string]string{"key": k})), false, false)
+	add("presign get", e.presign(t, "get", map[string]any{"key": k}), false, false)
+	add("presign put", e.presign(t, "put", map[string]any{"key": k}), false, false)
 	add("public GET of a private object", e.pub(t, k, nil), false, false)
 	add("public ranged GET of a private object", e.pub(t, k, map[string]string{"Range": "bytes=0-0"}), false, false)
 	add("list with a bad cursor", e.call(t, http.MethodGet, e.objects()+"?cursor=garbage&prefix="+url.QueryEscape(dir), nil, nil), false, false)

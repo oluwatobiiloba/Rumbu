@@ -398,6 +398,7 @@ func TestHTTP(t *testing.T) {
 		{"HTTP-CANARY", "", httpCanary},
 		{"HTTP-SIGNED-GET", "", httpSignedGet},
 		{"HTTP-INTAKE", "", httpIntake},
+		{"HTTP-DIRECT", "presign", httpDirect},
 		{"PUB-TIMING", "", pubTiming},
 	}
 	for _, target := range targetList(t) {

@@ -169,12 +169,19 @@ func hasCap(c backend.Capabilities, flag string) bool {
 		return c.CopyReplaceMetadata
 	case "ConditionalCopy":
 		return c.ConditionalCopy
+	case "Presign":
+		return c.Presign
 	}
 	return false
 }
 
 // problemFor maps a service error to its problem code and a fixed detail.
 func problemFor(err error) (Code, string) {
+	var kept *transfer.KeptPrivateError
+	if errors.As(err, &kept) {
+		c, detail := problemFor(kept.Err)
+		return c, detail + " The object was kept private."
+	}
 	switch {
 	case errors.Is(err, access.ErrAccessWriteNeeded):
 		return CodeScopeMissing, "The API key lacks the access:write scope."
@@ -190,7 +197,11 @@ func problemFor(err error) (Code, string) {
 		return CodePayloadTooLarge, "The body is larger than this store's rules allow."
 	case errors.Is(err, access.ErrTypeNotAllowed):
 		return CodeUnsupportedMediaType, "This store's rules do not allow that content type."
-	case errors.Is(err, errTypeMismatch):
+	case errors.Is(err, access.ErrPresignNotAllowed):
+		return CodePresignNotAllowed, "The rules or the object's class do not allow a direct transfer."
+	case errors.Is(err, transfer.ErrUploadMismatch):
+		return CodeUploadMismatch, "The stored object is not the one this token describes."
+	case errors.Is(err, transfer.ErrTypeMismatch):
 		return CodeUnsupportedMediaType, "The file's content does not match its declared type."
 	case errors.Is(err, transfer.ErrBudgetExhausted):
 		return CodeBudgetExhausted, "The upload buffer is full. Retry shortly."
@@ -263,7 +274,7 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, o *objReq, event s
 		return
 	case status >= 500 && (r.Method == http.MethodHead || event == ""):
 		// HEAD and the access GET (no event) are never audited (plan C8, C9).
-	case status >= 500, upload && (code == CodeClientTimeout || code == CodePayloadTooLarge || code == CodeWriteConflict):
+	case status >= 500, upload && (code == CodeClientTimeout || code == CodePayloadTooLarge || code == CodeWriteConflict || code == CodeUploadMismatch):
 		s.audit.Emit(s.objRecord(r, o, event, audit.OutcomeError, string(code)))
 	}
 	switch {
@@ -285,12 +296,12 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, o *objReq, event s
 }
 
 // isPolicyDeny reports a request refused by an access rule or by the limits of
-// an intake token, which is audited as policy.deny (C8).
+// an upload token, which is audited as policy.deny (C8).
 func isPolicyDeny(err error) bool {
 	for _, target := range []error{
 		access.ErrAccessWriteNeeded, access.ErrVisibilityAboveCeiling, access.ErrClassCannotBeLowered,
 		access.ErrSensitiveCannotBePublic, access.ErrPublicPIINeedsOpaqueKey,
-		access.ErrAboveMaxBytes, access.ErrTypeNotAllowed, errTypeMismatch,
+		access.ErrAboveMaxBytes, access.ErrTypeNotAllowed, access.ErrPresignNotAllowed, transfer.ErrTypeMismatch,
 	} {
 		if errors.Is(err, target) {
 			return true

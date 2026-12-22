@@ -9,7 +9,7 @@ import (
 // Code is a problem code from the ADR 0017 section 3 catalogue.
 type Code string
 
-// The 34 codes of the v0.1 catalogue (33 plus write_conflict, R159). A code never changes status or meaning.
+// The 35 codes of the v0.1 catalogue (33 plus write_conflict, R159, and object_exists, R185). A code never changes status or meaning.
 const (
 	CodeInvalidKey              Code = "invalid_key"
 	CodeReservedPrefix          Code = "reserved_prefix"
@@ -45,6 +45,7 @@ const (
 	CodePresignNotAllowed       Code = "presign_not_allowed"
 	CodeInvalidRequest          Code = "invalid_request"
 	CodeWriteConflict           Code = "write_conflict"
+	CodeObjectExists            Code = "object_exists"
 )
 
 // catalogue maps every code to its HTTP status and fixed title. A code that
@@ -87,6 +88,7 @@ var catalogue = map[Code]struct {
 	CodePresignNotAllowed:       {409, "Presign not allowed"},
 	CodeInvalidRequest:          {400, "Invalid request"},
 	CodeWriteConflict:           {409, "Write conflict"},
+	CodeObjectExists:            {409, "Object already exists"},
 }
 
 // problem is the wire body (ADR 0017 section 2). Field order is member order;

@@ -36,37 +36,45 @@ func (s *Service) SetAccess(ctx context.Context, be backend.Backend, pol *access
 		if seen.Meta.ID == "" { // a retry may find the object rewritten; the first sight names it.
 			seen = AccessResult{Meta: existing}
 		}
-		meta, eff, err := pol.DecideFlip(k, existing, c)
-		if err != nil {
-			return false, err
-		}
-		if meta == existing {
-			res = AccessResult{Info: info, Meta: meta, Eff: eff}
-			return false, nil
-		}
-		// Only a change copies, so only a change needs the size to fit (C9).
-		if info.Size > s.l.MaxSingleCopy {
-			return false, ErrRequiresIndex
-		}
-		if meta.ID == "" {
-			meta.ID = s.newID()
-		}
-		md := backend.Foreign(info.Metadata)
-		maps.Copy(md, meta.Encode())
-		if backend.MetadataSize(md) > backend.MaxMetadataBytes {
-			return false, ErrMetadataTooLarge
-		}
-		out, stale, err := copyOnce(ctx, be, s.b.h.PostWriteUnverified, k, k, info, backend.CopyOptions{
-			Headers: info.Headers(), Metadata: md, Preserve: info.Preserve,
-		})
-		if err != nil || stale {
-			return stale, err
-		}
-		res = AccessResult{Info: out, Meta: meta, Eff: eff, Changed: true}
-		return false, nil
+		var stale bool
+		res, stale, err = s.flip(ctx, be, pol, k, info, c)
+		return stale, err
 	})
 	if err != nil {
 		return seen, err
 	}
 	return res, nil
+}
+
+// flip applies c to the object that info describes. stale means the object is
+// no longer that one: nothing about it was decided and the caller must read it
+// again.
+func (s *Service) flip(ctx context.Context, be backend.Backend, pol *access.Policy, k key.Key, info backend.ObjectInfo, c access.AccessChange) (res AccessResult, stale bool, err error) {
+	existing := backend.DecodeMeta(info.Metadata)
+	meta, eff, err := pol.DecideFlip(k, existing, c)
+	if err != nil {
+		return AccessResult{}, false, err
+	}
+	if meta == existing {
+		return AccessResult{Info: info, Meta: meta, Eff: eff}, false, nil
+	}
+	// Only a change copies, so only a change needs the size to fit (C9).
+	if info.Size > s.l.MaxSingleCopy {
+		return AccessResult{}, false, ErrRequiresIndex
+	}
+	if meta.ID == "" {
+		meta.ID = s.newID()
+	}
+	md := backend.Foreign(info.Metadata)
+	maps.Copy(md, meta.Encode())
+	if backend.MetadataSize(md) > backend.MaxMetadataBytes {
+		return AccessResult{}, false, ErrMetadataTooLarge
+	}
+	out, stale, err := copyOnce(ctx, be, s.b.h.PostWriteUnverified, k, k, info, backend.CopyOptions{
+		Headers: info.Headers(), Metadata: md, Preserve: info.Preserve,
+	})
+	if err != nil || stale {
+		return AccessResult{}, stale, err
+	}
+	return AccessResult{Info: out, Meta: meta, Eff: eff, Changed: true}, false, nil
 }

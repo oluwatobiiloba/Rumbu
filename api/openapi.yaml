@@ -640,9 +640,19 @@ paths:
         `visibility` becomes the token's `vis` claim and is applied at `complete` (ADR 0011 section 5). The
         `access:write` check for a visibility above the rule default is made here, at mint.
 
+        The key must be new: one that holds an object is `409 object_exists` (R179, R185). Where the store honours it,
+        `If-None-Match: *` is signed in too, so a file that arrives in between is not replaced.
+
         Refused with `409 presign_not_allowed` for a `sensitive` object and where a matching rule has
         `presign_direct: false` (ADR 0001 section 3, R33). A provider preset that lacks presign is
-        `501 capability_not_supported`. A size over a rule's `max_bytes` is `413 payload_too_large`.
+        `501 capability_not_supported`, and so is a `public` upload on a store without a conditional server-side copy,
+        which `complete` needs. A size over a rule's `max_bytes`, or over 5 GiB, is `413 payload_too_large`. A
+        `content_type` outside a rule's `allowed_types` is `415 unsupported_media_type`.
+
+        The URL and the token have one lifetime: 15 minutes unless `ttl_seconds` is given, and never more than the
+        rules and the class allow. The class is the one the object has while it is private, so an upload with no class
+        counts as `pii`. The PUT and `complete` must both happen within it. The URL starts with the store's configured
+        endpoint.
       security:
         - apiKey: [objects:write]
       parameters:
@@ -664,6 +674,7 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
         '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
         '501': {$ref: '#/components/responses/NotImplemented'}
@@ -676,9 +687,13 @@ paths:
       tags: [direct]
       summary: Presign a direct download from the bucket
       description: |
-        Returns a provider-presigned GET. Never issued for `pii` or `sensitive` objects, and a private object with no
-        explicit class is derived `pii` (ADR 0001 sections 2 and 3). Use `mintDownloadUrl` for those. A refusal is
+        Returns a provider-presigned GET. Issued only for an object of class `none`: the store answers the request, so
+        Rumbu cannot audit the read as it must for the other classes (ADR 0016 section 4, R199). A private object with
+        no explicit class is derived `pii` (ADR 0001 section 2). Use `mintDownloadUrl` for those. A refusal is
         `409 presign_not_allowed` (R33); a provider preset that lacks presign is `501 capability_not_supported`.
+
+        The store sends the `Content-Disposition` and `Cache-Control` that `getObject` would. The URL works until it
+        expires, also after the object is replaced or its class is raised; only deleting the object stops it.
       security:
         - apiKey: [objects:read]
       parameters:
@@ -699,6 +714,8 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
         '501': {$ref: '#/components/responses/NotImplemented'}
@@ -915,11 +932,15 @@ paths:
       summary: Finish a direct upload
       description: |
         Validates what landed, then applies the token's `vis` (ADR 0011 section 5). Token-authenticated. For a
-        multipart upload send `parts`; for a single presigned PUT send no body.
+        multipart upload send `parts`; for a single presigned PUT send no body (one that is sent is ignored).
 
         - A size over the token's `max_bytes` is `413 payload_too_large`, a size different from the declared size is
           `422 upload_mismatch`, a disallowed type is `415 unsupported_media_type`. In all three the object is deleted
           (or the multipart upload aborted) and no `object.created` is emitted.
+        - Where the rules limited the types at mint, the file's first 512 bytes must also agree with its type (`415`).
+        - An object at the key that this token did not upload is `422 upload_mismatch` and is left untouched (R188).
+        - A token over a limit that the rules or the object's class set since the mint is `401 token_invalid`. The
+          object stays `private`.
         - After those checks Rumbu re-evaluates the current rules. If the requested visibility is now illegal, the
           object is kept `private` and the answer is `409 public_pii_needs_opaque_key`,
           `409 sensitive_cannot_be_public` or `409 visibility_above_ceiling`, stating the object was kept private.
@@ -1390,6 +1411,7 @@ components:
             - presign_not_allowed
             - invalid_request
             - write_conflict
+            - object_exists
         detail:
           type: string
           description: |
@@ -1434,6 +1456,7 @@ components:
         presign_not_allowed: {status: [409], title: Presign not allowed}
         invalid_request: {status: [400], title: Invalid request}
         write_conflict: {status: [409], title: Write conflict}
+        object_exists: {status: [409], title: Object already exists}
       example:
         type: urn:rumbu:problem:scope_missing
         title: Scope missing
@@ -1611,7 +1634,11 @@ components:
         key:
           type: string
           description: A valid key (see the `Key` parameter). No trailing `/`.
-        content_type: {type: string}
+        content_type:
+          type: string
+          description: |
+            The stored type, `application/octet-stream` when left out. It is signed in its standard form, so send the
+            `content-type` that `headers` gives.
         size:
           type: integer
           format: int64
@@ -1870,7 +1897,7 @@ components:
     Conflict:
       description: |
         A 409 problem: `public_pii_needs_opaque_key`, `sensitive_cannot_be_public`, `class_cannot_be_lowered`,
-        `visibility_above_ceiling`, `copy_conflict`, `write_conflict` or `presign_not_allowed`.
+        `visibility_above_ceiling`, `copy_conflict`, `write_conflict`, `presign_not_allowed` or `object_exists`.
       headers:
         Cache-Control: {$ref: '#/components/headers/NoStore'}
       content:
@@ -1906,7 +1933,7 @@ components:
         application/problem+json:
           schema: {$ref: '#/components/schemas/Problem'}
     UnprocessableEntity:
-      description: '`422 upload_mismatch`. The stored size or stamped metadata differs from the token; the object is deleted.'
+      description: '`422 upload_mismatch`. The stored size or stamped metadata differs from the token, and the object is deleted; or the object is not the one the token uploaded, and it is left alone.'
       headers:
         Cache-Control: {$ref: '#/components/headers/NoStore'}
       content:

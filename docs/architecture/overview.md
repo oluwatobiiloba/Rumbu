@@ -197,18 +197,22 @@ sequenceDiagram
   participant B as Bucket
   A->>R: POST presign PUT (API key, scope objects:write)
   R->>R: access: refuse for sensitive or presign_direct false
-  R->>B: presign PutObject with rumbu-* headers signed in
+  R->>B: HeadObject: the key must be new (409 object_exists)
+  R->>R: presign PutObject with rumbu-* headers signed in, always private
   R-->>A: URL, required headers, signed upload token for complete
   A-->>W: URL and token
   W->>B: PUT bytes (tampered headers fail the signature, spike S1)
   W->>R: POST complete with the upload token
   R->>R: verify token (signature, expiry, key version)
-  R->>B: HeadObject, then a ranged GET of the first bytes
+  R->>B: HeadObject, then a ranged GET of the first bytes where the rules limit types
   R->>R: check size, sniffed MIME type and stamped metadata
-  alt mismatch
+  alt not the object this token uploaded
+    R-->>W: 422, nothing touched
+  else mismatch
     R->>B: delete the object
     R-->>W: 413 over max_bytes, 415 disallowed type, 422 size or metadata mismatch
   else valid
+    R->>B: only for public: copy onto itself, if the ETag is still the checked one
     R->>R: audit, emit object.created
     R-->>W: 200
   end

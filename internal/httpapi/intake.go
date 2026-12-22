@@ -10,8 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-chi/chi/v5"
-
 	"github.com/oluwatobiiloba/rumbu/internal/access"
 	"github.com/oluwatobiiloba/rumbu/internal/audit"
 	"github.com/oluwatobiiloba/rumbu/internal/auth"
@@ -21,9 +19,6 @@ import (
 	"github.com/oluwatobiiloba/rumbu/internal/token"
 	"github.com/oluwatobiiloba/rumbu/internal/transfer"
 )
-
-// errTypeMismatch means a file's first bytes are not of its declared type.
-var errTypeMismatch = errors.New("content does not match the declared type")
 
 // intakeWrite is the write an intake upload makes: private, under a generated
 // key, with the higher of the asked class and the rules' class.
@@ -213,20 +208,8 @@ func declaredType(v string) (string, error) {
 // nothing. As on /v1/d, a token that no longer fits the current rules is
 // refused, never trimmed; only the class may rise with them.
 func (s *server) intakeUpload(w http.ResponseWriter, r *http.Request) {
-	u, err := s.tokens.Ring.VerifyUpload(chi.URLParam(r, "token"))
-	actor := audit.Actor{Type: actorIntakeToken, ID: u.ID}
-	if u.Mode == token.Direct {
-		actor.Type = actorUploadToken
-		if err == nil {
-			err = token.ErrInvalid // it has its own routes.
-		}
-	}
-	if err != nil {
-		s.refuseToken(w, r, s.recordAs(r, actor, "", "", "", ""), tokenCode(err))
-		return
-	}
-	if !s.uploadLimiter.Allow(u.ID) {
-		writeProblem(w, r, CodeRateLimited, "Too many uploads with this token. Retry shortly.")
+	u, actor, ok := s.uploadToken(w, r, token.Intake)
+	if !ok {
 		return
 	}
 
@@ -293,7 +276,7 @@ func (s *server) storeIntake(w http.ResponseWriter, r *http.Request, o *objReq, 
 		MaxBytes: u.MaxBytes,
 		Head: func(head []byte) error {
 			if !sniff.Agrees(contentType, head) {
-				return errTypeMismatch
+				return transfer.ErrTypeMismatch
 			}
 			return nil
 		},

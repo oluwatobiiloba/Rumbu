@@ -156,6 +156,10 @@ The input classes most likely to hurt a user that no happy-path test reaches.
 | R196 | **Sniffing in practice.** `application/octet-stream` claims nothing; letters-only signatures do not count in a text file; HTML sent as `text/plain` is refused; only the media type and `charset` are stored. |
 | R197 | **Mint limits wider than the rules are refused,** and a file the token refuses is `policy.deny` by `intake_token`. |
 | R198 | **`object.created` is a log line from `httpapi`** until v0.4, when `internal/events` arrives. |
+| R199 | **A presigned GET is for class `none` only,** because the store answers it and Rumbu could not audit a read of `internal`. |
+| R200 | **A direct token carries its mint's limits,** and a stricter rule at `complete` refuses the token without deleting the file. |
+| R201 | **`complete` publishes with a conditional copy** of the object it checked; a public presigned PUT needs that capability at mint. |
+| R202 | **One lifetime for the URL and its token,** capped by the class the object has while it is private. |
 
 ---
 
@@ -242,12 +246,12 @@ The input classes most likely to hurt a user that no happy-path test reaches.
 
 **Files:** create `internal/transfer/direct.go`, `internal/httpapi/{presign,complete}.go`; modify ADR 0017 §3, `api/openapi.yaml`, `internal/access` (`CheckPresign`).
 
-- [ ] **Step 1: Failing tests**
-  - Refusals: GET for `pii` (explicit and derived) and `sensitive`; PUT for `sensitive`; `presign_direct: false`; no `presign` capability; an existing key `409 object_exists`; public `pii`.
+- [x] **Step 1: Failing tests**
+  - Refusals: GET for `pii` (explicit and derived), `sensitive` and, by R199, `internal`; PUT for `sensitive`; `presign_direct: false`; no `presign` capability; an existing key `409 object_exists`; public `pii`.
   - `Content-Type` is always signed, as `application/octet-stream` when none was given.
   - `complete`: size over `max_bytes` `413`, another size `422`, a bad type `415`, each deleting only its own object; `TestCompleteForeignObjectUntouched`; `vis` applied last; a visibility that became illegal keeps the object `private` with the matching `409`; `TestCompleteTwice`; `object.write` audited and `object.created` logged once per call that finishes.
-- [ ] **Step 2: Implement.** The mint resolves `vis` with `Policy.DecideWrite`, so a direct upload and a proxy PUT decide alike.
-- [ ] **Step 3:** Commit `feat(httpapi): presigned GET and PUT with a validating complete`.
+- [x] **Step 2: Implement.** The mint resolves `vis` with `Policy.DecideWrite`, so a direct upload and a proxy PUT decide alike. `complete` publishes only the object it checked (R201).
+- [x] **Step 3:** Commit `feat(httpapi): presigned GET and PUT with a validating complete`. The compat case `HTTP-DIRECT` (which covers the foreign object on Garage) needs containers and has not run yet.
 
 ### Task 7: Presigned multipart
 

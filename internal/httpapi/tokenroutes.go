@@ -6,6 +6,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+
 	"github.com/oluwatobiiloba/rumbu/internal/audit"
 	"github.com/oluwatobiiloba/rumbu/internal/ratelimit"
 	"github.com/oluwatobiiloba/rumbu/internal/token"
@@ -69,6 +71,34 @@ func (s *server) refuseToken(w http.ResponseWriter, r *http.Request, rec audit.R
 		detail = "The token has expired."
 	}
 	writeProblem(w, r, c, detail)
+}
+
+// uploadToken runs steps 2 to 4 of the token routes' check order for an upload
+// token: the token, its mode against the route's, and its rate limit. It
+// answers the refusal itself. A token that did not verify names nobody, so its
+// actor type is the route's.
+func (s *server) uploadToken(w http.ResponseWriter, r *http.Request, want token.Mode) (u token.Upload, actor audit.Actor, ok bool) {
+	u, err := s.tokens.Ring.VerifyUpload(chi.URLParam(r, "token"))
+	mode := u.Mode
+	if mode == 0 {
+		mode = want
+	}
+	actor = audit.Actor{Type: actorUploadToken, ID: u.ID}
+	if mode == token.Intake {
+		actor.Type = actorIntakeToken
+	}
+	if err == nil && mode != want {
+		err = token.ErrInvalid // it has its own routes.
+	}
+	if err != nil {
+		s.refuseToken(w, r, s.recordAs(r, actor, "", "", "", ""), tokenCode(err))
+		return token.Upload{}, actor, false
+	}
+	if !s.uploadLimiter.Allow(u.ID) {
+		writeProblem(w, r, CodeRateLimited, "Too many requests with this token. Retry shortly.")
+		return token.Upload{}, actor, false
+	}
+	return u, actor, true
 }
 
 const (

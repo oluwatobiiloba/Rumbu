@@ -137,13 +137,15 @@ func New(d Deps) http.Handler {
 	// credential. A preflight does no work, so it is not rate limited.
 	r.Group(func(r chi.Router) {
 		r.Use(s.cors)
-		const download, upload = "/v1/d/{token}", "/v1/u/{token}"
+		const download, upload, complete = "/v1/d/{token}", "/v1/u/{token}", "/v1/u/{token}/complete"
 		if len(d.Tokens.CORSOrigins) > 0 {
 			r.Options(download, preflight(http.MethodGet, "Range, If-Range"))
 			r.Options(upload, preflight(http.MethodPost, "Content-Type"))
+			r.Options(complete, preflight(http.MethodPost, "Content-Type"))
 		}
 		r.With(s.limitTokens).Get(download, s.getSignedDownload) // streams: WriteIdle bounds it, not a route timeout.
 		r.With(s.limitTokens).Post(upload, s.intakeUpload)       // streams: each part has a read deadline.
+		r.With(s.limitTokens, s.withTimeout("completeUpload", s.timeouts.Copy)).Post(complete, s.completeUpload)
 	})
 
 	r.Group(func(r chi.Router) {
@@ -163,6 +165,8 @@ func New(d Deps) http.Handler {
 		r.With(s.withTimeout("moveObject", s.timeouts.Copy)).Post("/v1/stores/{store}/move", s.moveObject)
 		r.With(s.withTimeout("mintUploadToken", s.timeouts.Object)).Post("/v1/stores/{store}/upload-tokens", s.mintUploadToken)
 		r.With(s.withTimeout("mintDownloadUrl", s.timeouts.Object)).Post("/v1/stores/{store}/download-urls", s.mintDownloadURL)
+		r.With(s.withTimeout("presignPut", s.timeouts.Object)).Post("/v1/stores/{store}/presign/put", s.presignPut)
+		r.With(s.withTimeout("presignGet", s.timeouts.Object)).Post("/v1/stores/{store}/presign/get", s.presignGet)
 		r.With(s.withTimeout("batchDeleteObjects", s.timeouts.BatchDelete)).Post("/v1/stores/{store}/batch-delete", s.batchDeleteObjects)
 	})
 	return r

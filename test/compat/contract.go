@@ -67,13 +67,19 @@ var keyPaths = []*regexp.Regexp{
 	regexp.MustCompile(`^(/v1/stores/[^/]+/objects/).+$`),
 	regexp.MustCompile(`^(/v1/stores/[^/]+/access/).+$`),
 	regexp.MustCompile(`^(/p/[^/]+/).+$`),
-	regexp.MustCompile(`^(/v1/d/).+$`), // keeps a token out of a failure message
-	regexp.MustCompile(`^(/v1/u/).+$`), // the same
+	regexp.MustCompile(`^(/v1/d/).+$`),    // keeps a token out of a failure message
+	regexp.MustCompile(`^(/v1/u/)[^/]+$`), // the same
 }
+
+// uploadStep is a step of a direct upload: the token is not the last segment.
+var uploadStep = regexp.MustCompile(`^(/v1/u/)[^/]+(/[a-z]+)$`)
 
 // rewriteKeyPath replaces the greedy key part of a path with one segment, as
 // the schema cannot express the key grammar.
 func rewriteKeyPath(p string) string {
+	if m := uploadStep.FindStringSubmatch(p); m != nil {
+		return m[1] + "k" + m[2]
+	}
 	for _, re := range keyPaths {
 		if m := re.FindStringSubmatch(p); m != nil {
 			return m[1] + "k"

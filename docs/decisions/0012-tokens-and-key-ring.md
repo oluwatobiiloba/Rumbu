@@ -54,6 +54,7 @@ On redemption Rumbu still HEADs the object (overview 3.2). It rejects the token 
 | `size` | The size declared at mint, when one was; `complete` compares it with the stored size (R184) |
 | `oid` | Direct tokens: the `rumbu-id` stamped on the upload, so `complete` can tell its own object from another writer's (R184, R188) |
 
+- **Direct tokens as built (2026-12-22, R200, R202).** `max_bytes` is always present: the lower of the rules' limit at mint and 5 GiB, the most one PUT may store. `types` holds the signed type when a rule sets `allowed_types`. The lifetime is capped by the class the object has while it is `private`, so an upload with no class gets the `pii` cap even when `vis` is `public`.
 - `jti` is not checked against any store in stateless mode, so a leaked token can be replayed until it expires, within its limits ([ADR 0003](0003-write-only-intake-and-redacted-copies.md)). `max_uses` needs an index and gives `400 requires_index` without one ([ADR 0017](0017-state-rule-and-errors.md)).
 - `bound_meta` over 1 KB is refused at mint time with `400 bound_meta_too_large` ([ADR 0017](0017-state-rule-and-errors.md)).
 - A token whose `mode` is `intake` forces `private`, a generated key and a receipt-only response, per ADR 0003. The standalone mint issues intake tokens only; direct-upload tokens are issued only by presign PUT and multipart create (R37).

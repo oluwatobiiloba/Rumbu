@@ -78,6 +78,8 @@ Copy and move need `copy_replace_metadata` as well as `server_side_copy`, becaus
 
 `presign` says that presigned URLs work and that the store refuses a presigned upload whose signed headers were changed. Set it to true for a store of your own only after `rumbu probe` agrees: on a store that ignores the signature, a client could make its own upload public.
 
+A presigned URL starts with the store's configured `endpoint`, and the host name is part of the signature. So the endpoint must be a name that the clients of these URLs can reach: with an internal one, such as `http://garage:3900`, a browser outside the network cannot use them. Intake uploads and signed download URLs go through Rumbu and do not have this limit.
+
 `rumbu probe [--config <path>] <store>` checks the flags against the real store. It writes only under `.rumbu/probe/` and removes what it wrote. Run it with credentials that can write, and run it before you trust a preset or an override.
 
 - Stdout has one row per flag: `flag preset probed`. A flag that probes false also prints a reason word on stderr. Probe never prints a key, an endpoint or a credential.

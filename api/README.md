@@ -34,8 +34,8 @@ token in the path; "none" means no credential. Paths use `{key}` as a greedy par
 | `batchDeleteObjects` | POST | `/v1/stores/{store}/batch-delete` | apiKey: objects:delete | 200 | 400, 401, 403, 404, 413, 415, 429, 500, 503 |
 | `getObjectAccess` | GET | `/v1/stores/{store}/access/{key}` | apiKey: objects:read | 200 | 400, 401, 403, 404, 429, 500, 503 |
 | `patchObjectAccess` | PATCH | `/v1/stores/{store}/access/{key}` | apiKey: access:write | 200 | 400, 401, 403, 404, 409, 413, 415, 429, 500, 501, 503 |
-| `presignPut` | POST | `/v1/stores/{store}/presign/put` | apiKey: objects:write | 200 | 400, 401, 403, 404, 409, 413, 429, 500, 501, 503 |
-| `presignGet` | POST | `/v1/stores/{store}/presign/get` | apiKey: objects:read | 200 | 400, 401, 403, 404, 409, 429, 500, 501, 503 |
+| `presignPut` | POST | `/v1/stores/{store}/presign/put` | apiKey: objects:write | 200 | 400, 401, 403, 404, 409, 413, 415, 429, 500, 501, 503 |
+| `presignGet` | POST | `/v1/stores/{store}/presign/get` | apiKey: objects:read | 200 | 400, 401, 403, 404, 409, 413, 415, 429, 500, 501, 503 |
 | `createMultipart` | POST | `/v1/stores/{store}/multipart` | apiKey: objects:write | 201 | 400, 401, 403, 404, 409, 413, 429, 500, 501, 503 |
 | `mintUploadToken` | POST | `/v1/stores/{store}/upload-tokens` | apiKey: objects:write | 200 | 400, 401, 403, 404, 409, 413, 415, 429, 500, 503 |
 | `mintDownloadUrl` | POST | `/v1/stores/{store}/download-urls` | apiKey: objects:read | 200 | 400, 401, 403, 404, 413, 415, 429, 500, 503 |
@@ -88,7 +88,7 @@ Where the ADRs are silent, the simplest option was chosen. These are the choices
 5. **Upload-token mint and presign.** `presignPut` and `createMultipart` return their own upload token. `mintUploadToken`
    mints `intake` tokens only (owner ruling R37, 2026-12-09), redeemed on `POST /v1/u/{token}`. Direct-upload tokens
    come only from `presignPut` and `createMultipart`; the mint has no `mode`, `key` or `visibility`.
-6. **Refused presign (owner ruling R33).** A rule or class that refuses a provider presign (`sensitive`, `presign_direct: false`, or a presign GET of `pii`) is `409 presign_not_allowed`, a new code appended to ADR 0017 section 3. `501 capability_not_supported` stays only for a provider preset that lacks presign. The owner decided this; it is not an implementer's design call.
+6. **Refused presign (owner ruling R33).** A rule or class that refuses a provider presign (`sensitive`, `presign_direct: false`, or a presign GET of any class but `none`, R199) is `409 presign_not_allowed`, a new code appended to ADR 0017 section 3. `501 capability_not_supported` stays only for a provider preset that lacks presign. The owner decided this; it is not an implementer's design call.
 7. **Metadata PATCH.** ADR 0009 says Rumbu does not forward client metadata in v0.1, so `PATCH
    /v1/stores/{store}/objects/{key}` rewrites only the six content headers, as a merge patch (`null` clears). A rewrite
    over the 2 KB metadata limit is `413 payload_too_large`.

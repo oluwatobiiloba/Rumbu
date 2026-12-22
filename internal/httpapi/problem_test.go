@@ -29,8 +29,8 @@ func TestCatalogueMatchesSpec(t *testing.T) {
 	if err := ext.Decode(&spec); err != nil {
 		t.Fatalf("decode x-rumbu-codes: %v", err)
 	}
-	if len(spec) != 34 || len(catalogue) != 34 {
-		t.Fatalf("spec has %d codes, catalogue %d, want 34", len(spec), len(catalogue))
+	if len(spec) != 35 || len(catalogue) != 35 {
+		t.Fatalf("spec has %d codes, catalogue %d, want 35", len(spec), len(catalogue))
 	}
 	for c, e := range catalogue {
 		s, ok := spec[string(c)]

@@ -87,9 +87,10 @@ v0.1 has no index (it arrives in v0.3), so every `requires_index` case applies t
 | `multiple_files` | 400 | Multiple files | A form upload has more than one file part (the streaming record) |
 | `bound_meta_too_large` | 400 | Bound metadata too large | An upload token's `bound_meta` is over 1 KB at mint time (the token record) |
 | `visibility_above_ceiling` | 409 | Visibility above ceiling | A request asks for a visibility above the matching rules' `max_visibility`, or `complete` finds it so (the rule record) |
-| `presign_not_allowed` | 409 | Presign not allowed | A rule or class refuses a provider presign: `sensitive` in either direction, a matching rule with `presign_direct: false`, or a presign GET of `pii` (explicit or derived). A provider preset that lacks presign is `capability_not_supported` (R33, owner) |
+| `presign_not_allowed` | 409 | Presign not allowed | A rule or class refuses a provider presign: `sensitive` in either direction, a matching rule with `presign_direct: false`, or a presign GET of any class but `none`, explicit or derived (R199). A provider preset that lacks presign is `capability_not_supported` (R33, owner) |
 | `invalid_request` | 400 | Invalid request | A header, parameter or body is malformed and no more specific code applies (R41, owner) |
 | `write_conflict` | 409 | Write conflict | A content write lost a race: the object changed between Rumbu's read and its write, on a store that honours conditional writes. Nothing was stored (R159, owner) |
+| `object_exists` | 409 | Object already exists | A direct upload was asked for a key that already holds an object (R179, owner; R185) |
 
 - Rows from `copy_conflict` down were appended in fix round 1 (R29, N4); `presign_not_allowed` was appended by owner ruling R33. Missing signing or cursor keys outside development mode are a startup error, not an HTTP code (the config record).
 

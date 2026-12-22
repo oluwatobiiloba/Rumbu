@@ -96,10 +96,15 @@ Not audited: public-route 404s and every 429, which metrics count; requests that
 - `capability_not_supported` and `requires_index` are audited as `outcome: error` of the operation, not as `policy.deny`.
 - `policy.deny` and `auth.fail` leave out `class` and `visibility` when the object was not read, so those fields appear only when a HEAD or GET had already read it.
 
+**Amended 2026-12-22 (Phase 4, R199).** Direct transfers:
+- **Mint:** a presigned PUT writes `token.mint` with the `object_id` it stamped and the class and visibility the object will have after `complete`. A key that already holds an object is `token.mint` with `outcome: error` and `reason: object_exists`. A presigned GET writes `url.mint`.
+- **`complete`** writes one record per call, with actor `upload_token`: `object.write` when it finishes, also on a repeat; `policy.deny` for a file that is too large, of a wrong type, or whose visibility is no longer legal; `object.write` with `outcome: error` for `upload_mismatch`, `copy_conflict` and store failures; `auth.fail` for the token itself. The `object_id` is always the one the token names, never that of another writer's object.
+- The PUT to the store and a read through a presigned GET pass Rumbu by. Only `complete` and the mints are recorded.
+
 ### 5. Outcome and reason
 - **One refused request, one record.** A failed credential writes `auth.fail`; a refusal by scope, prefix or rule writes `policy.deny`. Both always have `outcome: deny`, and `reason` is the code returned to the caller:
   - `auth.fail`: `unauthenticated`, `token_invalid`, `token_expired`, `token_revoked`.
-  - `policy.deny`: `scope_missing`, `prefix_not_allowed`, `reserved_prefix`, `public_pii_needs_opaque_key`, `sensitive_cannot_be_public`, `class_cannot_be_lowered`, `visibility_above_ceiling`.
+  - `policy.deny`: `scope_missing`, `prefix_not_allowed`, `reserved_prefix`, `public_pii_needs_opaque_key`, `sensitive_cannot_be_public`, `class_cannot_be_lowered`, `visibility_above_ceiling`, `presign_not_allowed` (beta.1).
 - **A permitted operation that fails** with any code other than a 400 one writes its own event with `outcome: error`, if that event would have been written on success. `reason` is the code returned, for example `upload_mismatch` or `backend_unavailable`.
 - **`access.change`** (2026-12-12, Phase 3, C17) is `allow` or `error`. A refusal by rule is `policy.deny`, never `access.change` with `deny`. The `error` reasons are `capability_not_supported`, `requires_index`, `copy_conflict` and `backend_unavailable`.
 - **`config.load`** is always `allow`.
