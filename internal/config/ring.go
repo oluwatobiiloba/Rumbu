@@ -17,7 +17,8 @@ type RingKey struct {
 // Ring is an ordered key ring. The first key signs; every key verifies.
 type Ring []RingKey
 
-var kidRE = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+// kidRE is the key ID rule of ADR 0012 section 2 (R183).
+var kidRE = regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}$`)
 
 // parseRing parses "kid:base64,kid:base64". Errors never contain entry text,
 // because a malformed entry may be a raw secret.

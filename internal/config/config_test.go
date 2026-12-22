@@ -313,8 +313,8 @@ func TestFieldNamesSingleUnderscore(t *testing.T) {
 
 func TestRing(t *testing.T) {
 	k := func(kid string, n int) string { return kid + ":" + b64(n, 7) }
-	c, _ := mustLoad(t, with(devEnv(), "RUMBU_SIGNING_KEYS="+k("a", 32)+","+k("b.2_x-y", 32))...)
-	if len(c.SigningKeys) != 2 || c.SigningKeys[0].ID != "a" || c.SigningKeys[1].ID != "b.2_x-y" {
+	c, _ := mustLoad(t, with(devEnv(), "RUMBU_SIGNING_KEYS="+k("a", 32)+","+k("b_2x-y", 32)+","+k(strings.Repeat("c", 32), 32))...)
+	if len(c.SigningKeys) != 3 || c.SigningKeys[0].ID != "a" || c.SigningKeys[1].ID != "b_2x-y" {
 		t.Fatalf("ring = %+v", c.SigningKeys)
 	}
 	for name, v := range map[string]string{
@@ -322,7 +322,8 @@ func TestRing(t *testing.T) {
 		"short":    k("a", 31),
 		"long":     k("a", 33),
 		"bad kid":  k("a b", 32),
-		"long kid": k(strings.Repeat("a", 65), 32),
+		"dot kid":  k("b.2", 32),
+		"long kid": k(strings.Repeat("a", 33), 32),
 		"empty":    "",
 		"empty el": k("a", 32) + ",",
 		"no colon": b64(32, 7),
