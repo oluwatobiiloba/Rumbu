@@ -4,6 +4,7 @@ package compat
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"net/http"
 	"testing"
@@ -21,28 +22,37 @@ func (e *httpEnv) presign(t *testing.T, op string, body map[string]any) apiResp 
 	return e.call(t, http.MethodPost, "/v1/stores/"+e.target+"/presign/"+op, jsonHdr, e.jsonBody(t, body))
 }
 
-// store sends a request straight to the store and returns the status, the
-// headers and up to 1 MiB of the body. A failure never names the URL, which is
-// a secret.
-func (e *httpEnv) store(t *testing.T, method, url string, hdr map[string]string, body []byte) (int, http.Header, []byte) {
-	t.Helper()
+// send sends a request straight to the store and returns the status, the
+// headers and up to 1 MiB of the body. An error never names the URL, which is a
+// secret.
+func send(method, url string, hdr map[string]string, body []byte) (int, http.Header, []byte, error) {
 	req, err := http.NewRequest(method, url, bytes.NewReader(body))
 	if err != nil {
-		t.Fatal("the presigned URL does not parse")
+		return 0, nil, nil, errors.New("the presigned URL does not parse")
 	}
 	for n, v := range hdr {
 		req.Header.Set(n, v)
 	}
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		t.Fatal("the store did not answer a presigned request")
+		return 0, nil, nil, errors.New("the store did not answer a presigned request")
 	}
 	defer func() { _ = resp.Body.Close() }()
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
-		t.Fatal("reading the store's answer failed")
+		return 0, nil, nil, errors.New("reading the store's answer failed")
 	}
-	return resp.StatusCode, resp.Header, b
+	return resp.StatusCode, resp.Header, b, nil
+}
+
+// store is send for a request that the store must answer.
+func (e *httpEnv) store(t *testing.T, method, url string, hdr map[string]string, body []byte) (int, http.Header, []byte) {
+	t.Helper()
+	status, h, b, err := send(method, url, hdr, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return status, h, b
 }
 
 // upload mints a presigned PUT for k and sends data with it.
@@ -130,7 +140,7 @@ type multipartUpload struct {
 
 // startMultipart mints a multipart upload of size bytes. It is aborted when the
 // test ends, so a failed test leaves no parts.
-func (e *httpEnv) startMultipart(t *testing.T, k string, size int, extra map[string]any) multipartUpload {
+func (e *httpEnv) startMultipart(t *testing.T, k string, size int64, extra map[string]any) multipartUpload {
 	t.Helper()
 	sweep(t, e.target, k)
 	body := map[string]any{"key": k, "size": size, "ttl_seconds": 600}
@@ -149,6 +159,26 @@ type partETag struct {
 	ETag   string `json:"etag"`
 }
 
+type partURL struct {
+	Number  int               `json:"part_number"`
+	URL     string            `json:"url"`
+	Headers map[string]string `json:"headers"`
+}
+
+// partURLs asks for the presigned URLs of the parts in numbers.
+func (e *httpEnv) partURLs(t *testing.T, m multipartUpload, numbers []int) []partURL {
+	t.Helper()
+	r := e.anonBody(t, http.MethodPost, "/v1/u/"+m.Token+"/parts", jsonHdr, e.jsonBody(t, map[string]any{"part_numbers": numbers}))
+	e.want(t, "part URLs", r, http.StatusOK)
+	urls := decode[struct {
+		Parts []partURL `json:"parts"`
+	}](t, r).Parts
+	if len(urls) != len(numbers) {
+		t.Fatalf("%d part URLs, want %d", len(urls), len(numbers))
+	}
+	return urls
+}
+
 // sendParts cuts data as the mint said, stores every part with its presigned
 // URL and returns the list for complete.
 func (e *httpEnv) sendParts(t *testing.T, m multipartUpload, data []byte) []partETag {
@@ -157,20 +187,8 @@ func (e *httpEnv) sendParts(t *testing.T, m multipartUpload, data []byte) []part
 	for n := 0; int64(n)*m.PartSize < int64(len(data)); n++ {
 		numbers = append(numbers, n+1)
 	}
-	r := e.anonBody(t, http.MethodPost, "/v1/u/"+m.Token+"/parts", jsonHdr, e.jsonBody(t, map[string]any{"part_numbers": numbers}))
-	e.want(t, "part URLs", r, http.StatusOK)
-	urls := decode[struct {
-		Parts []struct {
-			Number  int               `json:"part_number"`
-			URL     string            `json:"url"`
-			Headers map[string]string `json:"headers"`
-		} `json:"parts"`
-	}](t, r).Parts
-	if len(urls) != len(numbers) {
-		t.Fatalf("%d part URLs, want %d", len(urls), len(numbers))
-	}
 	var list []partETag
-	for _, p := range urls {
+	for _, p := range e.partURLs(t, m, numbers) {
 		from := int64(p.Number-1) * m.PartSize
 		status, hdr, _ := e.store(t, http.MethodPut, p.URL, p.Headers, data[from:min(from+m.PartSize, int64(len(data)))])
 		if status != http.StatusOK || hdr.Get("ETag") == "" {
@@ -193,7 +211,7 @@ func httpMultipart(t *testing.T, e *httpEnv) {
 	data := payload(8<<20 + 4096) // two parts.
 
 	k := testKey(t, base+"public")
-	m := e.startMultipart(t, k, len(data), map[string]any{"visibility": "public", "classification": "none", "content_type": "text/plain"})
+	m := e.startMultipart(t, k, int64(len(data)), map[string]any{"visibility": "public", "classification": "none", "content_type": "text/plain"})
 	list := e.sendParts(t, m, data)
 	e.want(t, "GET before complete", e.call(t, http.MethodGet, e.objectPath(k), nil, nil), http.StatusNotFound)
 	wrong := []partETag{list[0], {2, `"00000000000000000000000000000000"`}}

@@ -5,6 +5,7 @@ run:
     - compat
     - gate
     - bench
+    - browser
 
 linters:
   enable:

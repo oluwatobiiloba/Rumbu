@@ -3,6 +3,8 @@
 #
 #   test/realprovider/run.sh [env-file]     (default: spikes/.env.spikes)
 #
+# With RUMBU_COMPAT_LARGE=1, run 1 also sends a 6 GiB file to each provider.
+#
 # The env file defines SPIKE_{AWS,R2}_{ENDPOINT,REGION,BUCKET,ACCESS_KEY,SECRET_KEY}.
 # It is sourced inside a subshell, mapped to RUMBU_COMPAT_*, and never printed.
 # This script never prints a credential, an endpoint or a bucket name.
@@ -122,8 +124,10 @@ fi
 	trap 'exit 130' INT TERM
 
 	echo "== run 1"
+	limit=45m
+	[ "${RUMBU_COMPAT_LARGE:-}" != 1 ] || limit=6h
 	RUMBU_COMPAT_SERVER_LOG="$PWD/$out/server-run1.log" \
-		go test -tags compat -count=1 -timeout 45m ./test/compat/... >"$out/run1.log" 2>&1 || {
+		go test -tags compat -count=1 -timeout "$limit" ./test/compat/... >"$out/run1.log" 2>&1 || {
 		echo "run 1: FAILED"
 		rc=1
 	}

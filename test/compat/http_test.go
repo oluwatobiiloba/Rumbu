@@ -398,6 +398,7 @@ func TestHTTP(t *testing.T) {
 		{"HTTP-CANARY", "", httpCanary},
 		{"HTTP-SIGNED-GET", "", httpSignedGet},
 		{"HTTP-INTAKE", "", httpIntake},
+		{"HTTP-DISCONNECT", "", httpDisconnect},
 		{"HTTP-DIRECT", "presign", httpDirect},
 		{"HTTP-MULTIPART", "presign", httpMultipart},
 		{"PUB-TIMING", "", pubTiming},

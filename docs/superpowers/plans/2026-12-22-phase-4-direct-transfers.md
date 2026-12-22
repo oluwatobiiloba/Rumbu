@@ -164,6 +164,7 @@ The input classes most likely to hurt a user that no happy-path test reaches.
 | R204 | **A multipart `complete` looks at the key first** and never joins over another writer's object it can see. |
 | R205 | **A part URL needs all the rules of a mint;** an abort needs only the token. |
 | R206 | **The sweeper announces itself,** skips uploads without a date, gives up on a store after 5 failed aborts in a row, and audits every abort. |
+| R207 | **The browser test pins a Chrome build,** not an image, and runs Rumbu on its in-memory store. |
 
 ---
 
@@ -275,9 +276,9 @@ The input classes most likely to hurt a user that no happy-path test reaches.
 
 ### Task 9: Browser test and large upload
 
-- [ ] **Step 1:** `test/browser/`: a page on another origin uploads through intake, downloads through a signed URL, and confirms the receipt opens nothing. Pinned browser image, run in CI.
-- [ ] **Step 2:** A 6 GB multipart upload through part URLs, opt-in by environment variable, on Garage and in the real-provider run.
-- [ ] **Step 3:** A disconnect during a proxied and an intake upload leaves no open multipart upload.
+- [x] **Step 1:** `test/browser/run.sh` and `cmd/rumbu/browser_test.go`: a page on another origin uploads through intake, downloads through a signed URL, and confirms the receipt opens nothing. Pinned browser build (R207). The CI job is written and has not run yet.
+- [ ] **Step 2:** (written; not yet run on a real store) A 6 GB multipart upload through part URLs, opt-in by environment variable, on Garage and in the real-provider run.
+- [ ] **Step 3:** (written; not yet run on a real store) A disconnect during a proxied and an intake upload leaves no open multipart upload.
 
 ### Task 10: Provider proof (needs the owner's B2 access)
 

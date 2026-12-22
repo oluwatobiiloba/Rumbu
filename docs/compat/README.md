@@ -31,8 +31,10 @@ A case that cannot reach a store, or whose SDK call is refused, is `observed` wi
   - `HTTP-CANARY` (no capability): a key that carries a canary goes through the object, access, copy, move, list, batch-delete, presign and public routes. The server's captured output and every response (apart from the places that return a key by design) never contain it.
   - `HTTP-SIGNED-GET` (no capability, beta.1): a private object is read through a minted `/v1/d/` URL with no API key: a 200, two 206s, a current and a stale `If-Range`, a 416 with `bytes */<size>`, `401 token_invalid` for a broken token, and `404` once the object is deleted.
   - `HTTP-INTAKE` (no capability, beta.1): files are uploaded through a minted `/v1/u/` token with no API key, one small and one in parts. Each receipt has the right SHA-256 and size, and the objects are private, class `pii`, under generated keys, with the bytes sent. HTML named PNG is 415 and a body over `max_bytes` is 413, and neither leaves an object. The token is `401 token_invalid` on `/v1/d/`.
+  - `HTTP-DISCONNECT` (no capability, beta.1): a client that declares 40 MiB goes away after 24 MiB, once through the API and once through intake. A multipart upload is open before that, and none is a moment later. No object is stored.
   - `HTTP-DIRECT` (`presign`, beta.1): files go straight to the store with a minted presigned PUT and are finished with `complete`, twice. A public one is 404 on the public route before `complete` and 200 after it. A presigned GET returns the bytes with the signed `Content-Disposition` and `Cache-Control`. A key that exists is `409 object_exists`, a wrong size is `422` and the file is gone, and an object that another writer put at the key is `422` and stays.
   - `HTTP-MULTIPART` (`presign`, beta.1): a file of two parts is stored through presigned part URLs. It is `404` until `complete`, which refuses a wrong list with `400` and then succeeds twice. Parts of another size are `422` and never become an object, another writer's object stays, and an aborted upload cannot be completed.
+  - `HTTP-MULTIPART-6G` (`presign`, beta.1): a file of 6 GiB, over what one PUT or one copy can take, is stored through presigned part URLs. It is private with the right size, and the bytes around every place where two parts meet are the ones sent. A `public` one is refused with `501 requires_index`. It runs only with `RUMBU_COMPAT_LARGE=1`, in a test of its own (`TestLargeUpload`); without that the report does not list it.
   - The suite runs Rumbu with the sweeper off: a real bucket may hold uploads of others. The sweeper itself is covered by unit tests with a fake clock, and `BE-ListUploads` checks on every store that the listing gives a true start date.
   - `PUB-TIMING` (no capability, an observation): 40 sequential public GETs each of a private and a missing key, with the negative cache off. It records the median and the 90th percentile of each, in milliseconds.
 
@@ -49,6 +51,12 @@ Each target named in `RUMBU_COMPAT_TARGETS` needs `RUMBU_COMPAT_<TARGET>_{ENDPOI
 
 - `RUMBU_COMPAT_RUN_PREFIX` puts every key the new cases write under one prefix, which suits a shared bucket. The backendtest conformance cases keep their own `betest-` prefix.
 - `RUMBU_COMPAT_SERVER_LOG` is a file that also receives the server's log from the HTTP cases. The cases read the same output from memory whether or not it is set, and a passing run never prints it.
+
+- `RUMBU_COMPAT_LARGE=1` adds `HTTP-MULTIPART-6G`. It needs over 6 GiB free on the store, sends 6 GiB to each target, and needs a longer limit: add `-timeout 6h`. To run it alone, add `-run '^TestLargeUpload$'`; the report then holds only that case.
+
+## The browser test
+
+`test/browser/run.sh` runs `TestBrowser` and `TestBrowserOtherOrigin` in a real headless Chrome, pinned by version and checksum and fetched once into `test/browser/.cache`. They need no container and no credentials: Rumbu runs on its in-memory store, because the storage side of the same routes is in `HTTP-INTAKE` and `HTTP-SIGNED-GET`. A page on another origin uploads through intake, once as a file of several parts and once as a form that asks for `public`, and downloads through a signed URL. Its token and receipt open nothing, both files are private and class `pii`, and a stored web page does not run when its link is opened. A page whose origin is not listed gets nothing. Set `RUMBU_BROWSER` to use another Chrome.
 
 ## The matrix
 
@@ -68,7 +76,7 @@ test/realprovider/run.sh
 
 It prints the run prefix (`rp/<UTC date>-<8 hex>/`, not secret) and then:
 
-1. Run 1: the whole suite, with every key under the run prefix. Log: `test/compat/out/run1.log`. Reports: `out/aws.json`, `out/r2.json`.
+1. Run 1: the whole suite, with every key under the run prefix. With `RUMBU_COMPAT_LARGE=1` it includes the 6 GiB upload to each provider, which is traffic and storage you pay for. Log: `test/compat/out/run1.log`. Reports: `out/aws.json`, `out/r2.json`.
 2. Run 2 (C3): `TestHTTP` again with `RUMBU_COMPAT_CHECKSUMS=when_supported`, which sets `checksums: when_supported` on each store. Log: `out/run2.log`. Reports: `out/<target>-when_supported.json` (the matrix tool refuses dots in a target name). The report's `preset` stays the plain target, and the plain reports are never overwritten.
 3. The sweep, always, even after a failed run: `TestSweepRunPrefix` first aborts the in-progress multipart uploads under the run prefix, then lists everything under it, deletes it, lists again and fails if anything remains. It logs counts, never keys, and records no case. Log: `out/sweep.log`.
 4. The matrix: `go run ./test/compat/matrix -in test/compat/out -out docs/compat`, which also merges the `garage.json` and `seaweedfs.json` reports already in `out/`.

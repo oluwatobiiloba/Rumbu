@@ -1,6 +1,6 @@
 VERSION ?= $(shell git describe --tags --always --dirty)
 
-.PHONY: lint test vuln build image check fuzz-short
+.PHONY: lint test vuln build image check fuzz-short browser
 
 lint:
 	go tool golangci-lint run ./...
@@ -16,6 +16,10 @@ build:
 
 image:
 	docker buildx build --build-arg VERSION=$(VERSION) --platform linux/amd64,linux/arm64 -t rumbu:dev .
+
+# Fetches a pinned headless Chrome once (about 100 MB).
+browser:
+	bash test/browser/run.sh
 
 fuzz-short:
 	go test ./internal/key -run '^$$' -fuzz FuzzParse -fuzztime 30s
