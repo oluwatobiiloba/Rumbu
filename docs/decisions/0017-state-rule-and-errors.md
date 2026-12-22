@@ -25,7 +25,7 @@ With `index: none` the service keeps nothing durable:
 | `Idempotency-Key` | In memory, per replica, best effort | Durable |
 | Share `max_downloads`, intake `max_uses`, quotas, visibility filters | `400 requires_index` | Enforced |
 | Audit | Structured log lines, keys HMAC-hashed, no raw PII | Queryable table and export; hash-chained from v0.7 |
-| Orphaned multipart uploads | Sweeper over `ListMultipartUploads` by age (not in alpha.2: use a bucket lifecycle rule) | Same |
+| Orphaned multipart uploads | Sweeper over `ListMultipartUploads` by age (from beta.1; before that, use a bucket lifecycle rule) | Same |
 | Rate limit, negative cache | In memory, per replica, size-bounded | Same |
 
 **Which status `requires_index` takes:**

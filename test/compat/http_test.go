@@ -212,7 +212,7 @@ func startServer(t *testing.T) (*server, error) {
 		for _, f := range []string{"ENDPOINT", "REGION", "BUCKET", "ACCESS_KEY", "SECRET_KEY"} {
 			add("COMPAT_"+up+"_"+f, env(t, target, f))
 		}
-		fmt.Fprintf(&y, "  %s:\n    preset: %s\n    endpoint: ${COMPAT_%s_ENDPOINT}\n    region: ${COMPAT_%s_REGION}\n    bucket: ${COMPAT_%s_BUCKET}\n    path_style: true\n    access_key_id: ${COMPAT_%s_ACCESS_KEY}\n    secret_access_key: ${COMPAT_%s_SECRET_KEY}\n",
+		fmt.Fprintf(&y, "  %s:\n    preset: %s\n    endpoint: ${COMPAT_%s_ENDPOINT}\n    region: ${COMPAT_%s_REGION}\n    bucket: ${COMPAT_%s_BUCKET}\n    path_style: true\n    sweep_multipart: false\n    access_key_id: ${COMPAT_%s_ACCESS_KEY}\n    secret_access_key: ${COMPAT_%s_SECRET_KEY}\n",
 			target, target, up, up, up, up, up)
 		if v := os.Getenv("RUMBU_COMPAT_CHECKSUMS"); v != "" {
 			fmt.Fprintf(&y, "    checksums: %s\n", v)

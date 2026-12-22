@@ -138,6 +138,15 @@ func (f *Fake) Calls() []string {
 	return slices.Clone(f.calls)
 }
 
+// AgeUploads makes every open upload look d older.
+func (f *Fake) AgeUploads(d time.Duration) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, u := range f.uploads {
+		u.initiated = u.initiated.Add(-d)
+	}
+}
+
 // OpenUploads counts multipart uploads that are neither completed nor aborted.
 func (f *Fake) OpenUploads() int {
 	f.mu.Lock()

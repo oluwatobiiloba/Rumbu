@@ -201,7 +201,7 @@ A PUT to an existing key replaces the object.
 | The store throttles Rumbu | `503 backend_unavailable` with `Retry-After: 1` |
 | The store accepted the write but the HEAD after it failed | Success. See below |
 
-**Abort.** Any failure after a multipart upload has started aborts it. The abort runs on a fresh context with a 30 s deadline, not on the request context, which is already cancelled when a client drops. A body that ends early never completes: an early end of the body is an error, not a short last part. If the abort itself fails, Rumbu logs a WARN `multipart abort failed` with the error type only. The design calls for an orphan sweeper to remove such uploads (ADR 0017, state rule). The code has none in alpha.3, so set the store's own lifecycle rule to abort incomplete multipart uploads (see [Orphaned multipart uploads](deployment.md#orphaned-multipart-uploads)).
+**Abort.** Any failure after a multipart upload has started aborts it. The abort runs on a fresh context with a 30 s deadline, not on the request context, which is already cancelled when a client drops. A body that ends early never completes: an early end of the body is an error, not a short last part. If the abort itself fails, Rumbu logs a WARN `multipart abort failed` with the error type only. From beta.1 the sweeper removes such uploads after 48 hours (see [Orphaned multipart uploads](deployment.md#orphaned-multipart-uploads)).
 
 **Unverified write.** After a write Rumbu sends a HEAD to read the result. If that HEAD fails, the write is real, so the client still gets `201`. The body carries the bytes sent, the ETag and a time, and Rumbu logs a WARN `write result unverified` with the operation (`Put` or `CompleteMultipart`). A multipart upload is never aborted in this case.
 

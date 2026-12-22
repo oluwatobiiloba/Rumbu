@@ -163,6 +163,7 @@ The input classes most likely to hurt a user that no happy-path test reaches.
 | R203 | **Multipart uploads are cut in one fixed way.** A wrong part list is `400` and keeps the upload; parts of a wrong size are `422` and abort it. |
 | R204 | **A multipart `complete` looks at the key first** and never joins over another writer's object it can see. |
 | R205 | **A part URL needs all the rules of a mint;** an abort needs only the token. |
+| R206 | **The sweeper announces itself,** skips uploads without a date, gives up on a store after 5 failed aborts in a row, and audits every abort. |
 
 ---
 
@@ -268,9 +269,9 @@ The input classes most likely to hurt a user that no happy-path test reaches.
 
 ### Task 8: The sweeper
 
-- [ ] **Step 1: Failing tests** with a fake clock: an upload of 47 h stays and one of 49 h goes; a store with `SWEEP_MULTIPART=false` is never listed; a listing or abort failure is logged and the sweep goes on; `NoSuchUpload` counts as done; shutdown stops it; `upload.abort` is audited with `key_hmac`.
-- [ ] **Step 2: Implement.** Every replica sweeps; a double abort is harmless. A listed name that is not a valid key is skipped and counted.
-- [ ] **Step 3:** The deployment guide warns that the sweeper aborts **any** tool's multipart uploads in the bucket once they pass the age, since the listing does not say who started them, and says how to turn it off. Commit `feat(sweeper): abort old multipart uploads`.
+- [x] **Step 1: Failing tests** with a fake clock: an upload of 47 h stays and one of 49 h goes; a store with `SWEEP_MULTIPART=false` is never listed; a listing or abort failure is logged and the sweep goes on; `NoSuchUpload` counts as done; shutdown stops it; `upload.abort` is audited with `key_hmac`.
+- [x] **Step 2: Implement.** Every replica sweeps; a double abort is harmless. A listed name that is not a valid key is skipped and counted.
+- [x] **Step 3:** The deployment guide warns that the sweeper aborts **any** tool's multipart uploads in the bucket once they pass the age, since the listing does not say who started them, and says how to turn it off. Commit `feat(sweeper): abort old multipart uploads`.
 
 ### Task 9: Browser test and large upload
 

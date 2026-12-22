@@ -23,6 +23,8 @@ type Metrics struct {
 	ListOmittedKeys *prometheus.CounterVec
 	// PublicNegativeHits counts public requests answered from the negative cache.
 	PublicNegativeHits prometheus.Counter
+	// SweptUploads counts the old multipart uploads the sweeper met.
+	SweptUploads *prometheus.CounterVec
 }
 
 // NewMetrics builds a fresh registry with every metric registered.
@@ -66,13 +68,16 @@ func NewMetrics() *Metrics {
 		PublicNegativeHits: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "rumbu_public_negative_cache_hits_total", Help: "Public requests answered 404 from the negative cache.",
 		}),
+		SweptUploads: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "rumbu_sweeper_uploads_total", Help: "Old multipart uploads the sweeper met, by store and result (aborted, failed, skipped).",
+		}, []string{"store", "result"}),
 	}
 	m.Registry.MustRegister(
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 		m.HTTPRequests, m.HTTPDuration, m.BackendRequests, m.StoreDegraded,
 		m.BufferInUse, m.BudgetExhausted, m.UploadsInFlight, m.UploadsAborted,
-		m.RouteTimeouts, m.ListGuardTrips, m.ListOmittedKeys, m.PublicNegativeHits,
+		m.RouteTimeouts, m.ListGuardTrips, m.ListOmittedKeys, m.PublicNegativeHits, m.SweptUploads,
 		prometheus.NewGaugeFunc(prometheus.GaugeOpts{
 			Name: "rumbu_process_max_rss_bytes", Help: "Peak resident set size of the process in bytes.",
 		}, func() float64 { return float64(MaxRSSBytes()) }),

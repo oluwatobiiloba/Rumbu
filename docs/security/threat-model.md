@@ -106,6 +106,7 @@ Proxies and CDNs in front of Rumbu sit on B1, B5 and B7. Their effect on keys is
 | B3-9 | E | A request influences an outbound URL (SSRF) | In v0.1 no request input can reach an outbound URL (security blocker, overview s8 item 7); the endpoint is operator config. SSRF-safe dialer and test suite from v0.4 | alpha.1 (guard); v0.4 (dialer) |
 | B3-10 | E | Rumbu's provider credential is wider than it needs | Not specified (U9) | n/a |
 | B3-11 | I | Bucket credentials leak, so classified objects are read in plaintext | Accepted. Service-side encryption is deferred (ADR 0002); at-rest protection is the provider's | after v1.0 |
+| B3-12 | D | The sweeper aborts an upload that is still wanted: another tool's, or a young one when a clock is wrong | It never touches a finished object. The age is 48 h, at least 25 h, above the longest token life; an upload without a date is left alone (R181, R206). It cannot tell another tool's upload from its own: a startup log line and the deployment notes say so, and `sweep_multipart: false` turns it off per store. A clock that runs more than 24 h ahead is not detected | beta.1 |
 
 ### 4.4 B4: operator config
 

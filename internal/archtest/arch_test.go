@@ -48,7 +48,7 @@ func imports(t *testing.T) map[string]map[string]bool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"key", "access", "backend", "backend/s3", "httpapi", "listing", "lru", "ratelimit", "clientip", "publicroute", "sniff", "token"} {
+	for _, want := range []string{"key", "access", "backend", "backend/s3", "httpapi", "listing", "lru", "ratelimit", "clientip", "publicroute", "sniff", "sweeper", "token"} {
 		if out[want] == nil {
 			t.Fatalf("the walk found no package internal/%s", want)
 		}
@@ -174,6 +174,16 @@ func TestImportBoundaries(t *testing.T) {
 			}
 			if banned[p] || isNet(p) {
 				t.Errorf("internal/token imports %s", p)
+			}
+		}
+	})
+
+	t.Run("sweeper stays below httpapi and config", func(t *testing.T) {
+		for p := range all["sweeper"] {
+			for _, b := range []string{"httpapi", "config", "obs", "transfer"} {
+				if p == modPath+b || strings.HasPrefix(p, modPath+b+"/") {
+					t.Errorf("internal/sweeper imports internal/%s", b)
+				}
 			}
 		}
 	})

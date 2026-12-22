@@ -78,6 +78,10 @@ func capabilityFields() []*field {
 	return out
 }
 
+// minSweepAge is above the 24 hours a token may live, with an hour for clocks
+// that differ.
+const minSweepAge = 25 * time.Hour
+
 func setPositiveDuration(dst *time.Duration, v string) error {
 	d, err := time.ParseDuration(v)
 	if err != nil || d <= 0 {
@@ -210,6 +214,18 @@ var baseFields = []*field{
 	scalar("TRANSFER__MAX_CONCURRENT_UPLOADS", func(l *loader, _, v string) error { return setInt(&l.cfg.Transfer.MaxConcurrentUploads, v) }),
 	scalar("TRANSFER__PART_READ_TIMEOUT", func(l *loader, _, v string) error { return setDuration(&l.cfg.Transfer.PartReadTimeout, v) }),
 
+	scalar("SWEEPER__MAX_AGE", func(l *loader, _, v string) error {
+		d, err := time.ParseDuration(v)
+		if err != nil || d < minSweepAge {
+			return fmt.Errorf("must be a duration of at least %s, such as 48h, got %q", minSweepAge, v)
+		}
+		l.cfg.Sweeper.MaxAge = d
+		return nil
+	}),
+	scalar("SWEEPER__INTERVAL", func(l *loader, _, v string) error { return setPositiveDuration(&l.cfg.Sweeper.Interval, v) }),
+	scalar("STORES__<NAME>__SWEEP_MULTIPART", func(l *loader, n, v string) error {
+		return setBool(&l.store(n, "SWEEP_MULTIPART").SweepMultipart, v)
+	}),
 	scalar("STORES__<NAME>__PRESET", func(l *loader, n, v string) error {
 		if _, ok := backend.Preset(v); !ok {
 			return fmt.Errorf("must be one of %s, got %q", strings.Join(backend.PresetNames(), ", "), v)

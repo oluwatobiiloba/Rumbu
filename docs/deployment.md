@@ -241,7 +241,24 @@ example.com {
 
 ## Orphaned multipart uploads
 
-A hard kill (SIGKILL or the out-of-memory killer) or a failed abort can leave incomplete multipart uploads in the bucket. They hold storage and are billed until removed. Add a bucket lifecycle rule with `AbortIncompleteMultipartUpload` set to 1 to 7 days.
+A hard kill (SIGKILL or the out-of-memory killer) or a failed abort can leave incomplete multipart uploads in the bucket. So can a direct upload whose client never calls `complete`. They hold storage and are billed until removed.
+
+From beta.1 Rumbu removes them itself: the sweeper lists the open multipart uploads of every store and aborts those older than 48 hours.
+
+> **Warning: the sweeper aborts every old multipart upload in the bucket, also those of other tools.** The listing does not say who started an upload. If a backup job, a sync tool or another service writes to the same bucket and keeps an upload open for more than 48 hours, that upload is lost. Raise the age or turn the sweeper off for that store **before** you start beta.1.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `RUMBU_STORES__<NAME>__SWEEP_MULTIPART` (`stores.<name>.sweep_multipart`) | `true` | `false` turns the sweeper off for the store |
+| `RUMBU_SWEEPER__MAX_AGE` (`sweeper.max_age`) | `48h` | The age an upload may reach; at least `25h` |
+| `RUMBU_SWEEPER__INTERVAL` (`sweeper.interval`) | `1h` | The pause between two sweeps of a store |
+
+- **At startup** Rumbu logs an INFO line `sweeping old multipart uploads, whoever started them` with the stores and the age. The first sweep starts within 5 minutes.
+- **What it leaves alone:** finished objects, uploads younger than the age, uploads the store lists without a date, and uploads whose key Rumbu does not accept. A single presigned PUT that was never completed is a finished object, `private`, and stays (R178).
+- **What you see:** each abort is an `upload.abort` audit line by `system`/`sweeper`. The metric `rumbu_sweeper_uploads_total` counts by store and result (`aborted`, `failed`, `skipped`). A sweep that fails logs a WARN `multipart sweep did not finish cleanly`, and the next one tries again.
+- **Permissions:** on AWS the credential needs `s3:ListBucketMultipartUploads` on the bucket and `s3:AbortMultipartUpload` on its objects. Without them every sweep logs that WARN.
+- **Replicas** each sweep on their own. An upload that another replica aborted first is not an error.
+- With the sweeper off, add a bucket lifecycle rule with `AbortIncompleteMultipartUpload` set to 2 to 7 days. A shorter rule can end a direct upload whose token is still valid.
 
 ## API key prefixes
 

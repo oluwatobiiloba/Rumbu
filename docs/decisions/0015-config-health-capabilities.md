@@ -155,6 +155,9 @@ The rule fields are `match` (required), `visibility`, `classification`, `max_vis
 | `RUMBU_TOKENS__UPLOAD_RATE_LIMIT__BURST` | `20` | At least 1 |
 | `RUMBU_TOKENS__UPLOAD_RATE_LIMIT__TOKENS` | `10000` | At least 1. How many tokens are remembered |
 | `RUMBU_TOKENS__CORS_ORIGINS` | none | Origins as a browser sends them (`https://app.example.com`; lower case, no path, no default port), comma-separated, or `*` alone; a sequence in YAML. Leave unset for none; an empty value refuses startup (R180, R192) |
+| `RUMBU_SWEEPER__MAX_AGE` | `48h` | At least `25h`, so an upload with a live token is never aborted (R181) |
+| `RUMBU_SWEEPER__INTERVAL` | `1h` | Above 0. The pause between two sweeps of a store |
+| `RUMBU_STORES__<NAME>__SWEEP_MULTIPART` | `true` | `false` turns the sweeper off for the store (R206) |
 
 ## Consequences
 

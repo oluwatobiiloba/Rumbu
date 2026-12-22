@@ -32,6 +32,7 @@ type Config struct {
 	Transfer Transfer
 	Public   Public
 	Tokens   Tokens
+	Sweeper  Sweeper
 	Stores   map[string]Store
 	// APIKeys is keyed by entry name.
 	APIKeys map[string]auth.Entry
@@ -77,6 +78,14 @@ type Tokens struct {
 	CORSOrigins []string
 }
 
+// Sweeper says when open multipart uploads are aborted.
+type Sweeper struct {
+	// MaxAge is above the longest token life, so no upload in use is hit.
+	MaxAge time.Duration
+	// Interval is the pause between two sweeps.
+	Interval time.Duration
+}
+
 // Timeouts are the per-route deadlines. WriteIdle is the GET write-idle
 // deadline: how long one write to the client may take (R78, C7).
 type Timeouts struct{ List, Object, Copy, BatchDelete, WriteIdle time.Duration }
@@ -108,6 +117,9 @@ type Store struct {
 	// Checksums is when_required or when_supported.
 	Checksums      string
 	MaxConnections int
+	// SweepMultipart lets the sweeper abort old multipart uploads in the
+	// bucket, whoever started them.
+	SweepMultipart bool
 	// Policy is the store's access policy; it is never nil after Load.
 	Policy *access.Policy
 }
@@ -199,6 +211,7 @@ func Load(s Sources) (*Config, []string, error) {
 				RateLimit:       ratelimit.Config{PerSecond: 50, Burst: 100, Clients: 10000},
 				UploadRateLimit: ratelimit.Config{PerSecond: 5, Burst: 20, Clients: 10000},
 			},
+			Sweeper: Sweeper{MaxAge: 48 * time.Hour, Interval: time.Hour},
 		},
 		stores:    map[string]*storePart{},
 		keys:      map[string]*keyPart{},
@@ -431,6 +444,9 @@ func (l *loader) buildStores() ([]string, error) {
 		}
 		if st.MaxConnections == 0 {
 			st.MaxConnections = 64
+		}
+		if !p.seen["SWEEP_MULTIPART"] {
+			st.SweepMultipart = true
 		}
 		pol, pw, err := buildPolicy(name, p.def, p.rules)
 		if err != nil {

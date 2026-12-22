@@ -98,7 +98,8 @@ One Go module. Everything starts under `internal/` and is promoted to `pkg/` onl
 | `internal/ratelimit` | Per-IP and per-token limiters with size-bounded LRUs: public route (alpha.3), intake (beta.1), all routes (0.5.0-beta.1). IPv6 is keyed by `/64` | alpha.3 |
 | `internal/token` | Signing key ring with versions; upload tokens including intake mode; download tokens | beta.1 |
 | `internal/sniff` | Compares a declared type with a file's first 512 bytes (R191) | beta.1 |
-| `internal/transfer` | Proxy streaming, Range and conditional handling, part sizing, presign, multipart, finalise step, orphan sweeper | alpha.1; direct transfers beta.1 |
+| `internal/transfer` | Proxy streaming, Range and conditional handling, part sizing, multipart, finalise step | alpha.1; direct transfers beta.1 |
+| `internal/sweeper` | Aborts multipart uploads that are older than 48 hours, per store (R178, R206) | beta.1 |
 | `internal/publicroute` | Public serving, identical 404s, the negative cache (keyed by the key's HMAC ref), hardened headers, local conditions and Range | alpha.3 |
 | `internal/httpapi` | chi router, handlers, problem responses (alpha.1); per-route timeouts and body limits (alpha.2) | alpha.1 |
 | `internal/audit` | Zero-PII audit records: log lines (alpha.1), table (v0.7), hash chain and checkpoints (v0.7) | alpha.1 |

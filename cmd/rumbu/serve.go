@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -29,6 +31,7 @@ import (
 	"github.com/oluwatobiiloba/rumbu/internal/netx"
 	"github.com/oluwatobiiloba/rumbu/internal/obs"
 	"github.com/oluwatobiiloba/rumbu/internal/publicroute"
+	"github.com/oluwatobiiloba/rumbu/internal/sweeper"
 	"github.com/oluwatobiiloba/rumbu/internal/token"
 	"github.com/oluwatobiiloba/rumbu/internal/transfer"
 )
@@ -126,6 +129,36 @@ func newTokenRing(ring config.Ring) (*token.Ring, error) {
 		return nil, fmt.Errorf("RUMBU_SIGNING_KEYS: %w", err)
 	}
 	return r, nil
+}
+
+// startSweeper runs the sweeper for the stores that allow it and returns a
+// function that stops it and waits. It says at startup which stores it sweeps,
+// because it also aborts the uploads of other tools.
+func startSweeper(cfg *config.Config, stores map[string]backend.Backend, aud *audit.Logger, log *slog.Logger, m *obs.Metrics) (stop func()) {
+	var swept []sweeper.Store
+	var names []string
+	for name, sc := range cfg.Stores {
+		if sc.SweepMultipart {
+			swept = append(swept, sweeper.Store{Name: name, Backend: stores[name]})
+			names = append(names, name)
+		}
+	}
+	if len(swept) == 0 {
+		return func() {}
+	}
+	slices.Sort(names)
+	log.Info("sweeping old multipart uploads, whoever started them",
+		slog.String("stores", strings.Join(names, ",")), slog.String("max_age", cfg.Sweeper.MaxAge.String()), slog.String("interval", cfg.Sweeper.Interval.String()))
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		sweeper.Run(ctx, sweeper.Options{
+			Stores: swept, MaxAge: cfg.Sweeper.MaxAge, Interval: cfg.Sweeper.Interval, Audit: aud, Log: log,
+			Count: func(store, result string) { m.SweptUploads.WithLabelValues(store, result).Inc() },
+		})
+	}()
+	return func() { cancel(); <-done }
 }
 
 // inflight counts running handlers so shutdown can wait for them.
@@ -250,6 +283,7 @@ func serve(ctx context.Context, environ []string, configFile string, stdout, std
 	readyCtx, stopReady := context.WithCancel(context.Background())
 	readyDone := make(chan struct{})
 	go func() { defer close(readyDone); ready.Run(readyCtx) }()
+	stopSweeper := startSweeper(cfg, stores, aud, log, m)
 
 	handler := &inflight{h: httpapi.New(httpapi.Deps{
 		Stores: stores, Policies: policies, Verifier: verifier, Transfer: svc, Audit: aud, Log: log,
@@ -302,6 +336,7 @@ func serve(ctx context.Context, environ []string, configFile string, stdout, std
 	}
 	stopReady()
 	<-readyDone
+	stopSweeper()
 	for _, b := range drivers {
 		if c, ok := b.(interface{ Close() }); ok {
 			c.Close()

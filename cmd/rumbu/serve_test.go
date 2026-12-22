@@ -25,6 +25,7 @@ import (
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
 	"github.com/oluwatobiiloba/rumbu/internal/backend/memfake"
 	"github.com/oluwatobiiloba/rumbu/internal/config"
+	"github.com/oluwatobiiloba/rumbu/internal/key"
 	"github.com/oluwatobiiloba/rumbu/internal/obs"
 )
 
@@ -658,5 +659,57 @@ func TestServeIntake(t *testing.T) {
 		if strings.Contains(logs, s) {
 			t.Error("the token, file name or prefix reached the logs")
 		}
+	}
+}
+
+func TestServeSweeps(t *testing.T) {
+	uploads := func(n *node) {
+		t.Helper()
+		k, err := key.Parse("a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := n.fake.CreateMultipart(context.Background(), k, backend.PutOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		n.fake.AgeUploads(49 * time.Hour)
+	}
+	n := startNode(t, "RUMBU_SWEEPER__INTERVAL=20ms")
+	uploads(n)
+	eventually(t, "the old upload to go", func() bool { return n.fake.OpenUploads() == 0 })
+	eventually(t, "the metric", func() bool {
+		resp := n.req(t, http.MethodGet, "/metrics", nil)
+		defer func() { _ = resp.Body.Close() }()
+		b, _ := io.ReadAll(resp.Body)
+		return strings.Contains(string(b), `rumbu_sweeper_uploads_total{result="aborted",store="files"} 1`)
+	})
+	n.cancel()
+	if code := n.wait(t); code != 0 {
+		t.Errorf("exit %d", code)
+	}
+	sweeps := len(n.fake.Calls())
+	time.Sleep(100 * time.Millisecond)
+	if len(n.fake.Calls()) != sweeps {
+		t.Error("it still sweeps after the exit")
+	}
+	var announced, audited bool
+	for _, l := range n.out.lines(t) {
+		announced = announced || l["stores"] == "files" && l["max_age"] == "48h0m0s"
+		audited = audited || l["event"] == "upload.abort" && l["outcome"] == "allow"
+	}
+	if !announced || !audited {
+		t.Errorf("announced %v, audited %v", announced, audited)
+	}
+
+	off := startNode(t, "RUMBU_SWEEPER__INTERVAL=1ms", "RUMBU_STORES__FILES__SWEEP_MULTIPART=false")
+	uploads(off)
+	time.Sleep(50 * time.Millisecond)
+	for _, c := range off.fake.Calls() {
+		if strings.HasPrefix(c, "ListMultipartUploads") {
+			t.Fatal("a store that is switched off was listed")
+		}
+	}
+	if strings.Contains(off.out.String(), "sweeping") {
+		t.Error("the log says it sweeps")
 	}
 }
