@@ -1,8 +1,13 @@
 package config
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"maps"
+	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -64,4 +69,44 @@ func validVarName(n string) bool {
 		}
 	}
 	return true
+}
+
+// quoted matches a string as %q prints it.
+var quoted = regexp.MustCompile(`"(?:[^"\\]|\\.)*"`)
+
+// hideExpanded returns err with every value that came from a ${NAME} reference
+// shown as the reference. The setting may be the wrong place for a secret, and
+// the error goes to the log.
+func hideExpanded(err error, used map[string]string) error {
+	if err == nil {
+		return nil
+	}
+	if msg := hideValues(err.Error(), used); msg != err.Error() {
+		return errors.New(msg)
+	}
+	return err
+}
+
+// hideValues is hideExpanded for a message. Messages quote every value they
+// show, so only the quoted parts are searched.
+func hideValues(msg string, used map[string]string) string {
+	names := slices.Collect(maps.Keys(used))
+	// The longest value first: a short one may be part of it.
+	slices.SortFunc(names, func(a, b string) int {
+		return cmp.Or(cmp.Compare(len(used[b]), len(used[a])), strings.Compare(a, b))
+	})
+	return quoted.ReplaceAllStringFunc(msg, func(q string) string {
+		v, err := strconv.Unquote(q)
+		if err != nil {
+			return q
+		}
+		shown := v
+		for _, n := range names {
+			shown = strings.ReplaceAll(shown, used[n], "${"+n+"}")
+		}
+		if shown == v {
+			return q
+		}
+		return strconv.Quote(shown)
+	})
 }

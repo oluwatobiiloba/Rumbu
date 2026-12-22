@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/netip"
@@ -192,7 +193,7 @@ type Sources struct {
 // Load builds a Config from an optional YAML file, then the environment: a
 // variable replaces the same setting from the file. It returns the config,
 // warnings and an error that names the variable or YAML path at fault.
-func Load(s Sources) (*Config, []string, error) {
+func Load(s Sources) (_ *Config, warned []string, loadErr error) {
 	l := &loader{
 		cfg: &Config{
 			Server: Server{
@@ -251,7 +252,20 @@ func Load(s Sources) (*Config, []string, error) {
 		if err != nil {
 			return nil, nil, fmt.Errorf("cannot read the config file: %w", err)
 		}
-		yitems, yrules, err = parseYAML(data, func(n string) (string, bool) { v, ok := all[n]; return v, ok })
+		used := map[string]string{}
+		yitems, yrules, err = parseYAML(data, func(n string) (string, bool) {
+			v, ok := all[n]
+			if ok && v != "" {
+				used[n] = v
+			}
+			return v, ok
+		})
+		defer func() {
+			loadErr = hideExpanded(loadErr, used)
+			for i, w := range warned {
+				warned[i] = hideValues(w, used)
+			}
+		}()
 		if err != nil {
 			return nil, nil, err
 		}
@@ -289,6 +303,10 @@ func Load(s Sources) (*Config, []string, error) {
 	readSecret := func(path string) (string, error) {
 		b, err := s.ReadFile(path)
 		if err != nil {
+			var pe *fs.PathError
+			if errors.As(err, &pe) { // quoted, so that hideExpanded sees the path.
+				return "", fmt.Errorf("cannot read file %q: %w", pe.Path, pe.Err)
+			}
 			return "", fmt.Errorf("cannot read file: %w", err)
 		}
 		return strings.TrimSuffix(string(b), "\n"), nil

@@ -100,6 +100,27 @@ func TestProbeReportsIgnoredPutCondition(t *testing.T) {
 	}
 }
 
+// ignoresIfMatch honours If-None-Match only.
+type ignoresIfMatch struct{ *memfake.Fake }
+
+func (b ignoresIfMatch) Put(ctx context.Context, k key.Key, body io.ReadSeeker, size int64, o backend.PutOptions) (backend.ObjectInfo, error) {
+	o.Cond.IfMatch = ""
+	return b.Fake.Put(ctx, k, body, size, o)
+}
+
+// TestProbeIfMatch: a store that honours only one of the two conditions would
+// lose an update, so it does not get the flag.
+func TestProbeIfMatch(t *testing.T) {
+	r := &probeRun{be: ignoresIfMatch{memfake.New()}, prefix: "p/"}
+	v, err := checkConditionalPut(context.Background(), r)
+	if want, _ := fail("if_match_ignored"); err != nil || v != want {
+		t.Errorf("verdict %+v, %v", v, err)
+	}
+	if v, err := checkConditionalPut(context.Background(), &probeRun{be: memfake.New(), prefix: "p/"}); err != nil || !v.ok {
+		t.Errorf("a store that honours both: %+v, %v", v, err)
+	}
+}
+
 // TestProbePresignTampering: a store that ignores the signature must not keep
 // the flag, and nothing the probe tried may stay behind.
 func TestProbePresignTampering(t *testing.T) {

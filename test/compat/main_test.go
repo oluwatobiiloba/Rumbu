@@ -36,6 +36,12 @@ func runMain(m *testing.M) int {
 	if len(targets) == 0 { // the tests fail on their own, naming the variable
 		return m.Run()
 	}
+	for _, name := range targets {
+		if name != "garage" && name != "seaweedfs" && !validRunPrefix(os.Getenv("RUMBU_COMPAT_RUN_PREFIX")) {
+			fmt.Fprintf(os.Stderr, "compat: %s is not a throwaway store: RUMBU_COMPAT_RUN_PREFIX must be rp/<run>/\n", name)
+			return 1
+		}
+	}
 	dir, err := os.MkdirTemp("", "rumbu-compat-bin-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "compat: cannot create a temp directory")

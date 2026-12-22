@@ -34,7 +34,7 @@ func (s *Service) SetAccess(ctx context.Context, be backend.Backend, pol *access
 		}
 		existing := backend.DecodeMeta(info.Metadata)
 		if seen.Meta.ID == "" { // a retry may find the object rewritten; the first sight names it.
-			seen = AccessResult{Meta: existing}
+			seen = AccessResult{Meta: existing, Eff: pol.Effective(k, existing)}
 		}
 		var stale bool
 		res, stale, err = s.flip(ctx, be, pol, k, info, c)

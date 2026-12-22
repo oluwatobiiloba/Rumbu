@@ -304,7 +304,7 @@ func (s *server) presignGet(w http.ResponseWriter, r *http.Request) {
 	}
 	meta := backend.DecodeMeta(info.Metadata)
 	eff := o.pol.Effective(o.k, meta)
-	o.objectID = meta.ID
+	o.objectID, o.seen = meta.ID, eff
 	var ttl time.Duration
 	if err = o.pol.CheckPresign(o.k, eff.Class, false); err == nil {
 		ttl, err = s.tokens.Caps.Grant(eff.Class, seconds, token.DefaultTTL, ev.SignedURLMaxTTL.Value)

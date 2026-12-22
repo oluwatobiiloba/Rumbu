@@ -391,6 +391,7 @@ type headCounter struct {
 	failAll  bool
 	calls    int
 	delay    time.Duration
+	onHead   func()
 }
 
 func (h *headCounter) Head(ctx context.Context, k key.Key, c backend.Conditions) (backend.ObjectInfo, error) {
@@ -404,6 +405,9 @@ func (h *headCounter) Head(ctx context.Context, k key.Key, c backend.Conditions)
 		h.inflight--
 		h.mu.Unlock()
 	}()
+	if h.onHead != nil {
+		h.onHead()
+	}
 	time.Sleep(h.delay)
 	if h.failErr != nil && (h.failAll || k.Raw() == h.failKey) {
 		return backend.ObjectInfo{}, h.failErr
@@ -493,6 +497,30 @@ func TestListIncludeAccessHeadFails(t *testing.T) {
 	hn.wantProblem(hn.list("include=access"), 503, "backend_unavailable")
 	if strings.Contains(hn.logs.String(), "secret-name") {
 		t.Errorf("a log line carries the key: %s", hn.logs.String())
+	}
+}
+
+// TestListIncludeAccessThrottled: a throttled HEAD ends the page as a throttled
+// listing does, and a client that leaves during the HEADs is no failure.
+func TestListIncludeAccessThrottled(t *testing.T) {
+	hn := newHarness(t)
+	hn.seed("a", "b")
+	hn.withHeads(&headCounter{failKey: "a", failErr: &backend.Error{Op: "Head", Kind: backend.ErrThrottled}})
+	r := hn.list("include=access")
+	hn.wantProblem(r, 503, "backend_unavailable")
+	if r.Header.Get("Retry-After") != "1" {
+		t.Errorf("Retry-After = %q", r.Header.Get("Retry-After"))
+	}
+
+	hn = newHarness(t)
+	hn.seed("a", "b")
+	ctx, cancel := context.WithCancel(context.Background())
+	hn.withHeads(&headCounter{onHead: cancel, failAll: true, failErr: context.Canceled})
+	hn.logs.Reset()
+	hn.objCtx(ctx, http.MethodGet, "/v1/stores/files/objects?include=access", nil)
+	hn.wantGone499()
+	if l := hn.errLines(); len(l) != 0 {
+		t.Errorf("logged %v", l)
 	}
 }
 

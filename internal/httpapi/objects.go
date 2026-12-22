@@ -33,6 +33,8 @@ type objReq struct {
 	k     key.Key
 	// objectID is the object's rumbu-id once known; records name it.
 	objectID string
+	// seen is the state of the object, once it was read. A refusal records it.
+	seen access.Effective
 	// detached is set by a handler whose backend work runs on detached(r): a
 	// client that left does not end that work, so a failure of it is still
 	// audited and logged.
@@ -66,6 +68,16 @@ func (s *server) objRecord(r *http.Request, o *objReq, event, outcome, reason st
 		rec.KeyHMAC = key.Ref{Store: o.store, Key: o.k}.HMAC()
 	}
 	rec.ObjectID = o.objectID
+	return rec
+}
+
+// refusedRecord is objRecord for a refusal: it also says what state the object
+// has, when it was read (ADR 0016).
+func (s *server) refusedRecord(r *http.Request, o *objReq) audit.Record {
+	rec := s.objRecord(r, o, "", "", "")
+	if o.seen.Class != backend.ClassUnset {
+		rec.Class, rec.Visibility = o.seen.Class.String(), o.seen.Visibility.String()
+	}
 	return rec
 }
 
@@ -272,7 +284,7 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, o *objReq, event s
 	status := catalogue[code].Status
 	switch {
 	case isPolicyDeny(err):
-		s.deny(w, r, s.objRecord(r, o, "", "", ""), code, detail)
+		s.deny(w, r, s.refusedRecord(r, o), code, detail)
 		return
 	case status >= 500 && (r.Method == http.MethodHead || event == ""):
 		// HEAD and the access GET (no event) are never audited (plan C8, C9).
@@ -418,6 +430,7 @@ func (s *server) putObject(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := s.transfer.Put(r.Context(), o.be, o.pol, o.k, r.Body, size, contentType, req, http.NewResponseController(w))
 	if err != nil {
+		o.objectID, o.seen.Class, o.seen.Visibility = res.Meta.ID, res.Class, res.Visibility
 		s.fail(w, r, o, audit.EventObjectWrite, err)
 		return
 	}

@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"io/fs"
 	"net/netip"
 	"slices"
 	"strings"
@@ -454,5 +455,88 @@ func TestParseProxyMappedPrefix(t *testing.T) {
 	_, err := parseProxy("::ffff:0:0/80")
 	if err == nil || !strings.Contains(err.Error(), "96") {
 		t.Errorf("short mapped prefix: %v", err)
+	}
+}
+
+// TestExpandedValuesNeverShown: a secret that a ${VAR} reference brings into
+// the wrong setting appears in no error and no warning, whatever the setting.
+func TestExpandedValuesNeverShown(t *testing.T) {
+	const canary = `s3cr3t"\\canary`
+	env := []string{"CANARY=" + canary, "SHORT=s3cr3t"}
+	refused := 0
+	for _, f := range fieldList {
+		path := strings.Split(strings.ToLower(strings.Replace(f.tmpl, "<NAME>", "docs", 1)), "__")
+		leaf := len(path) - 1
+		forms := []string{path[leaf]}
+		if f.file {
+			forms = append(forms, path[leaf]+"_file")
+		}
+		for _, name := range forms {
+			var doc strings.Builder
+			for i, p := range path[:leaf] {
+				doc.WriteString(strings.Repeat("  ", i) + p + ":\n")
+			}
+			value := `"x${SHORT}y ${CANARY}"`
+			if f.list && name == path[leaf] {
+				value = "[" + value + "]"
+			}
+			doc.WriteString(strings.Repeat("  ", leaf) + name + ": " + value + "\n")
+			_, warns, err := loadYAMLCfg(t, doc.String(), env...)
+			if err == nil {
+				t.Errorf("%s: no error", f.tmpl)
+				continue
+			}
+			if out := err.Error() + strings.Join(warns, "\n"); strings.Contains(out, "s3cr3t") || strings.Contains(out, "canary") {
+				t.Errorf("%s: %s", name, out)
+			}
+			if strings.Contains(err.Error(), "${CANARY}") {
+				refused++
+			}
+		}
+	}
+	if refused < 10 { // the message still says where the value came from.
+		t.Errorf("%d errors name the reference", refused)
+	}
+
+	for _, field := range ruleFields {
+		_, _, err := loadYAMLCfg(t, "stores:\n  docs:\n    rules:\n      - "+field+": ${CANARY}\n", env...)
+		if err == nil || strings.Contains(err.Error(), "s3cr3t") {
+			t.Errorf("rule %s: %v", field, err)
+		}
+	}
+
+	// A value written in the file itself is still shown.
+	if _, err := loadYAML(t, "server:\n  addr: nonsense\n", env...); err == nil || !strings.Contains(err.Error(), `"nonsense"`) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+// TestExpandedFilePathNotShown: the error of a file that cannot be read names
+// its path, which may come from a reference as well.
+func TestExpandedFilePathNotShown(t *testing.T) {
+	doc := "stores:\n  docs:\n    secret_access_key_file: /run/${P}\n"
+	read := func(name string) ([]byte, error) {
+		if name == cfgPath {
+			return []byte(doc), nil
+		}
+		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
+	}
+	_, _, err := Load(Sources{Environ: []string{"P=s3cr3t"}, ReadFile: read, ConfigFile: cfgPath})
+	if err == nil || strings.Contains(err.Error(), "s3cr3t") || !strings.Contains(err.Error(), `"/run/${P}"`) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+// TestExpandedValueInWarning: a warning hides it too.
+func TestExpandedValueInWarning(t *testing.T) {
+	_, hash := newKey(t)
+	doc := twoStores + "api_keys:\n  app:\n    hash: \"" + hash + "\"\n    scopes: [\"objects:read\"]\n    prefixes: [\"${P}\"]\n    stores: \"*\"\n"
+	_, warns, err := loadYAMLCfg(t, doc, "P=s3cr3t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := strings.Join(warns, "\n")
+	if strings.Contains(all, "s3cr3t") || !strings.Contains(all, "${P}") {
+		t.Errorf("warnings = %s", all)
 	}
 }

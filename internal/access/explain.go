@@ -202,8 +202,10 @@ func fmtCacheTTL(d time.Duration) string {
 	return fmtTTL(d)
 }
 
-// fmtTTL is a compact duration: 10m, 1h30m, 45s. Zero is no-store.
+// fmtTTL is a compact duration: 10m, 1h30m, 45s. Zero is no-store. Rumbu sends
+// and grants whole seconds, so a rest is not shown.
 func fmtTTL(d time.Duration) string {
+	d = d.Truncate(time.Second)
 	if d == 0 {
 		return "no-store"
 	}

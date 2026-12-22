@@ -57,6 +57,7 @@ func (s *server) completeUpload(w http.ResponseWriter, r *http.Request) {
 	} else {
 		res, err = s.transfer.Complete(ctx, o.be, o.pol, o.k, d)
 	}
+	o.seen.Class, o.seen.Visibility = res.Class, res.Visibility
 	switch {
 	case errors.Is(err, transfer.ErrClassRaised):
 		s.refuseDirect(w, r, o, CodeTokenInvalid)

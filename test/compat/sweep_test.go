@@ -16,12 +16,18 @@ import (
 	"github.com/oluwatobiiloba/rumbu/internal/key"
 )
 
-// sweepPrefix returns RUMBU_COMPAT_RUN_PREFIX after the safety checks: it must
-// start with rp/ and end with /, so a sweep can never reach outside one run.
+// validRunPrefix reports whether p names one run: it starts with rp/, ends with
+// / and has a name in between.
+func validRunPrefix(p string) bool {
+	return strings.HasPrefix(p, "rp/") && strings.HasSuffix(p, "/") && p != "rp/"
+}
+
+// sweepPrefix returns RUMBU_COMPAT_RUN_PREFIX after the safety checks, so a
+// sweep can never reach outside one run.
 func sweepPrefix(t *testing.T) string {
 	t.Helper()
 	p := os.Getenv("RUMBU_COMPAT_RUN_PREFIX")
-	if p == "" || !strings.HasPrefix(p, "rp/") || !strings.HasSuffix(p, "/") || p == "rp/" {
+	if !validRunPrefix(p) {
 		t.Fatal("RUMBU_COMPAT_RUN_PREFIX must be rp/<run>/ for a sweep; refusing to list or delete")
 	}
 	return p

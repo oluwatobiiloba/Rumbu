@@ -249,5 +249,5 @@ func (s *server) directToken(w http.ResponseWriter, r *http.Request) (token.Uplo
 
 // refuseDirect answers 401 for a direct token that verified.
 func (s *server) refuseDirect(w http.ResponseWriter, r *http.Request, o *objReq, c Code) {
-	s.refuseToken(w, r, s.objRecord(r, o, "", "", ""), c)
+	s.refuseToken(w, r, s.refusedRecord(r, o), c)
 }

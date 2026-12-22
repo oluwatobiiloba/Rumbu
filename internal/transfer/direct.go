@@ -63,9 +63,10 @@ type Direct struct {
 // 5). A file that breaks a check is deleted, but only while it is the token's
 // own (R188). The visibility change is conditional on the very object that was
 // checked: when a client swaps the file in between, the new one is checked
-// from the start. Complete may be repeated.
+// from the start. Complete may be repeated. With an error, the result describes
+// the token's own object as it was read, if it was.
 func (s *Service) Complete(ctx context.Context, be backend.Backend, pol *access.Policy, k key.Key, d Direct) (PutResult, error) {
-	var out PutResult
+	var out, seen PutResult
 	err := retrying(func() (stale bool, err error) {
 		info, err := be.Head(ctx, k, backend.Conditions{})
 		if err != nil {
@@ -76,6 +77,7 @@ func (s *Service) Complete(ctx context.Context, be backend.Backend, pol *access.
 			return false, ErrUploadMismatch
 		}
 		eff := pol.Effective(k, meta)
+		seen = PutResult{Meta: meta, Class: eff.Class, Visibility: eff.Visibility}
 		if !d.ClassOK(eff.Class) {
 			return false, ErrClassRaised
 		}
@@ -110,7 +112,7 @@ func (s *Service) Complete(ctx context.Context, be backend.Backend, pol *access.
 		return false, nil
 	})
 	if err != nil {
-		return PutResult{}, err
+		return seen, err
 	}
 	return out, nil
 }

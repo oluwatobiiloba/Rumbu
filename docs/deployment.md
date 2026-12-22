@@ -129,7 +129,7 @@ Rumbu keeps access state in each object's metadata. Anyone who holds write crede
 
 ## Conditional writes
 
-A content PUT over a key sends `If-Match` with the ETag of the HEAD Rumbu just made, or `If-None-Match: *` when the key did not exist. A multipart upload sends the same condition when it completes. If another writer got in between, nothing is stored and the answer is `409 write_conflict`; the caller can retry. This needs `conditional_put`, which is true for aws, r2 and seaweedfs. On garage, b2, gcs and custom the flag is false, there is no condition, and the last writer wins (not a 501). The compat case `CPUT-OBS` and `rumbu probe` check the flag against the real store.
+A content PUT over a key sends `If-Match` with the ETag of the HEAD Rumbu just made, or `If-None-Match: *` when the key did not exist. A multipart upload sends the same condition when it completes. If another writer got in between, nothing is stored and the answer is `409 write_conflict`; the caller can retry. This needs `conditional_put`, which is true for aws, r2 and seaweedfs. On garage, b2, gcs and custom the flag is false, there is no condition, and the last writer wins (not a 501). The compat case `CPUT-OBS` and `rumbu probe` check the flag against the real store; the probe agrees only when the store refuses both conditions.
 
 ## The public route
 
@@ -153,7 +153,7 @@ The rate limiter and the audit `client_ip` need the visitor's address. By defaul
 
 ## Checking a policy: `rumbu policy explain`
 
-`rumbu policy explain [--config <path>] [--generated] <store> <key>` prints the policy Rumbu would apply to a write of that key that states no visibility, with the rule behind each value. It loads the config the way `probe` does and makes no backend call. Exit 0 on success, 1 when the config is refused, 2 for a usage error, an unknown store, an invalid key or a reserved key. `--generated` asks as if Rumbu had generated the key. The output is human text and may change between releases. It echoes the key you typed, so do not paste its output where the key must stay secret. For the example above:
+`rumbu policy explain [--config <path>] [--generated] [--] <store> <key>` prints the policy Rumbu would apply to a write of that key that states no visibility, with the rule behind each value. It loads the config the way `probe` does and makes no backend call. Exit 0 on success, 1 when the config is refused, 2 for a usage error, an unknown store, an invalid key or a reserved key. `--generated` asks as if Rumbu had generated the key. The output is human text and may change between releases. It echoes the key you typed, so do not paste its output where the key must stay secret. For the example above:
 
 ```
 $ rumbu policy explain --config rumbu.yaml media avatars/ada.png

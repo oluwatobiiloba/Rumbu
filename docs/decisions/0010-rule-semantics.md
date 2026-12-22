@@ -85,7 +85,7 @@ A rule that does not set a field says nothing about it. It never counts as zero,
 
 ### 7. `rumbu policy explain` (settled, R158)
 
-`rumbu policy explain [--config <path>] [--generated] <store> <key>` prints the effective policy for a key as if it were written now with no visibility stated, with the rule behind each value. It reads the configuration only and makes no backend call. The output is human text: there is no `--json`, and the text may change between releases. The rules above are the contract; the output is not. The examples below are the golden files of the test suite.
+`rumbu policy explain [--config <path>] [--generated] [--] <store> <key>` prints the effective policy for a key as if it were written now with no visibility stated, with the rule behind each value. It reads the configuration only and makes no backend call. The output is human text: there is no `--json`, and the text may change between releases. The rules above are the contract; the output is not. The examples below are the golden files of the test suite.
 
 ## Worked examples
 

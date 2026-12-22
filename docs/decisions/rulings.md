@@ -218,6 +218,7 @@ Committed docs cite decisions as R1 to R198 and N1 to N6. N2 has no row: no ruli
 | R205 | 2026-12-22 | Controller | A part URL is a new grant: it is refused with `401 token_invalid` when the rules no longer allow direct uploads at all (`presign_direct: false`, class `sensitive`, a store without `presign`), not only when a limit changed. It lives until the token expires. An abort needs only a valid token, because it grants nothing. Minting part URLs is not audited; the token's mint is. | [Phase 4 plan](../superpowers/plans/2026-12-22-phase-4-direct-transfers.md); [ADR 0012](0012-tokens-and-key-ring.md) section 5 |
 | R206 | 2026-12-22 | Controller | How the sweeper behaves. It is on by default for every store, says so in one INFO line at startup, and `sweep_multipart: false` turns it off. Each store has its own schedule: the first sweep within 5 minutes of the start, at random, then one `interval` after the last. An upload listed without a date is never aborted. After 5 failed aborts in a row it gives up until the next sweep. Every abort, and every failed one, is audited as `upload.abort` by `system`/`sweeper`; one that is already gone is neither an error nor audited. | [Phase 4 plan](../superpowers/plans/2026-12-22-phase-4-direct-transfers.md); [deployment notes](../deployment.md) |
 | R207 | 2026-12-22 | Controller | The browser test runs in the headless Chrome that Google publishes for tests, pinned by version and SHA-256, not in a container image. Rumbu runs on its in-memory store, and the test is in `cmd/rumbu` (tag `browser`), where the server can be started that way. So it runs on any machine and in CI without storage. The storage side of the same routes is tested by the compat suite. | [Phase 4 plan](../superpowers/plans/2026-12-22-phase-4-direct-transfers.md); [compat suite](../compat/README.md) |
+| R208 | 2026-12-22 | Controller | The items carried from Phase 3 are settled in [Carried to Phase 4](#carried-to-phase-4). Three rules follow from the fixes. A config error or warning shows a value that came from `${VAR}` as the reference, never expanded. A multipart Complete that finds no upload is settled by the stored `rumbu-id`, with or without `conditional_put`: this write's own id is a success, anything else stays the store's error. `conditional_put` in `rumbu probe` needs both conditions, `If-None-Match: *` and a stale `If-Match` (reason `if_match_ignored`). | [Phase 4 plan](../superpowers/plans/2026-12-22-phase-4-direct-transfers.md); [ADR 0015](0015-config-health-capabilities.md); [ADR 0016](0016-audit-record.md) section 3 |
 | N1 | 2026-12-09 | Controller | An absent `vis` claim resolves to the rule default at mint time, with the ADR 0010 section 3 clamping. | [ADR 0012](0012-tokens-and-key-ring.md) |
 | N3 | 2026-12-09 | Controller | `complete` re-evaluates rules. If the requested visibility is now illegal, the object stays private with a matching 409. A failed flip gives `copy_conflict` or `backend_unavailable`, and `complete` is retryable and idempotent. | [ADR 0011](0011-overwrite-and-copy.md); [ADR 0012](0012-tokens-and-key-ring.md) |
 | N4 | 2026-12-09 | Controller | `visibility_above_ceiling` (409) is added for a requested visibility above the rule ceiling. | [ADR 0017](0017-state-rule-and-errors.md) |
@@ -287,31 +288,39 @@ Findings of the Phase 2 final review that alpha.2 does not fix.
 
 ## Carried to Phase 4
 
-Findings of the Phase 3 final review and task reviews that alpha.3 does not fix.
+Findings of the Phase 3 final review and task reviews that alpha.3 did not fix, as settled on 2026-12-22 (R208).
 
-- A public request racing a `Forget` can re-add a stale negative-cache entry; it is bounded by the 5 s TTL.
+**Fixed in beta.1:**
+
+- Config errors and warnings echoed a value that came from `${VAR}`. They now show the reference.
+- A retried Complete after a landed write gave `NoSuchUpload`, so the client could see a 5xx for a stored write. Rumbu now looks at the stored object. The path where that look fails is tested.
+- The authenticated route read only the first `If-Match` or `If-None-Match` line, and an empty line counted as present on the public route only. Both routes now join the lines, and a header that names no tag is no condition.
+- `policy.deny` records left out class and visibility although the object was read.
+- `policy explain` has a `--` terminator and prints whole seconds.
+- The probe also checks that a stale `If-Match` is refused.
+- The compat suite refuses to run against a store other than garage and seaweedfs without a run prefix.
+- Tests added: the `createObject` form-field ceiling and scope, the PATCH `copy_replace_metadata` 501, and a throttled or cancelled HEAD in `include=access`.
+
+**Accepted, no change planned:**
+
+- A public request racing a `Forget` can re-add a stale negative-cache entry. It can only delay a new public object, for at most the 5 s TTL; it never exposes one.
+- On the public route, 304 and 412 on a plain GET open and close a full backend body. The route makes one backend call by design, and the body is not read.
+- `409 ConditionalRequestConflict` is mapped for every operation. Only conditional writes can receive it.
+- The PATCH `content_type` 415 precedes the HEAD, so a missing key gets 415. It saves a backend call and tells the caller nothing about the key.
+- `policy explain` checks the key before the config, so a bad key with a bad config exits 2, not 1. Both are reported as errors.
+- A self-copy on a store with `server_side_copy` but not `conditional_copy` may report `copy_conflict` when the store recomputes the ETag. No preset has that pair of flags.
+- `clearHeader` drops middleware headers on `/p/*`, which is what the route wants.
+- The negative cache and `forget()` do nothing without a log-HMAC secret. A running Rumbu always has one: `RUMBU_LOG_HMAC_KEY` is required at startup, and dev mode generates it. So the deployment guide does not mention the case.
+
+**Carried on, tests and style only:**
+
+- YAML list element paths count from 0 for existing lists and from 1 for rules. A change would break messages that people may match on; decide before v1.0.
 - The `generatedID` package-level test seam in `httpapi/create.go`.
-- `policy explain` prints a sub-second TTL remainder (`1.5s`) while the route sends `max-age=1`.
-- `policy explain` has no `--` terminator, so a key starting with `-` cannot be explained.
-- The probe checks `If-None-Match` only, not a stale `If-Match`.
-- A self-copy on a store with `server_side_copy` but not `conditional_copy` may report `copy_conflict` when the store recomputes the ETag.
-- Config errors echo expanded `${VAR}` scalar values.
-- YAML list element paths count from 0 for existing lists and from 1 for rules.
-- `policy explain` checks the key before the config, so a bad key with a bad config exits 2, not 1.
-- The compat suite does not refuse an empty run prefix for aws or r2; `test/realprovider/run.sh` always sets one.
 - Some compat tests print raw SDK errors; the real-provider leak check covers them.
 - The gate and quickstart scripts' `docker compose down -v` also stops the shared backend containers, and they force-remove fixed container names.
 - The lower bound in `TestListIncludeAccessConcurrency` relies on a 5 ms sleep.
 - The unit canary tests drop some response headers (the create 201, the list response).
 - `TestDecideCopy` and the ADR-golden test are partly self-referential.
 - The compat canary's final access-log line can land after the check.
-- The PATCH `content_type` 415 precedes the HEAD, so a missing key gets 415.
-- Step-10 `policy.deny` records omit class and visibility although the object was read.
-- Missing tests: the `createObject` form-field ceiling and scope, and the PATCH `copy_replace_metadata` 501.
-- `409 ConditionalRequestConflict` is mapped for every operation. A retried Complete after a landed write gives `NoSuchUpload`, so the client may see a 5xx for a stored write. The `resolveCond` HEAD-error path is untested.
-- No tests for a throttled or cancelled HEAD in `include=access`.
-- `EvalPreconditions` reads the header map uncanonicalised. An empty `If-Match` line counts as present on the public route but not on the authenticated route. One test name is inverted.
-- On the public route, 304 and 412 on a plain GET open and close a full backend body.
-- `clearHeader` drops middleware headers on `/p/*`, and `forget()` is not gated on the secret.
-- `docs/deployment.md` does not say the negative cache is off without a log-HMAC secret.
+- One `EvalPreconditions` test name is inverted.
 - Cosmetic engine items: tie-winner naming, the Source and ClassSource names, `effective.go` re-deriving the public class, the duplicated `keepFilename`, and missing `Effective` rows for a stamp above the rule class.

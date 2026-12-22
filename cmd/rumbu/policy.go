@@ -3,18 +3,24 @@ package main
 import (
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/oluwatobiiloba/rumbu/internal/key"
 )
 
-const policyUsage = "usage: rumbu policy explain [--config <path>] [--generated] <store> <key>\n"
+const policyUsage = "usage: rumbu policy explain [--config <path>] [--generated] [--] <store> <key>\n"
 
 // parsePolicyExplainArgs accepts --config <path> or --config=<path>,
-// --generated, and exactly two names (store, key), in any order. help is true
-// for -h or --help.
+// --generated, and exactly two names (store, key), in any order. After "--"
+// everything is a name, so a key may start with "-". help is true for -h or
+// --help.
 func parsePolicyExplainArgs(args []string) (cfgPath, store, rawKey string, generated, help, ok bool) {
 	var names []string
+	if i := slices.Index(args, "--"); i >= 0 {
+		args, names = args[:i], args[i+1:]
+	}
+	var before []string
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
@@ -36,9 +42,10 @@ func parsePolicyExplainArgs(args []string) (cfgPath, store, rawKey string, gener
 		case strings.HasPrefix(a, "-") && a != "-":
 			return "", "", "", false, false, false
 		default:
-			names = append(names, a)
+			before = append(before, a)
 		}
 	}
+	names = append(before, names...)
 	if len(names) != 2 {
 		return "", "", "", false, false, false
 	}

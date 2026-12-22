@@ -172,14 +172,21 @@ func TestPatchConflict409(t *testing.T) {
 }
 
 func TestPatchCapability501(t *testing.T) {
-	hn := newHarness(t)
-	hn.deps.Stores["files"] = memfake.NewWithCaps(backend.Capabilities{})
-	hn.h = New(hn.deps)
-	hn.audit.Reset()
-	hn.wantProblem(hn.patch("docs/a", `{"cache_control":"x"}`), 501, "capability_not_supported")
-	l := hn.onlyAudit(1)[0]
-	if l["event"] != audit.EventObjectWrite || l["outcome"] != "error" || l["reason"] != "capability_not_supported" {
-		t.Errorf("audit = %v", l)
+	for name, caps := range map[string]backend.Capabilities{
+		"no copy":                      {},
+		"a copy that keeps the header": {ServerSideCopy: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			hn := newHarness(t)
+			hn.deps.Stores["files"] = memfake.NewWithCaps(caps)
+			hn.h = New(hn.deps)
+			hn.audit.Reset()
+			hn.wantProblem(hn.patch("docs/a", `{"cache_control":"x"}`), 501, "capability_not_supported")
+			l := hn.onlyAudit(1)[0]
+			if l["event"] != audit.EventObjectWrite || l["outcome"] != "error" || l["reason"] != "capability_not_supported" {
+				t.Errorf("audit = %v", l)
+			}
+		})
 	}
 }
 

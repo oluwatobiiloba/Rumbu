@@ -1151,12 +1151,23 @@ type condRec struct {
 	// lostResponse makes Put and CompleteMultipart store the object, then
 	// report a failed precondition, as a retried write does.
 	lostResponse bool
+	// lostUpload makes CompleteMultipart answer ErrNoSuchUpload, after it joined
+	// the parts when lostResponse is set, as a retry does. headErr then fails
+	// every later Head.
+	lostUpload bool
+	headErr    error
 	// notFoundOnIfMatch makes a Put that carries IfMatch answer ErrNotFound,
 	// as S3 may when the key was deleted in the race window.
 	notFoundOnIfMatch bool
 }
 
 func (c *condRec) Head(ctx context.Context, k key.Key, cd backend.Conditions) (backend.ObjectInfo, error) {
+	c.mu.Lock()
+	written := len(c.putConds)+len(c.cmpConds) > 0
+	c.mu.Unlock()
+	if written && c.headErr != nil {
+		return backend.ObjectInfo{}, c.headErr
+	}
 	info, err := c.Backend.Head(ctx, k, cd)
 	if c.race != nil {
 		c.race()
@@ -1190,7 +1201,12 @@ func (c *condRec) CompleteMultipart(ctx context.Context, k key.Key, id string, p
 		if _, err := c.Backend.CompleteMultipart(ctx, k, id, parts, backend.WriteCondition{}); err != nil {
 			return backend.ObjectInfo{}, err
 		}
-		return backend.ObjectInfo{}, &backend.Error{Op: "CompleteMultipart", Kind: backend.ErrPreconditionFailed}
+		if !c.lostUpload {
+			return backend.ObjectInfo{}, &backend.Error{Op: "CompleteMultipart", Kind: backend.ErrPreconditionFailed}
+		}
+	}
+	if c.lostUpload {
+		return backend.ObjectInfo{}, &backend.Error{Op: "CompleteMultipart", Kind: backend.ErrNoSuchUpload}
 	}
 	return c.Backend.CompleteMultipart(ctx, k, id, parts, cond)
 }
@@ -1367,6 +1383,50 @@ func TestRetriedConditionalWriteIsOurs(t *testing.T) {
 		if fake.OpenUploads() != 0 {
 			t.Errorf("open uploads = %d", fake.OpenUploads())
 		}
+	}
+}
+
+// TestLostCompleteIsOurs: a Complete that landed but lost its answer finds no
+// upload on the retry. The stored object tells, also on a store with no
+// conditional writes.
+func TestLostCompleteIsOurs(t *testing.T) {
+	put := func(cr *condRec) (PutResult, error) {
+		s, _ := newSvc(testLimits(), Hooks{})
+		body, _ := patterned(9 * mib)
+		return s.Put(context.Background(), cr, access.DefaultPolicy(), mustKey(t, "a"), body, 9*mib, "", access.WriteRequest{}, nil)
+	}
+	boom := &backend.Error{Op: "Head", Kind: backend.ErrThrottled}
+	for _, conditional := range []bool{true, false} {
+		caps := memfake.New().Capabilities()
+		caps.ConditionalPut = conditional
+
+		fake := memfake.NewWithCaps(caps)
+		res, err := put(&condRec{Backend: fake, lostResponse: true, lostUpload: true})
+		if err != nil || res.Info.Size != 9*mib {
+			t.Errorf("conditional %v: %+v, %v", conditional, res.Info, err)
+		}
+
+		// The upload is really gone, and an older object is still at the key.
+		fake = memfake.NewWithCaps(caps)
+		fake.PutRaw("a", []byte("old"), map[string]string{"rumbu-id": "older"})
+		if _, err := put(&condRec{Backend: fake, lostUpload: true}); !errors.Is(err, backend.ErrNoSuchUpload) {
+			t.Errorf("conditional %v, vanished upload: %v", conditional, err)
+		}
+		if _, err := put(&condRec{Backend: memfake.NewWithCaps(caps), lostUpload: true, headErr: boom}); !errors.Is(err, backend.ErrNoSuchUpload) {
+			t.Errorf("conditional %v, no look at the object: %v", conditional, err)
+		}
+	}
+	// A store that was sent no condition cannot have refused one: the odd answer
+	// is passed on, not called a conflict.
+	caps := memfake.New().Capabilities()
+	caps.ConditionalPut = false
+	if _, err := put(&condRec{Backend: memfake.NewWithCaps(caps), lostResponse: true}); !errors.Is(err, backend.ErrPreconditionFailed) || errors.Is(err, ErrWriteConflict) {
+		t.Errorf("no condition sent: %v", err)
+	}
+	// A refused condition whose object cannot be read is that failure, not a
+	// conflict.
+	if _, err := put(&condRec{Backend: memfake.New(), lostResponse: true, headErr: boom}); !errors.Is(err, backend.ErrThrottled) {
+		t.Errorf("failed look after a refused condition: %v", err)
 	}
 }
 

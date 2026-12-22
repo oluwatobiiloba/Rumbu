@@ -329,3 +329,55 @@ func TestPutRuleMaxBytesAbortsOpenMultipart(t *testing.T) {
 	}
 	hn.wantDeny("payload_too_large")
 }
+
+// TestRefusalRecordsState: a refusal that comes after the object was read says
+// which object it was and what state it has; one that comes before says neither.
+func TestRefusalRecordsState(t *testing.T) {
+	hn := directHarness(t)
+	stamp := func(k string, class backend.Class) {
+		hn.seedAccess(k, &backend.Meta{Class: class, Visibility: backend.Private, ID: accID})
+	}
+	want := func(name, event string, r resp, status int, code, id, class, visibility string) {
+		t.Helper()
+		hn.wantProblem(r, status, code)
+		l := hn.onlyAudit(1)[0]
+		str := func(n string) string { v, _ := l[n].(string); return v }
+		if l["event"] != event || l["reason"] != code || str("object_id") != id || str("class") != class || str("visibility") != visibility {
+			t.Errorf("%s: audit = %v", name, l)
+		}
+		hn.audit.Reset()
+	}
+
+	stamp("a", backend.ClassPII)
+	hn.audit.Reset()
+	want("PUT", audit.EventPolicyDeny, hn.put("a", "x", "Rumbu-Classification", "none"), 409, "class_cannot_be_lowered", accID, "pii", "private")
+	want("access PATCH", audit.EventPolicyDeny, hn.accPatch("a", `{"classification":"none"}`), 409, "class_cannot_be_lowered", accID, "pii", "private")
+	want("presign GET", audit.EventPolicyDeny, hn.post("presign/get", `{"key":"a"}`), 409, "presign_not_allowed", accID, "pii", "private")
+	want("PUT, unread", audit.EventPolicyDeny, hn.put("new", "x", "Rumbu-Visibility", "public", "Rumbu-Classification", "sensitive"), 409, "sensitive_cannot_be_public", "", "", "")
+
+	hn.setRules(access.Rule{Match: "small/**", MaxBytes: 3})
+	p := hn.uploaded("small/a", "12345", `"classification":"internal"`)
+	id := hn.claims("/v1/u/" + p.Token).ObjectID
+	hn.audit.Reset()
+	want("complete", audit.EventPolicyDeny, hn.finish(p), 413, "payload_too_large", id, "internal", "private")
+}
+
+// TestCreateFormAccessLimits: visibility and classification sent as form fields
+// meet the same checks as the headers.
+func TestCreateFormAccessLimits(t *testing.T) {
+	hn := newHarness(t)
+	form := func(authz string) resp {
+		body, ct := formBody(t, formPart{name: "visibility", value: "public"}, formPart{name: "classification", value: "none"}, formPart{name: "file", filename: "a", value: "x"})
+		return hn.create("", body, "Content-Type", ct, "Authorization", authz)
+	}
+	without, with := hn.writeKey(), hn.writeKey(auth.AccessWrite)
+	hn.audit.Reset()
+	before := len(hn.mem.Calls())
+	hn.wantProblem(form(without), 403, "scope_missing")
+	hn.wantDeny("scope_missing")
+	hn.audit.Reset()
+	hn.setRules(access.Rule{Match: "**", MaxVisibility: visPtr(backend.Private)})
+	hn.wantProblem(form(with), 409, "visibility_above_ceiling")
+	hn.wantDeny("visibility_above_ceiling")
+	hn.wantNoCalls(before)
+}

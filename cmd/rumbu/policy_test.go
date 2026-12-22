@@ -66,12 +66,20 @@ func TestPolicyExplainCLI(t *testing.T) {
 		t.Fatalf("exit %d, stdout %q", code, out)
 	}
 
+	// After -- a key may look like a flag.
+	for _, args := range [][]string{{"--", "docs", "--generated"}, {"docs", "--", "--generated"}, {"--generated", "docs", "--", "-a"}} {
+		if code, out, errOut := runPolicy(t, policyDoc, args...); code != exitOK || out == "" || errOut != "" {
+			t.Errorf("%v: exit %d, stdout %q, stderr %q", args, code, out, errOut)
+		}
+	}
+
 	cases := []struct {
 		name string
 		args []string
 		want int
 		msg  string
 	}{
+		{"three names around --", []string{"docs", "a", "--", "b"}, exitUsage, "usage:"},
 		{"unknown store", []string{"nope", "a/b"}, exitUsage, "unknown store"},
 		{"invalid key", []string{"docs", "a/../SECRETKEY\x00"}, exitUsage, "invalid key"},
 		{"reserved key", []string{"docs", ".rumbu/x"}, exitUsage, "reserved key"},

@@ -116,7 +116,8 @@ func putBuf(p *sync.Pool, b []byte) { p.Put(&b) }
 // metadata with pol (R42), then streams the body, which may not grow past
 // pol's max_bytes for k (access.ErrAboveMaxBytes aborts the upload): a body that ends inside the first part goes out as one
 // Put, anything longer as a multipart upload with parts of PartSizeFor bytes.
-// rd may be nil, which leaves the body read without a time limit.
+// rd may be nil, which leaves the body read without a time limit. When the rules
+// refuse a write over an object, the result describes that object, for the audit.
 func (s *Service) Put(ctx context.Context, be backend.Backend, pol *access.Policy, k key.Key, body io.Reader, size int64, contentType string, req access.WriteRequest, rd ReadDeadliner) (PutResult, error) {
 	return s.put(ctx, be, pol, k, body, size, contentType, req, rd, Checks{})
 }
@@ -169,7 +170,11 @@ func (s *Service) put(ctx context.Context, be backend.Backend, pol *access.Polic
 	}
 	meta, eff, err := pol.DecideWrite(k, existing, req)
 	if err != nil {
-		return PutResult{}, err
+		if existing == nil {
+			return PutResult{}, err
+		}
+		now := pol.Effective(k, *existing)
+		return PutResult{Meta: *existing, Class: now.Class, Visibility: now.Visibility}, err
 	}
 	meta.ID = s.newID()
 	if !be.Capabilities().ConditionalPut || (cond.IfMatch == "" && !cond.IfNoneMatch) {
@@ -259,7 +264,7 @@ func (u *upload) run(ctx context.Context) (out backend.ObjectInfo, err error) {
 	if ended {
 		defer p.free()
 		out, err = u.be.Put(uctx, u.k, bytes.NewReader(p.data), int64(len(p.data)), u.opts)
-		out, err = u.resolveCond(uctx, u.opts.Cond, out, err)
+		out, err = u.settle(uctx, u.opts.Cond, out, err)
 		return u.verified(uctx, "Put", out, err, int64(len(p.data)))
 	}
 
@@ -313,7 +318,7 @@ loop:
 	}
 	slices.SortFunc(u.parts, func(a, b backend.CompletedPart) int { return int(a.Number) - int(b.Number) })
 	out, err = u.be.CompleteMultipart(uctx, u.k, u.uploadID, u.parts, cond)
-	out, err = u.resolveCond(uctx, cond, out, err)
+	out, err = u.settle(uctx, cond, out, err)
 	out, err = u.verified(uctx, "CompleteMultipart", out, err, u.consumed)
 	if err != nil {
 		return backend.ObjectInfo{}, err
@@ -322,20 +327,19 @@ loop:
 	return out, nil
 }
 
-// resolveCond settles a conditional write the store refused with a failed
-// precondition. The SDK retries writes, so a write that landed but lost its
-// response comes back as a failed precondition on the retry: when the stored
-// rumbu-id is the one this write stamped, the write is ours and succeeded.
-// Any other object means the write lost a race (ErrWriteConflict). A write
-// without a condition passes through unchanged. A write that carried IfMatch
-// and found nothing (S3 may answer NoSuchKey when the key was deleted in the
-// race window) is settled the same way as a failed precondition.
-func (u *upload) resolveCond(ctx context.Context, cond backend.WriteCondition, out backend.ObjectInfo, err error) (backend.ObjectInfo, error) {
-	if err == nil || cond.IsZero() {
-		return out, err
-	}
-	lostRace := errors.Is(err, backend.ErrPreconditionFailed) || (cond.IfMatch != "" && errors.Is(err, backend.ErrNotFound))
-	if !lostRace {
+// settle finds out what became of a write whose error does not say. The SDK
+// retries writes, so one that landed but lost its response fails on the retry:
+// a conditional write with a failed precondition, and a multipart Complete with
+// ErrNoSuchUpload, with or without a condition. When the stored rumbu-id is the
+// one this write stamped, the write is ours and succeeded. Otherwise a failed
+// precondition means the write lost a race (ErrWriteConflict), and a vanished
+// upload stays the error it is. A write that carried IfMatch and found nothing
+// (S3 may answer NoSuchKey when the key was deleted in the race window) is
+// settled like a failed precondition. Any other result passes unchanged.
+func (u *upload) settle(ctx context.Context, cond backend.WriteCondition, out backend.ObjectInfo, err error) (backend.ObjectInfo, error) {
+	vanished := errors.Is(err, backend.ErrNoSuchUpload)
+	lostRace := !cond.IsZero() && (errors.Is(err, backend.ErrPreconditionFailed) || (cond.IfMatch != "" && errors.Is(err, backend.ErrNotFound)))
+	if !vanished && !lostRace {
 		return out, err
 	}
 	hctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), u.s.l.AbortTimeout)
@@ -344,6 +348,8 @@ func (u *upload) resolveCond(ctx context.Context, cond backend.WriteCondition, o
 	switch {
 	case herr == nil && backend.DecodeMeta(info.Metadata).ID == u.id:
 		return info, nil
+	case vanished:
+		return backend.ObjectInfo{}, err
 	case herr == nil, errors.Is(herr, backend.ErrNotFound):
 		return backend.ObjectInfo{}, ErrWriteConflict
 	}

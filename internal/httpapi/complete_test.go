@@ -385,7 +385,7 @@ func TestCompleteAfterClassRaised(t *testing.T) {
 	hn.accPatch("a", `{"classification":"pii"}`)
 	hn.audit.Reset()
 	hn.wantProblem(hn.finish(p), 401, "token_invalid")
-	if l := hn.onlyAudit(1)[0]; l["event"] != audit.EventAuthFail || l["reason"] != "token_invalid" {
+	if l := hn.onlyAudit(1)[0]; l["event"] != audit.EventAuthFail || l["reason"] != "token_invalid" || l["class"] != "pii" || l["visibility"] != "private" {
 		t.Errorf("audit = %v", l)
 	}
 	hn.wantStored("a", "hello", "private")

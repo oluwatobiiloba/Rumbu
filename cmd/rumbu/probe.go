@@ -444,9 +444,14 @@ func checkConditionalCopy(ctx context.Context, r *probeRun) (verdict, error) {
 	return pass()
 }
 
+// staleETag has the form of an ETag and is the tag of no object the probe
+// writes.
+const staleETag = `"00000000000000000000000000000000"`
+
 // checkConditionalPut writes an object, then writes the same key again with
-// If-None-Match: *. The store must refuse and keep the first object. The
-// probe uses a single Put: the flag covers CompleteMultipart too, and a
+// If-None-Match: * and with an If-Match that names another object. The store
+// must refuse both and keep the first object: Rumbu sends the one for a new key
+// and the other for one that exists. The probe uses a single Put: the flag covers CompleteMultipart too, and a
 // multipart probe would need a part of at least 5 MiB.
 func checkConditionalPut(ctx context.Context, r *probeRun) (verdict, error) {
 	k, err := r.put(ctx, "condput/obj", "first", nil)
@@ -454,15 +459,20 @@ func checkConditionalPut(ctx context.Context, r *probeRun) (verdict, error) {
 		return blocked(err)
 	}
 	body := "second"
-	_, err = r.be.Put(ctx, k, strings.NewReader(body), int64(len(body)), backend.PutOptions{
-		ContentType: "text/plain",
-		Cond:        backend.WriteCondition{IfNoneMatch: true},
-	})
-	switch {
-	case err == nil:
-		return fail("precondition_ignored")
-	case !errors.Is(err, backend.ErrPreconditionFailed):
-		return opErr(err, "unexpected_error")
+	for _, c := range []struct {
+		cond    backend.WriteCondition
+		ignored string
+	}{
+		{backend.WriteCondition{IfNoneMatch: true}, "precondition_ignored"},
+		{backend.WriteCondition{IfMatch: staleETag}, "if_match_ignored"},
+	} {
+		_, err = r.be.Put(ctx, k, strings.NewReader(body), int64(len(body)), backend.PutOptions{ContentType: "text/plain", Cond: c.cond})
+		switch {
+		case err == nil:
+			return fail(c.ignored)
+		case !errors.Is(err, backend.ErrPreconditionFailed):
+			return opErr(err, "unexpected_error")
+		}
 	}
 	got, err := r.be.Get(ctx, k, backend.GetOptions{})
 	if err != nil {
