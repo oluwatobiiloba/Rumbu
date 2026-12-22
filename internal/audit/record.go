@@ -11,6 +11,8 @@ const (
 	EventAccessChange = "access.change"
 	EventURLMint      = "url.mint"
 	EventURLRedeem    = "url.redeem"
+	EventTokenMint    = "token.mint"
+	EventIntakeUpload = "intake.upload"
 	EventAuthFail     = "auth.fail"
 	EventPolicyDeny   = "policy.deny"
 	EventConfigLoad   = "config.load"

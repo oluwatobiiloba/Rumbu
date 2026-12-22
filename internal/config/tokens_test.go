@@ -22,6 +22,7 @@ func TestTokenSettings(t *testing.T) {
 		Caps:             token.Caps{None: 12 * time.Hour, Internal: 24 * time.Hour, PII: 10 * time.Minute, Sensitive: time.Second},
 		IntakeDefaultTTL: 5 * time.Minute,
 		RateLimit:        ratelimit.Config{PerSecond: 50, Burst: 100, Clients: 10000},
+		UploadRateLimit:  ratelimit.Config{PerSecond: 5, Burst: 20, Clients: 10000},
 	}
 	if !reflect.DeepEqual(c.Tokens, want) {
 		t.Fatalf("tokens = %+v, want %+v", c.Tokens, want)
@@ -68,7 +69,21 @@ func TestTokenRouteSettings(t *testing.T) {
 	if !slices.Equal(c.Tokens.CORSOrigins, []string{"*"}) {
 		t.Fatalf("yaml star = %q", c.Tokens.CORSOrigins)
 	}
+	c, _ = mustLoad(t, with(devEnv(), "RUMBU_TOKENS__UPLOAD_RATE_LIMIT__PER_SECOND=0.5",
+		"RUMBU_TOKENS__UPLOAD_RATE_LIMIT__BURST=3", "RUMBU_TOKENS__UPLOAD_RATE_LIMIT__TOKENS=4")...)
+	if c.Tokens.UploadRateLimit != (ratelimit.Config{PerSecond: 0.5, Burst: 3, Clients: 4}) ||
+		c.Tokens.RateLimit != (ratelimit.Config{PerSecond: 50, Burst: 100, Clients: 10000}) {
+		t.Fatalf("upload limit = %+v", c.Tokens)
+	}
+	c = mustYAML(t, twoStores+"tokens:\n  upload_rate_limit:\n    per_second: 8\n    burst: 9\n    tokens: 10\n")
+	if c.Tokens.UploadRateLimit != (ratelimit.Config{PerSecond: 8, Burst: 9, Clients: 10}) {
+		t.Fatalf("yaml upload limit = %+v", c.Tokens)
+	}
 	for _, kv := range [][2]string{
+		{"RUMBU_TOKENS__UPLOAD_RATE_LIMIT__PER_SECOND", "0"},
+		{"RUMBU_TOKENS__UPLOAD_RATE_LIMIT__BURST", "0"},
+		{"RUMBU_TOKENS__UPLOAD_RATE_LIMIT__TOKENS", "0"},
+		{"RUMBU_TOKENS__UPLOAD_RATE_LIMIT__CLIENTS", "5"},
 		{"RUMBU_TOKENS__RATE_LIMIT__PER_SECOND", "0"},
 		{"RUMBU_TOKENS__RATE_LIMIT__PER_SECOND", "NaN"},
 		{"RUMBU_TOKENS__RATE_LIMIT__BURST", "0"},

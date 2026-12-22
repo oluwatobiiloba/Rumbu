@@ -68,6 +68,7 @@ var keyPaths = []*regexp.Regexp{
 	regexp.MustCompile(`^(/v1/stores/[^/]+/access/).+$`),
 	regexp.MustCompile(`^(/p/[^/]+/).+$`),
 	regexp.MustCompile(`^(/v1/d/).+$`), // keeps a token out of a failure message
+	regexp.MustCompile(`^(/v1/u/).+$`), // the same
 }
 
 // rewriteKeyPath replaces the greedy key part of a path with one segment, as

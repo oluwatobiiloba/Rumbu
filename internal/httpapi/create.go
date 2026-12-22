@@ -24,6 +24,28 @@ func isForm(r *http.Request) bool {
 	return err == nil && mt == "multipart/form-data"
 }
 
+// openUpload finds the file of an upload request: the raw body, or the file
+// part of a form, whose fields it reads first. size is -1 when unknown.
+func (s *server) openUpload(w http.ResponseWriter, r *http.Request) (form *transfer.Form, body io.Reader, contentType string, size int64, err error) {
+	contentType = r.Header.Get("Content-Type")
+	if !isForm(r) {
+		if contentType == "" {
+			contentType = defaultContentType
+		}
+		return nil, r.Body, contentType, r.ContentLength, nil
+	}
+	// OpenForm reads the fields before the upload arms its own deadline, so the
+	// connection gets the part timeout here, and none after.
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(time.Now().Add(s.transfer.PartReadTimeout()))
+	f, err := transfer.OpenForm(r.Body, contentType)
+	_ = rc.SetReadDeadline(time.Time{})
+	if err != nil {
+		return nil, nil, "", 0, err
+	}
+	return f, f.File, f.ContentType, -1, nil
+}
+
 // createObject is POST /v1/stores/{store}/objects. The check order: scope and
 // store (1 to 3), the body (4: a form is opened up to its file part), the key
 // (5 to 7: the prefix grammar, the generated key, the reserved prefix and the
@@ -35,26 +57,10 @@ func (s *server) createObject(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	rc := http.NewResponseController(w)
-	var (
-		form        *transfer.Form
-		body        io.Reader = r.Body
-		contentType           = r.Header.Get("Content-Type")
-		size                  = r.ContentLength // -1 when unknown
-	)
-	if isForm(r) {
-		// OpenForm reads the fields before Put arms its own deadline, so the
-		// connection gets the part timeout here, and none after.
-		_ = rc.SetReadDeadline(time.Now().Add(s.transfer.PartReadTimeout()))
-		f, err := transfer.OpenForm(r.Body, contentType)
-		_ = rc.SetReadDeadline(time.Time{})
-		if err != nil {
-			s.fail(w, r, o, audit.EventObjectWrite, err)
-			return
-		}
-		form, body, contentType, size = f, f.File, f.ContentType, -1
-	} else if contentType == "" {
-		contentType = defaultContentType
+	form, body, contentType, size, err := s.openUpload(w, r)
+	if err != nil {
+		s.fail(w, r, o, audit.EventObjectWrite, err)
+		return
 	}
 
 	prefix, err := key.ParsePrefix(r.URL.Query().Get("prefix"))
@@ -96,7 +102,7 @@ func (s *server) createObject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	res, err := s.transfer.Put(r.Context(), o.be, o.pol, k, body, size, contentType, req, rc)
+	res, err := s.transfer.Put(r.Context(), o.be, o.pol, k, body, size, contentType, req, http.NewResponseController(w))
 	if err != nil {
 		s.fail(w, r, o, audit.EventObjectWrite, err)
 		return

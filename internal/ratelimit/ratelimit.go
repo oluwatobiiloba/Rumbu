@@ -1,6 +1,6 @@
-// Package ratelimit is a per-client token-bucket limiter whose memory is
-// bounded: buckets live in an LRU cache, so the least recently seen clients
-// are forgotten first.
+// Package ratelimit holds token-bucket limiters, per client address and per ID,
+// whose memory is bounded: buckets live in an LRU cache, so the least recently
+// seen clients are forgotten first.
 package ratelimit
 
 import (
@@ -20,17 +20,35 @@ type Config struct {
 	Burst, Clients int
 }
 
-// Limiter limits requests per client address.
-type Limiter struct {
-	cfg     Config
-	now     func() time.Time
-	mu      sync.Mutex // makes get-or-create atomic
-	buckets *lru.Cache[netip.Addr, *rate.Limiter]
+// buckets is a limiter over any kind of key.
+type buckets[K comparable] struct {
+	cfg  Config
+	now  func() time.Time
+	mu   sync.Mutex // makes get-or-create atomic
+	held *lru.Cache[K, *rate.Limiter]
 }
+
+func newBuckets[K comparable](c Config, now func() time.Time) *buckets[K] {
+	return &buckets[K]{cfg: c, now: now, held: lru.New[K, *rate.Limiter](c.Clients)}
+}
+
+func (l *buckets[K]) allow(k K) bool {
+	l.mu.Lock()
+	b, ok := l.held.Get(k)
+	if !ok {
+		b = rate.NewLimiter(rate.Limit(l.cfg.PerSecond), l.cfg.Burst)
+		l.held.Add(k, b)
+	}
+	l.mu.Unlock()
+	return b.AllowN(l.now(), 1)
+}
+
+// Limiter limits requests per client address.
+type Limiter struct{ b *buckets[netip.Addr] }
 
 // New returns a limiter that reads time from now.
 func New(c Config, now func() time.Time) *Limiter {
-	return &Limiter{cfg: c, now: now, buckets: lru.New[netip.Addr, *rate.Limiter](c.Clients)}
+	return &Limiter{newBuckets[netip.Addr](c, now)}
 }
 
 // bucketKey is the address itself for IPv4 (after unmapping) and the /64
@@ -46,17 +64,22 @@ func bucketKey(a netip.Addr) netip.Addr {
 }
 
 // Allow reports whether a request from a may proceed, and spends a token if so.
-func (l *Limiter) Allow(a netip.Addr) bool {
-	k := bucketKey(a)
-	l.mu.Lock()
-	b, ok := l.buckets.Get(k)
-	if !ok {
-		b = rate.NewLimiter(rate.Limit(l.cfg.PerSecond), l.cfg.Burst)
-		l.buckets.Add(k, b)
-	}
-	l.mu.Unlock()
-	return b.AllowN(l.now(), 1)
-}
+func (l *Limiter) Allow(a netip.Addr) bool { return l.b.allow(bucketKey(a)) }
 
 // Len returns the number of buckets held.
-func (l *Limiter) Len() int { return l.buckets.Len() }
+func (l *Limiter) Len() int { return l.b.held.Len() }
+
+// IDLimiter limits requests per ID, such as a token's. Config.Clients is then
+// how many IDs are kept.
+type IDLimiter struct{ b *buckets[string] }
+
+// NewID returns an IDLimiter that reads time from now.
+func NewID(c Config, now func() time.Time) *IDLimiter {
+	return &IDLimiter{newBuckets[string](c, now)}
+}
+
+// Allow reports whether a request with id may proceed, and spends a token if so.
+func (l *IDLimiter) Allow(id string) bool { return l.b.allow(id) }
+
+// Len returns the number of buckets held.
+func (l *IDLimiter) Len() int { return l.b.held.Len() }

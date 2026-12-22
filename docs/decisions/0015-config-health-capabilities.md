@@ -149,6 +149,9 @@ The rule fields are `match` (required), `visibility`, `classification`, `max_vis
 | `RUMBU_TOKENS__RATE_LIMIT__PER_SECOND` | `50` | A decimal above 0. Per client address, on `/v1/d` and `/v1/u` together |
 | `RUMBU_TOKENS__RATE_LIMIT__BURST` | `100` | At least 1 |
 | `RUMBU_TOKENS__RATE_LIMIT__CLIENTS` | `10000` | At least 1 |
+| `RUMBU_TOKENS__UPLOAD_RATE_LIMIT__PER_SECOND` | `5` | A decimal above 0. Per upload token, on `/v1/u`, on top of the limit per address |
+| `RUMBU_TOKENS__UPLOAD_RATE_LIMIT__BURST` | `20` | At least 1 |
+| `RUMBU_TOKENS__UPLOAD_RATE_LIMIT__TOKENS` | `10000` | At least 1. How many tokens are remembered |
 | `RUMBU_TOKENS__CORS_ORIGINS` | none | Origins as a browser sends them (`https://app.example.com`; lower case, no path, no default port), comma-separated, or `*` alone; a sequence in YAML. Leave unset for none; an empty value refuses startup (R180, R192) |
 
 ## Consequences

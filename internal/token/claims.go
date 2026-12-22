@@ -278,7 +278,8 @@ func (r *Ring) MintUpload(u Upload, ttl time.Duration) (string, time.Time, error
 	return s, u.Expires, nil
 }
 
-// VerifyUpload returns what an upload token says.
+// VerifyUpload returns what an upload token says. With ErrExpired it still
+// returns the ID and the mode, which name the token in the audit log.
 func (r *Ring) VerifyUpload(s string) (Upload, error) {
 	b, err := r.open(s, purposeUpload)
 	if err != nil {
@@ -296,7 +297,7 @@ func (r *Ring) VerifyUpload(s string) (Upload, error) {
 		return Upload{}, err
 	}
 	if r.expired(u.Expires) {
-		return Upload{}, ErrExpired
+		return Upload{ID: u.ID, Mode: u.Mode}, ErrExpired
 	}
 	return u, nil
 }

@@ -45,6 +45,10 @@ type Ref struct {
 // HMAC returns Sum of "store:key".
 func (r Ref) HMAC() string { return Sum(r.Store + ":" + r.Key.s) }
 
+// HMAC returns Sum of "store:prefix", the name of a prefix in the audit log
+// (ADR 0016 section 6).
+func (p Prefix) HMAC(store string) string { return Sum(store + ":" + p.s) }
+
 // String returns the HMAC form.
 func (r Ref) String() string { return r.HMAC() }
 

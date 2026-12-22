@@ -97,11 +97,12 @@ One Go module. Everything starts under `internal/` and is promoted to `pkg/` onl
 | `internal/clientip` | Finds the client address: the socket address, or the configured header read from a trusted proxy, walked right to left (section 3.6). Imports nothing internal | alpha.3 |
 | `internal/ratelimit` | Per-IP and per-token limiters with size-bounded LRUs: public route (alpha.3), intake (beta.1), all routes (0.5.0-beta.1). IPv6 is keyed by `/64` | alpha.3 |
 | `internal/token` | Signing key ring with versions; upload tokens including intake mode; download tokens | beta.1 |
-| `internal/transfer` | Proxy streaming, Range and conditional handling, part sizing, presign, multipart, finalise step, MIME sniffing, orphan sweeper | alpha.1; direct transfers beta.1 |
+| `internal/sniff` | Compares a declared type with a file's first 512 bytes (R191) | beta.1 |
+| `internal/transfer` | Proxy streaming, Range and conditional handling, part sizing, presign, multipart, finalise step, orphan sweeper | alpha.1; direct transfers beta.1 |
 | `internal/publicroute` | Public serving, identical 404s, the negative cache (keyed by the key's HMAC ref), hardened headers, local conditions and Range | alpha.3 |
 | `internal/httpapi` | chi router, handlers, problem responses (alpha.1); per-route timeouts and body limits (alpha.2) | alpha.1 |
 | `internal/audit` | Zero-PII audit records: log lines (alpha.1), table (v0.7), hash chain and checkpoints (v0.7) | alpha.1 |
-| `internal/events` | Event-sink interface and the log-line sink (beta.1); outbox and signed webhooks (v0.4); bucket-event ingestion modules (v0.8) | beta.1 |
+| `internal/events` | Event-sink interface, outbox and signed webhooks (v0.4); bucket-event ingestion modules (v0.8). In beta.1 `internal/httpapi` writes `object.created` as a log line (R198) | v0.4 |
 | `internal/obs` | `log/slog` JSON logging, Prometheus metrics; OpenTelemetry tracing later | alpha.1; tracing 0.5.0-beta.1 |
 | `internal/index`, `internal/jobs` | Optional objects table, migrations, reconcile, leased-row job table; prefix jobs and large copies (v0.4) | v0.3 |
 | `internal/netguard` | SSRF-safe dialer for every outbound URL | v0.4 |
@@ -320,7 +321,7 @@ Each seam is an interface in `internal/`. A second implementation proves it befo
 | --- | --- | --- | --- |
 | Storage driver (`backend.Backend`) | S3, plus the in-memory fake | Local disk, Azure Blob | v0.6 |
 | Auth provider | Hashed static API keys | OIDC/JWT | 0.5.0-beta.1 |
-| Event sink (`internal/events`) | Structured log line (beta.1) | Signed webhook through the outbox | v0.4 |
+| Event sink (`internal/events`, v0.4) | Structured log line (beta.1) | Signed webhook through the outbox | v0.4 |
 | Processor (`internal/processor`) | — | ClamAV scan with a quarantine flow; external-scanner hook | v0.9 |
 
 ## 6. Configuration

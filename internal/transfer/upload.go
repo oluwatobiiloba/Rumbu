@@ -7,6 +7,7 @@ package transfer
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"io"
 	"math"
@@ -65,6 +66,18 @@ type PutResult struct {
 	Meta       backend.Meta
 	Class      backend.Class
 	Visibility backend.Visibility
+	// SHA256 is the hash of the body. Only PutChecked sets it.
+	SHA256 [sha256.Size]byte
+}
+
+// Checks are the limits of one upload on top of the policy's.
+type Checks struct {
+	// MaxBytes is the size limit; 0 means none besides the policy's.
+	MaxBytes int64
+	// Head judges the start of the body: its first 64 KiB, or all of a shorter
+	// one. It runs before the store hears of the upload, and its error ends
+	// the upload and is returned as it is.
+	Head func(head []byte) error
 }
 
 // Service writes objects through a Budget.
@@ -105,6 +118,21 @@ func putBuf(p *sync.Pool, b []byte) { p.Put(&b) }
 // Put, anything longer as a multipart upload with parts of PartSizeFor bytes.
 // rd may be nil, which leaves the body read without a time limit.
 func (s *Service) Put(ctx context.Context, be backend.Backend, pol *access.Policy, k key.Key, body io.Reader, size int64, contentType string, req access.WriteRequest, rd ReadDeadliner) (PutResult, error) {
+	return s.put(ctx, be, pol, k, body, size, contentType, req, rd, Checks{})
+}
+
+// PutChecked is Put under c, and hashes the body.
+func (s *Service) PutChecked(ctx context.Context, be backend.Backend, pol *access.Policy, k key.Key, body io.Reader, size int64, contentType string, req access.WriteRequest, rd ReadDeadliner, c Checks) (PutResult, error) {
+	sum := sha256.New()
+	res, err := s.put(ctx, be, pol, k, io.TeeReader(body, sum), size, contentType, req, rd, c)
+	if err != nil {
+		return PutResult{}, err
+	}
+	sum.Sum(res.SHA256[:0])
+	return res, nil
+}
+
+func (s *Service) put(ctx context.Context, be backend.Backend, pol *access.Policy, k key.Key, body io.Reader, size int64, contentType string, req access.WriteRequest, rd ReadDeadliner, c Checks) (PutResult, error) {
 	partSize, err := PartSizeFor(size, s.l.MaxParts)
 	if err != nil {
 		return PutResult{}, err
@@ -112,9 +140,12 @@ func (s *Service) Put(ctx context.Context, be backend.Backend, pol *access.Polic
 	maxBytes := int64(math.MaxInt64)
 	if mb := pol.Evaluate(k).MaxBytes; mb.Set {
 		maxBytes = mb.Value
-		if size > maxBytes {
-			return PutResult{}, access.ErrAboveMaxBytes
-		}
+	}
+	if c.MaxBytes > 0 {
+		maxBytes = min(maxBytes, c.MaxBytes)
+	}
+	if size > maxBytes {
+		return PutResult{}, access.ErrAboveMaxBytes
 	}
 
 	// A generated key is fresh, so there is nothing to HEAD.
@@ -151,7 +182,7 @@ func (s *Service) Put(ctx context.Context, be backend.Backend, pol *access.Polic
 
 	u := &upload{
 		s: s, be: be, k: k, body: body, rd: rd,
-		size: size, partSize: partSize, maxBytes: maxBytes,
+		size: size, partSize: partSize, maxBytes: maxBytes, head: c.Head,
 		opts:     backend.PutOptions{ContentType: contentType, Metadata: meta.Encode(), Cond: cond},
 		id:       meta.ID,
 		inflight: make(chan struct{}, partsInFlight),
@@ -178,6 +209,7 @@ type upload struct {
 	size     int64 // -1 when unknown
 	partSize int64
 	maxBytes int64              // the body may not exceed it
+	head     func([]byte) error // judges the first peek; may be nil
 	opts     backend.PutOptions // opts.Cond applies to a single Put only
 	id       string             // the rumbu-id this write stamped
 
@@ -439,6 +471,12 @@ func (u *upload) readPart(ctx context.Context, number int) (part, bool, error) {
 	if n > 0 && number > u.s.l.MaxParts {
 		putBuf(&u.s.peeks, pk)
 		return part{}, false, ErrTooLarge
+	}
+	if number == 1 && u.head != nil {
+		if err := u.head(pk[:n]); err != nil {
+			putBuf(&u.s.peeks, pk)
+			return part{}, false, err
+		}
 	}
 	// The slot is taken late (an idle connection holds nothing): once the
 	// first bytes have arrived and a backend write is certain.

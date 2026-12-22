@@ -186,7 +186,7 @@ An intake token lets a public form put a file into private PII storage with no r
 | --- | --- | --- | --- | --- |
 | I-1 | S | Someone else's token used to upload | Bearer token with encrypted claims; short default life: 15 minutes, never above the class cap (the lower applies) (ADR 0003; ADR 0012 s5) | beta.1 |
 | I-2 | T | Form field or header picks the key, visibility or class | Intake tokens carry `prefix` only; key generated; visibility forced `private`; class can be raised, never lowered below the prefix's (ADR 0003; ADR 0012 s4) | beta.1 |
-| I-3 | T | A disguised file type (script as image) | MIME sniffed from the first bytes against `types`; mismatch is `415 unsupported_media_type`. Serving is still attachment-only for non-images (ADR 0003; ADR 0011 s5) | beta.1 |
+| I-3 | T | A disguised file type (script as image) | The declared type must be in `types` and agree with the first 512 bytes (R191, R196); mismatch is `415 unsupported_media_type`. A file sent as `application/octet-stream` claims no type and is not checked. Serving is still attachment-only for non-images (ADR 0003; ADR 0011 s5) | beta.1 |
 | I-4 | R | Intake cannot be matched to the host application's records | `intake.upload` audit record with the token `jti`; `object.created` carries `intake: true` and `bound_meta` (log line before v0.4, signed webhook after) (ADR 0003; ADR 0016 s4) | beta.1 |
 | I-5 | I | The uploader reads back, lists or learns the key | Receipt only; no read scope; the token cannot list or GET; responses expose no key (ADR 0003) | beta.1 |
 | I-6 | I | PII in the audit record or events | Records name `object_id` and `key_hmac`; `bound_meta` is at most 1 KB and is the host's choice; no raw PII in events (ADR 0003; ADR 0016 s7) | beta.1 |

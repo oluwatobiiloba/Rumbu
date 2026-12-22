@@ -37,7 +37,7 @@ token in the path; "none" means no credential. Paths use `{key}` as a greedy par
 | `presignPut` | POST | `/v1/stores/{store}/presign/put` | apiKey: objects:write | 200 | 400, 401, 403, 404, 409, 413, 429, 500, 501, 503 |
 | `presignGet` | POST | `/v1/stores/{store}/presign/get` | apiKey: objects:read | 200 | 400, 401, 403, 404, 409, 429, 500, 501, 503 |
 | `createMultipart` | POST | `/v1/stores/{store}/multipart` | apiKey: objects:write | 201 | 400, 401, 403, 404, 409, 413, 429, 500, 501, 503 |
-| `mintUploadToken` | POST | `/v1/stores/{store}/upload-tokens` | apiKey: objects:write | 200 | 400, 401, 403, 404, 409, 429, 500, 503 |
+| `mintUploadToken` | POST | `/v1/stores/{store}/upload-tokens` | apiKey: objects:write | 200 | 400, 401, 403, 404, 409, 413, 415, 429, 500, 503 |
 | `mintDownloadUrl` | POST | `/v1/stores/{store}/download-urls` | apiKey: objects:read | 200 | 400, 401, 403, 404, 413, 415, 429, 500, 503 |
 | `intakeUpload` | POST | `/v1/u/{token}` | token | 201 | 400, 401, 408, 413, 415, 429, 500, 503 |
 | `abortMultipart` | DELETE | `/v1/u/{token}` | token | 204 | 401, 404, 429, 500, 503 |

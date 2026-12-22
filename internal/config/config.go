@@ -70,6 +70,8 @@ type Tokens struct {
 	IntakeDefaultTTL time.Duration
 	// RateLimit is per client address, on /v1/d and /v1/u together.
 	RateLimit ratelimit.Config
+	// UploadRateLimit is per upload token; Clients is how many tokens are kept.
+	UploadRateLimit ratelimit.Config
 	// CORSOrigins are the origins whose pages may call the token routes, or
 	// "*" alone. Empty means no cross-origin access.
 	CORSOrigins []string
@@ -194,7 +196,8 @@ func Load(s Sources) (*Config, []string, error) {
 			},
 			Tokens: Tokens{
 				Caps: token.DefaultCaps(), IntakeDefaultTTL: token.DefaultTTL,
-				RateLimit: ratelimit.Config{PerSecond: 50, Burst: 100, Clients: 10000},
+				RateLimit:       ratelimit.Config{PerSecond: 50, Burst: 100, Clients: 10000},
+				UploadRateLimit: ratelimit.Config{PerSecond: 5, Burst: 20, Clients: 10000},
 			},
 		},
 		stores:    map[string]*storePart{},

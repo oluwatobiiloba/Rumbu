@@ -67,8 +67,10 @@ type server struct {
 	clientAddr clientip.Resolver
 	public     *publicroute.Handler
 	tokens     TokenSettings
-	// tokenLimiter limits the token routes per client address.
-	tokenLimiter *ratelimit.Limiter
+	// tokenLimiter limits the token routes per client address, and
+	// uploadLimiter the upload routes per token ID.
+	tokenLimiter  *ratelimit.Limiter
+	uploadLimiter *ratelimit.IDLimiter
 }
 
 // forgetPublic drops the public route's negative-cache entry for an object a
@@ -95,6 +97,7 @@ func newServer(d Deps) *server {
 		m: d.Metrics, readiness: d.Readiness, version: d.Version, newID: d.NewID,
 		timeouts: d.Timeouts.withDefaults(), listing: d.Listing, clientAddr: d.ClientIP,
 		tokens: d.Tokens, tokenLimiter: ratelimit.New(d.Tokens.RateLimit, time.Now),
+		uploadLimiter: ratelimit.NewID(d.Tokens.UploadRateLimit, time.Now),
 	}
 	if s.newID == nil {
 		s.newID = newV7
@@ -134,11 +137,13 @@ func New(d Deps) http.Handler {
 	// credential. A preflight does no work, so it is not rate limited.
 	r.Group(func(r chi.Router) {
 		r.Use(s.cors)
-		const download = "/v1/d/{token}"
+		const download, upload = "/v1/d/{token}", "/v1/u/{token}"
 		if len(d.Tokens.CORSOrigins) > 0 {
 			r.Options(download, preflight(http.MethodGet, "Range, If-Range"))
+			r.Options(upload, preflight(http.MethodPost, "Content-Type"))
 		}
 		r.With(s.limitTokens).Get(download, s.getSignedDownload) // streams: WriteIdle bounds it, not a route timeout.
+		r.With(s.limitTokens).Post(upload, s.intakeUpload)       // streams: each part has a read deadline.
 	})
 
 	r.Group(func(r chi.Router) {
@@ -156,6 +161,7 @@ func New(d Deps) http.Handler {
 		r.With(s.withTimeout("deleteObject", s.timeouts.Object)).Delete(objects, s.deleteObject)
 		r.With(s.withTimeout("copyObject", s.timeouts.Copy)).Post("/v1/stores/{store}/copy", s.copyObject)
 		r.With(s.withTimeout("moveObject", s.timeouts.Copy)).Post("/v1/stores/{store}/move", s.moveObject)
+		r.With(s.withTimeout("mintUploadToken", s.timeouts.Object)).Post("/v1/stores/{store}/upload-tokens", s.mintUploadToken)
 		r.With(s.withTimeout("mintDownloadUrl", s.timeouts.Object)).Post("/v1/stores/{store}/download-urls", s.mintDownloadURL)
 		r.With(s.withTimeout("batchDeleteObjects", s.timeouts.BatchDelete)).Post("/v1/stores/{store}/batch-delete", s.batchDeleteObjects)
 	})

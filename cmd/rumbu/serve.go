@@ -261,6 +261,7 @@ func serve(ctx context.Context, environ []string, configFile string, stdout, std
 		},
 		Tokens: httpapi.TokenSettings{
 			Ring: tokens, Caps: cfg.Tokens.Caps, RateLimit: cfg.Tokens.RateLimit, CORSOrigins: cfg.Tokens.CORSOrigins,
+			UploadRateLimit: cfg.Tokens.UploadRateLimit, IntakeTTL: cfg.Tokens.IntakeDefaultTTL,
 		},
 	})}
 	srv := &http.Server{

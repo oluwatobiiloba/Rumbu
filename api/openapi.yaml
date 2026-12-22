@@ -756,6 +756,8 @@ paths:
         The lifetime is capped by class: 24 h for `none` and `internal`, 15 min for `pii`, 5 min for `sensitive`; an
         intake token defaults to 15 min and never exceeds its class cap (ADR 0012 section 5).
         `bound_meta` over 1 KB is `400 bound_meta_too_large`; `max_uses` is `400 requires_index`.
+        A limit wider than the store's rules is refused, not trimmed: `max_bytes` is `413 payload_too_large`, `types`
+        is `415 unsupported_media_type` and a class below the prefix's is `409 class_cannot_be_lowered`.
       security:
         - apiKey: [objects:write]
       parameters:
@@ -776,6 +778,8 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
         '503': {$ref: '#/components/responses/Unavailable'}
@@ -828,6 +832,9 @@ paths:
         is forced `private`, the client's filename and path are ignored, the key is generated
         (`<prefix><UUIDv7>`, `rumbu-key: generated`), the type is sniffed from the first bytes and the size is enforced
         while streaming (ADR 0003). The response is a receipt only: no key, bucket or download URL.
+
+        The declared type must be one the token allows, and the first 512 bytes must agree with it; either failure is
+        `415 unsupported_media_type`. A body with no declared type counts as `application/octet-stream`.
 
         Body forms and limits are those of `createObject` (raw body, or `multipart/form-data` with one file).
         Rate-limited per IP and per token. The token is verified before its expiry is read, so `token_expired` never
@@ -1695,7 +1702,11 @@ components:
         max_bytes: {type: integer, format: int64, minimum: 1}
         types:
           type: array
-          items: {type: string}
+          minItems: 1
+          description: The types an upload may declare. Absent means any type the store's rules allow.
+          items:
+            type: string
+            description: Lowercase `type/subtype` or `type/*`, without parameters.
         ttl_seconds:
           type: integer
           minimum: 1

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/oluwatobiiloba/rumbu/internal/audit"
 	"github.com/oluwatobiiloba/rumbu/internal/ratelimit"
@@ -18,13 +19,21 @@ type TokenSettings struct {
 	Caps token.Caps
 	// RateLimit is per client address, on every token route together.
 	RateLimit ratelimit.Config
+	// UploadRateLimit is per upload token.
+	UploadRateLimit ratelimit.Config
+	// IntakeTTL is the lifetime of an intake token whose request names none.
+	IntakeTTL time.Duration
 	// CORSOrigins are the origins whose pages may call the token routes: exact
 	// origins, or "*" alone. Empty turns CORS off.
 	CORSOrigins []string
 }
 
-// actorSignedURL is the ADR 0016 section 3 actor type for a download token.
-const actorSignedURL = "signed_url"
+// The ADR 0016 section 3 actor types of the tokens.
+const (
+	actorSignedURL   = "signed_url"
+	actorUploadToken = "upload_token"
+	actorIntakeToken = "intake_token"
+)
 
 // limitTokens is step 1 of the token routes' check order: the rate limit per
 // client address. A refusal is counted by the HTTP metrics, not audited.

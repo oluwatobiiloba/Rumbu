@@ -60,7 +60,13 @@ func (e *httpEnv) pub(t *testing.T, k string, hdr map[string]string) apiResp {
 // OpenAPI contract. A failure never prints the target, which can hold a token.
 func (e *httpEnv) anon(t *testing.T, method, target string, hdr map[string]string) apiResp {
 	t.Helper()
-	req, err := http.NewRequest(method, e.srv.base+target, nil)
+	return e.anonBody(t, method, target, hdr, nil)
+}
+
+// anonBody is anon with a request body.
+func (e *httpEnv) anonBody(t *testing.T, method, target string, hdr map[string]string, body []byte) apiResp {
+	t.Helper()
+	req, err := http.NewRequest(method, e.srv.base+target, bytes.NewReader(body))
 	if err != nil {
 		t.Fatalf("request: %v", err)
 	}

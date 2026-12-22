@@ -161,6 +161,11 @@ var baseFields = []*field{
 	scalar("TOKENS__RATE_LIMIT__PER_SECOND", func(l *loader, _, v string) error { return setRate(&l.cfg.Tokens.RateLimit.PerSecond, v) }),
 	scalar("TOKENS__RATE_LIMIT__BURST", func(l *loader, _, v string) error { return setInt(&l.cfg.Tokens.RateLimit.Burst, v) }),
 	scalar("TOKENS__RATE_LIMIT__CLIENTS", func(l *loader, _, v string) error { return setInt(&l.cfg.Tokens.RateLimit.Clients, v) }),
+	scalar("TOKENS__UPLOAD_RATE_LIMIT__PER_SECOND", func(l *loader, _, v string) error {
+		return setRate(&l.cfg.Tokens.UploadRateLimit.PerSecond, v)
+	}),
+	scalar("TOKENS__UPLOAD_RATE_LIMIT__BURST", func(l *loader, _, v string) error { return setInt(&l.cfg.Tokens.UploadRateLimit.Burst, v) }),
+	scalar("TOKENS__UPLOAD_RATE_LIMIT__TOKENS", func(l *loader, _, v string) error { return setInt(&l.cfg.Tokens.UploadRateLimit.Clients, v) }),
 	list("TOKENS__CORS_ORIGINS", true, func(l *loader, _ string, vals []string) error {
 		if len(vals) == 0 {
 			return errors.New("must list at least one origin, or be *")

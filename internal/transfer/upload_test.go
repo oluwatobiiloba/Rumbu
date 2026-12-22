@@ -1381,3 +1381,138 @@ func TestPreconditionFailedWithForeignIDIsConflict(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// putChecked uploads body to a generated key with c.
+func putChecked(t *testing.T, s *Service, be backend.Backend, pol *access.Policy, body io.Reader, size int64, c Checks) (PutResult, error) {
+	t.Helper()
+	req := access.WriteRequest{Generated: true}
+	return s.PutChecked(context.Background(), be, pol, mustKey(t, "in"), body, size, "", req, nil, c)
+}
+
+func TestPutCheckedSHA256(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		n     int64
+		known bool
+	}{
+		{"empty, known", 0, true},
+		{"empty, unknown", 0, false},
+		{"small", 1000, true},
+		{"small, unknown", 1000, false},
+		{"one peek", peekSize, true},
+		{"one part, unknown", 3 * mib, false},
+		{"many parts", 20*mib + 7, true},
+		{"many parts, unknown", 20*mib + 7, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			be := memfake.New()
+			s, _ := newSvc(testLimits(), Hooks{})
+			body, want := patterned(tc.n)
+			size := int64(-1)
+			if tc.known {
+				size = tc.n
+			}
+			res, err := putChecked(t, s, be, access.DefaultPolicy(), oneReader(body), size, Checks{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if data, _, ok := be.Object("in"); !ok || sha256.Sum256(data) != want {
+				t.Error("the stored bytes are not the ones sent")
+			}
+			if res.SHA256 != want || res.Info.Size != tc.n {
+				t.Errorf("sha256 matches %v, size %d", res.SHA256 == want, res.Info.Size)
+			}
+		})
+	}
+}
+
+func TestPutCheckedMaxBytes(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		rule, max, n    int64
+		known, tooLarge bool
+	}{
+		{"at the limit", 0, 5, 5, false, false},
+		{"over, unknown length", 0, 5, 6, false, true},
+		{"over, known length", 0, 5, 6, true, true},
+		{"the rule is lower", 4, 5, 5, false, true},
+		{"the check is lower", 9, 5, 6, false, true},
+		{"over in a later part", 0, 10 * mib, 14 * mib, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			be := memfake.New()
+			s, b := newSvc(testLimits(), Hooks{})
+			pol := access.DefaultPolicy()
+			if tc.rule > 0 {
+				pol = rulePolicy(t, access.Rule{Match: "**", MaxBytes: tc.rule})
+			}
+			body, _ := patterned(tc.n)
+			size := int64(-1)
+			if tc.known {
+				size = tc.n
+			}
+			_, err := putChecked(t, s, be, pol, oneReader(body), size, Checks{MaxBytes: tc.max})
+			if errors.Is(err, access.ErrAboveMaxBytes) != tc.tooLarge || (err != nil) != tc.tooLarge {
+				t.Fatalf("err = %v, want too large: %v", err, tc.tooLarge)
+			}
+			if _, _, ok := be.Object("in"); ok == tc.tooLarge {
+				t.Errorf("stored = %v", ok)
+			}
+			if be.OpenUploads() != 0 || b.InUse() != 0 {
+				t.Errorf("open uploads %d, budget in use %d", be.OpenUploads(), b.InUse())
+			}
+		})
+	}
+}
+
+// TestPutCheckedHead: the head is judged once, before the store hears of the
+// upload, and a refusal comes back as it is.
+func TestPutCheckedHead(t *testing.T) {
+	refused := errors.New("refused")
+	for _, n := range []int64{0, 10, 3 * mib, 20 * mib} {
+		be := memfake.New()
+		s, b := newSvc(testLimits(), Hooks{})
+		data := bytes.Repeat([]byte("ab"), int(n/2))
+		calls := 0
+		var verdict error
+		c := Checks{Head: func(h []byte) error {
+			calls++
+			if len(be.Calls()) != 0 {
+				t.Errorf("%d bytes: the store was called before the check: %v", n, be.Calls())
+			}
+			if len(h) < int(min(n, 512)) || !bytes.HasPrefix(data, h) {
+				t.Errorf("%d bytes: head of %d bytes is not the start of the body", n, len(h))
+			}
+			return verdict
+		}}
+		verdict = refused
+		if _, err := putChecked(t, s, be, access.DefaultPolicy(), oneReader(bytes.NewReader(data)), -1, c); !errors.Is(err, refused) {
+			t.Errorf("%d bytes: err = %v", n, err)
+		}
+		if len(be.Calls()) != 0 || b.InUse() != 0 {
+			t.Errorf("%d bytes: a refused upload left calls %v, budget %d", n, be.Calls(), b.InUse())
+		}
+		verdict = nil
+		if _, err := putChecked(t, s, be, access.DefaultPolicy(), oneReader(bytes.NewReader(data)), -1, c); err != nil {
+			t.Errorf("%d bytes: %v", n, err)
+		}
+		if calls != 2 {
+			t.Errorf("%d bytes: %d checks for 2 uploads", n, calls)
+		}
+	}
+}
+
+// TestPutCheckedHeadNotCalledOnBrokenBody: a body that fails first keeps its
+// own error.
+func TestPutCheckedHeadNotCalledOnBrokenBody(t *testing.T) {
+	be := memfake.New()
+	s, _ := newSvc(testLimits(), Hooks{})
+	body := io.MultiReader(strings.NewReader("ab"), iotest.ErrReader(io.ErrUnexpectedEOF))
+	_, err := putChecked(t, s, be, access.DefaultPolicy(), body, -1, Checks{Head: func([]byte) error {
+		t.Error("the check ran on a broken body")
+		return nil
+	}})
+	if !errors.Is(err, ErrClientGone) {
+		t.Errorf("err = %v", err)
+	}
+}

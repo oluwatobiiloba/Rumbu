@@ -132,7 +132,7 @@ The input classes most likely to hurt a user that no happy-path test reaches.
 1. **`complete` meets an object the token did not upload.** On a store without conditional writes, another writer can replace the key between the mint and `complete`. Rumbu must not delete, publish or describe that object. The token carries the `rumbu-id` it stamped (`oid`); a stored object with another id is `422 upload_mismatch` and is left alone (R188). Tests: `TestCompleteForeignObjectUntouched`, `TestCompleteForeignObjectOnGarage` (compat).
 2. **A rule tightened, or a class raised, after a token was minted.** Every use is checked against current rules, so the token is refused, not trimmed. Tests: `TestRedeemAfterClassRaised`, `TestRedeemAfterRuleTightened`, `TestCompleteAfterRuleTightened`.
 3. **A `complete` that is repeated.** The first may have landed with its answer lost, so a repeat must succeed; a multipart upload is then already gone (`NoSuchUpload`). Tests: `TestCompleteTwice`, `TestCompleteMultipartAnswerLost`. A repeat also re-applies `vis`, so it can publish again a file that was set `private` after the first `complete` (U11, open).
-4. **Bytes that disagree with the declared type.** HTML named `image/png`, a DOCX that sniffs as a ZIP, an SVG that sniffs as XML, an empty file, a text file with no signature. Real files must not be refused, and scripts must not pass as images. Tests: `TestAgrees` (Task 5).
+4. **Bytes that disagree with the declared type.** HTML named `image/png`, a DOCX that sniffs as a ZIP, an SVG that sniffs as XML, an empty file, a text file with no signature. Real files must not be refused, and scripts must not pass as images. Tests: `TestAgrees` (Task 4).
 5. **A token string that is almost right.** Another purpose, another store's key ring, a truncated or padded string, a non-canonical base64 tail, a removed key. No answer may differ in a way that helps a forger. Tests: `TestVerifyRefuses`, `FuzzVerify` (Task 2), `TestTokenErrorsHTTP` (Task 3).
 
 ## Calls made in this plan (open to the owner's veto)
@@ -153,6 +153,9 @@ The input classes most likely to hurt a user that no happy-path test reaches.
 | R193 | **Redemption judges the object it sends,** not only the HEAD. This replaces Task 3's "GET conditioned on the HEAD's ETag": raising a class can leave the ETag unchanged. |
 | R194 | **Signed downloads are inline** only for class `none` and a raster image, and only when asked. A response with no stored name says `filename="download"`. |
 | R195 | **`signed_url_max_ttl` below 1 s** refuses startup. |
+| R196 | **Sniffing in practice.** `application/octet-stream` claims nothing; letters-only signatures do not count in a text file; HTML sent as `text/plain` is refused; only the media type and `charset` are stored. |
+| R197 | **Mint limits wider than the rules are refused,** and a file the token refuses is `policy.deny` by `intake_token`. |
+| R198 | **`object.created` is a log line from `httpapi`** until v0.4, when `internal/events` arrives. |
 
 ---
 
@@ -208,15 +211,15 @@ The input classes most likely to hurt a user that no happy-path test reaches.
 
 ### Task 4: Intake
 
-**Files:** create `internal/httpapi/intake.go`, `internal/sniff/`; modify `internal/ratelimit` (a string-keyed limiter beside the address one), `internal/config` (`UPLOAD_RATE_LIMIT`), `internal/transfer/upload.go` (a SHA-256 of the body and a hook on its first bytes), `mint.go`, `server.go`.
+**Files:** create `internal/httpapi/intake.go`, `internal/sniff/`; modify `internal/ratelimit` (a string-keyed limiter beside the address one), `internal/config` (`UPLOAD_RATE_LIMIT`), `internal/transfer/upload.go` (a SHA-256 of the body and a hook on its first bytes), `server.go`, `create.go` (the body handling is shared).
 
-- [ ] **Step 1: Failing tests**
+- [x] **Step 1: Failing tests**
   - `TestAgrees` (R191): the table in Review Focus 4.
   - Mint: prefix rules, class below the prefix's class `409`, `max_bytes` and `types` outside the rules refused, `max_uses`, `bound_meta` at 1,024 and 1,025 bytes.
   - Upload: raw and form bodies; the client's filename, visibility and class ignored; a generated key and `rumbu-key: generated`; the receipt has exactly four members; a type mismatch `415` and an oversize body `413`, each storing nothing; a client that leaves aborts its parts; per-IP and per-token `429`; `intake.upload` audited with the `jti`; the `object.created` log line has `intake: true` and `bound_meta`, and no raw key.
   - `TestReceiptGrantsNothing`: the intake token is refused on every other route.
-- [ ] **Step 2: Implement** on the existing bounded-memory upload path.
-- [ ] **Step 3:** Run the memory gate. Commit `feat(httpapi): write-only intake uploads`.
+- [x] **Step 2: Implement** on the existing bounded-memory upload path.
+- [x] **Step 3:** Commit `feat(httpapi): write-only intake uploads`. The memory gate and the compat case `HTTP-INTAKE` need containers and have not run yet.
 
 **Checkpoint.**
 

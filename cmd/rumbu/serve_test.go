@@ -600,3 +600,63 @@ func TestServeListGuardCountsAndWarns(t *testing.T) {
 		t.Error("the guard metric was not counted")
 	}
 }
+
+// TestServeIntake: a browser form with no API key uploads through a token
+// minted by the running server, under the configured default lifetime and the
+// limit per token, and gets a receipt only.
+func TestServeIntake(t *testing.T) {
+	n := startNode(t, "RUMBU_TOKENS__INTAKE_DEFAULT_TTL=2m",
+		"RUMBU_TOKENS__UPLOAD_RATE_LIMIT__PER_SECOND=0.001", "RUMBU_TOKENS__UPLOAD_RATE_LIMIT__BURST=2")
+	r, err := http.NewRequest(http.MethodPost, n.url("/v1/stores/files/upload-tokens"),
+		strings.NewReader(`{"prefix":"kyc/","types":["image/png"],"bound_meta":"case-7"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Header.Set("Authorization", "Bearer "+n.apiKey)
+	r.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out struct {
+		Token     string    `json:"token"`
+		ExpiresAt time.Time `json:"expires_at"`
+	}
+	err = json.NewDecoder(resp.Body).Decode(&out)
+	_ = resp.Body.Close()
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("mint = %d (%v)", resp.StatusCode, err)
+	}
+	if left := time.Until(out.ExpiresAt); left > 2*time.Minute || left < time.Minute {
+		t.Errorf("lifetime = %v, want the configured 2m", left)
+	}
+	for i, want := range []int{201, 415, 429} {
+		data := "\x89PNG\r\n\x1a\nrest"
+		if want == 415 {
+			data = "<html><script>"
+		}
+		body := "--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"passport.png\"\r\nContent-Type: image/png\r\n\r\n" + data + "\r\n--b--\r\n"
+		resp, err := http.Post(n.url("/v1/u/"+out.Token), "multipart/form-data; boundary=b", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got map[string]any
+		err = json.NewDecoder(resp.Body).Decode(&got)
+		_ = resp.Body.Close()
+		if err != nil || resp.StatusCode != want {
+			t.Errorf("upload %d = %d %v (%v), want %d", i+1, resp.StatusCode, got, err, want)
+		}
+		if want == 201 && (len(got) != 4 || got["size_bytes"] != float64(len(data)) || got["classification"] != "pii") {
+			t.Errorf("receipt = %v", got)
+		}
+	}
+	logs := n.out.String()
+	if !strings.Contains(logs, `"msg":"object.created"`) || !strings.Contains(logs, `"bound_meta":"case-7"`) || !strings.Contains(logs, `"event":"intake.upload"`) {
+		t.Error("the upload was not announced and audited")
+	}
+	for _, s := range []string{out.Token, "passport.png", "kyc/"} {
+		if strings.Contains(logs, s) {
+			t.Error("the token, file name or prefix reached the logs")
+		}
+	}
+}

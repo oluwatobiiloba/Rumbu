@@ -190,6 +190,8 @@ func problemFor(err error) (Code, string) {
 		return CodePayloadTooLarge, "The body is larger than this store's rules allow."
 	case errors.Is(err, access.ErrTypeNotAllowed):
 		return CodeUnsupportedMediaType, "This store's rules do not allow that content type."
+	case errors.Is(err, errTypeMismatch):
+		return CodeUnsupportedMediaType, "The file's content does not match its declared type."
 	case errors.Is(err, transfer.ErrBudgetExhausted):
 		return CodeBudgetExhausted, "The upload buffer is full. Retry shortly."
 	case errors.Is(err, transfer.ErrClientTimeout):
@@ -230,6 +232,7 @@ func problemFor(err error) (Code, string) {
 func (s *server) fail(w http.ResponseWriter, r *http.Request, o *objReq, event string, err error) {
 	// net/http cancels the request context on any failed body read, a timeout
 	// or a malformed chunk included, and those two still get their answer.
+	upload := event == audit.EventObjectWrite || event == audit.EventIntakeUpload
 	bodyErr := errors.Is(err, transfer.ErrClientTimeout) || errors.Is(err, transfer.ErrBodyBroken)
 	timedOut := routeTimedOut(r.Context())
 	clientLeft := r.Context().Err() != nil && !bodyErr && !timedOut
@@ -238,7 +241,7 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, o *objReq, event s
 		// An upload whose client half-closed is still connected, and an empty
 		// 200 would tell it the object was stored. The access log keeps 499
 		// and nothing is audited.
-		if event == audit.EventObjectWrite && (r.Method == http.MethodPut || r.Method == http.MethodPost) && !headerWritten(r) {
+		if upload && (r.Method == http.MethodPut || r.Method == http.MethodPost) && !headerWritten(r) {
 			writeProblem(w, r, CodeInvalidRequest, "The request body ended early.")
 		}
 		return
@@ -260,7 +263,7 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, o *objReq, event s
 		return
 	case status >= 500 && (r.Method == http.MethodHead || event == ""):
 		// HEAD and the access GET (no event) are never audited (plan C8, C9).
-	case status >= 500, event == audit.EventObjectWrite && (code == CodeClientTimeout || code == CodePayloadTooLarge || code == CodeWriteConflict):
+	case status >= 500, upload && (code == CodeClientTimeout || code == CodePayloadTooLarge || code == CodeWriteConflict):
 		s.audit.Emit(s.objRecord(r, o, event, audit.OutcomeError, string(code)))
 	}
 	switch {
@@ -281,13 +284,13 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, o *objReq, event s
 	writeProblem(w, r, code, detail)
 }
 
-// isPolicyDeny reports an error that the access policy raised: the request
-// was refused by a rule, so it is audited as policy.deny (C8).
+// isPolicyDeny reports a request refused by an access rule or by the limits of
+// an intake token, which is audited as policy.deny (C8).
 func isPolicyDeny(err error) bool {
 	for _, target := range []error{
 		access.ErrAccessWriteNeeded, access.ErrVisibilityAboveCeiling, access.ErrClassCannotBeLowered,
 		access.ErrSensitiveCannotBePublic, access.ErrPublicPIINeedsOpaqueKey,
-		access.ErrAboveMaxBytes, access.ErrTypeNotAllowed,
+		access.ErrAboveMaxBytes, access.ErrTypeNotAllowed, errTypeMismatch,
 	} {
 		if errors.Is(err, target) {
 			return true

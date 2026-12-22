@@ -113,8 +113,10 @@ func newHarness(t *testing.T) *harness {
 	hn.signing = []token.Key{{ID: "k1", Secret: []byte("signing-key-one-0123456789abcdef")}}
 	hn.clock = time.Now
 	hn.tokens = TokenSettings{
-		Caps:      token.DefaultCaps(),
-		RateLimit: ratelimit.Config{PerSecond: 1000, Burst: 1000, Clients: 100},
+		Caps:            token.DefaultCaps(),
+		RateLimit:       ratelimit.Config{PerSecond: 1000, Burst: 1000, Clients: 100},
+		UploadRateLimit: ratelimit.Config{PerSecond: 1000, Burst: 1000, Clients: 100},
+		IntakeTTL:       token.DefaultTTL,
 	}
 	hn.ready = NewReadiness(map[string]Checker{"files": hn.mem}, func(store string, degraded bool) {
 		val := 0.0

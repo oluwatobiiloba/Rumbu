@@ -30,6 +30,7 @@ A case that cannot reach a store, or whose SDK call is refused, is `observed` wi
   - `HTTP-LIST-ACCESS` (`list_continuation`): `include=access` over several pages gives each file its visibility, class and class source (default, object and rule), gives a folder no `access`, and lists each file once.
   - `HTTP-CANARY` (no capability): a key that carries a canary goes through the object, access, copy, move, list, batch-delete, presign and public routes. The server's captured output and every response (apart from the places that return a key by design) never contain it.
   - `HTTP-SIGNED-GET` (no capability, beta.1): a private object is read through a minted `/v1/d/` URL with no API key: a 200, two 206s, a current and a stale `If-Range`, a 416 with `bytes */<size>`, `401 token_invalid` for a broken token, and `404` once the object is deleted.
+  - `HTTP-INTAKE` (no capability, beta.1): files are uploaded through a minted `/v1/u/` token with no API key, one small and one in parts. Each receipt has the right SHA-256 and size, and the objects are private, class `pii`, under generated keys, with the bytes sent. HTML named PNG is 415 and a body over `max_bytes` is 413, and neither leaves an object. The token is `401 token_invalid` on `/v1/d/`.
   - `PUB-TIMING` (no capability, an observation): 40 sequential public GETs each of a private and a missing key, with the negative cache off. It records the median and the 90th percentile of each, in milliseconds.
 
 ## Running it
