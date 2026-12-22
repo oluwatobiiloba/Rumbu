@@ -146,14 +146,7 @@ var baseFields = []*field{
 		l.cfg.Server.ClientIPHeader = v
 		return nil
 	}),
-	scalar("PUBLIC__RATE_LIMIT__PER_SECOND", func(l *loader, _, v string) error {
-		f, err := strconv.ParseFloat(v, 64)
-		if err != nil || !(f > 0) || math.IsInf(f, 0) {
-			return fmt.Errorf("must be a decimal above 0, got %q", v)
-		}
-		l.cfg.Public.RateLimit.PerSecond = f
-		return nil
-	}),
+	scalar("PUBLIC__RATE_LIMIT__PER_SECOND", func(l *loader, _, v string) error { return setRate(&l.cfg.Public.RateLimit.PerSecond, v) }),
 	scalar("PUBLIC__RATE_LIMIT__BURST", func(l *loader, _, v string) error { return setInt(&l.cfg.Public.RateLimit.Burst, v) }),
 	scalar("PUBLIC__RATE_LIMIT__CLIENTS", func(l *loader, _, v string) error { return setInt(&l.cfg.Public.RateLimit.Clients, v) }),
 	scalar("PUBLIC__NEGATIVE_CACHE__TTL", func(l *loader, _, v string) error { return setDuration(&l.cfg.Public.NegativeTTL, v) }),
@@ -164,6 +157,27 @@ var baseFields = []*field{
 	ttlCap("SENSITIVE", func(c *token.Caps) *time.Duration { return &c.Sensitive }),
 	scalar("TOKENS__INTAKE_DEFAULT_TTL", func(l *loader, _, v string) error {
 		return setLowered(&l.cfg.Tokens.IntakeDefaultTTL, token.DefaultTTL, v)
+	}),
+	scalar("TOKENS__RATE_LIMIT__PER_SECOND", func(l *loader, _, v string) error { return setRate(&l.cfg.Tokens.RateLimit.PerSecond, v) }),
+	scalar("TOKENS__RATE_LIMIT__BURST", func(l *loader, _, v string) error { return setInt(&l.cfg.Tokens.RateLimit.Burst, v) }),
+	scalar("TOKENS__RATE_LIMIT__CLIENTS", func(l *loader, _, v string) error { return setInt(&l.cfg.Tokens.RateLimit.Clients, v) }),
+	list("TOKENS__CORS_ORIGINS", true, func(l *loader, _ string, vals []string) error {
+		if len(vals) == 0 {
+			return errors.New("must list at least one origin, or be *")
+		}
+		var out []string
+		for i, v := range vals {
+			v = strings.TrimSpace(v)
+			if v == "*" && len(vals) > 1 {
+				return errors.New("* must be the only value")
+			}
+			if v != "*" && !isOrigin(v) {
+				return fmt.Errorf("element %d is not an origin as a browser sends it, such as https://app.example.com: lower case, no path, no trailing slash and no default port", i+1)
+			}
+			out = append(out, v)
+		}
+		l.cfg.Tokens.CORSOrigins = out
+		return nil
 	}),
 	timeout("LIST", func(t *Timeouts) *time.Duration { return &t.List }),
 	timeout("OBJECT", func(t *Timeouts) *time.Duration { return &t.Object }),
@@ -373,6 +387,15 @@ func setInt(dst *int, v string) error {
 	return nil
 }
 
+func setRate(dst *float64, v string) error {
+	f, err := strconv.ParseFloat(v, 64)
+	if err != nil || !(f > 0) || math.IsInf(f, 0) {
+		return fmt.Errorf("must be a decimal above 0, got %q", v)
+	}
+	*dst = f
+	return nil
+}
+
 func setDuration(dst *time.Duration, v string) error {
 	d, err := time.ParseDuration(v)
 	if err != nil || d < 0 {
@@ -423,6 +446,24 @@ func checkEndpoint(v string) error {
 		return bad
 	}
 	return nil
+}
+
+// isOrigin reports whether v is an http or https origin in the one form a
+// browser sends (RFC 6454 section 6.1). Any other spelling would never match
+// an Origin header, so it is refused at startup and not ignored.
+func isOrigin(v string) bool {
+	u, err := url.Parse(v)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || v != u.Scheme+"://"+u.Host {
+		return false
+	}
+	host, port := u.Hostname(), u.Port()
+	if strings.HasSuffix(u.Host, ":") || (u.Scheme == "http" && port == "80") || (u.Scheme == "https" && port == "443") {
+		return false
+	}
+	if a, err := netip.ParseAddr(host); err == nil {
+		return a.String() == host
+	}
+	return host != "" && strings.Trim(host, "abcdefghijklmnopqrstuvwxyz0123456789-.") == ""
 }
 
 func setHMAC(dst *Secret, v string) error {

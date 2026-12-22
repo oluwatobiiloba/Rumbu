@@ -136,7 +136,7 @@ Evidence: S6 (TOK-REPLAY, LV*, CUR) for `list_continuation`, S3 C2 for `server_s
 | `RUMBU_PUBLIC__NEGATIVE_CACHE__TTL` | `5s` | At least 0; `0s` turns the cache off |
 | `RUMBU_PUBLIC__NEGATIVE_CACHE__ENTRIES` | `10000` | At least 1 |
 
-The rule fields are `match` (required), `visibility`, `classification`, `max_visibility`, `presign_direct` (a strict bool), `signed_url_max_ttl` (above 0), `public_cache_ttl` (0 to 1h), `max_bytes` (an integer, or a `KiB`, `MiB`, `GiB` or `TiB` suffix, above 0) and `allowed_types`. An unknown field refuses startup.
+The rule fields are `match` (required), `visibility`, `classification`, `max_visibility`, `presign_direct` (a strict bool), `signed_url_max_ttl` (above 0; at least `1s` from beta.1, R195), `public_cache_ttl` (0 to 1h), `max_bytes` (an integer, or a `KiB`, `MiB`, `GiB` or `TiB` suffix, above 0) and `allowed_types`. An unknown field refuses startup.
 
 **Amended 2026-12-22 (Phase 4).** The beta.1 config names, added as each part of the release is built.
 
@@ -146,6 +146,10 @@ The rule fields are `match` (required), `visibility`, `classification`, `max_vis
 | `RUMBU_TOKENS__TTL_CAP__PII` | `15m` | Same |
 | `RUMBU_TOKENS__TTL_CAP__SENSITIVE` | `5m` | Same |
 | `RUMBU_TOKENS__INTAKE_DEFAULT_TTL` | `15m` | Same |
+| `RUMBU_TOKENS__RATE_LIMIT__PER_SECOND` | `50` | A decimal above 0. Per client address, on `/v1/d` and `/v1/u` together |
+| `RUMBU_TOKENS__RATE_LIMIT__BURST` | `100` | At least 1 |
+| `RUMBU_TOKENS__RATE_LIMIT__CLIENTS` | `10000` | At least 1 |
+| `RUMBU_TOKENS__CORS_ORIGINS` | none | Origins as a browser sends them (`https://app.example.com`; lower case, no path, no default port), comma-separated, or `*` alone; a sequence in YAML. Leave unset for none; an empty value refuses startup (R180, R192) |
 
 ## Consequences
 

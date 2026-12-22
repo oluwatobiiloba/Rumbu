@@ -789,7 +789,9 @@ paths:
       description: |
         Mints a Rumbu-signed URL `/v1/d/{token}` (ADR 0012 section 3). It is never a provider URL. The lifetime is
         capped by the object's class and the matching rules' `signed_url_max_ttl`: 24 h, 15 min or 5 min. The key is
-        encrypted into the token. Rumbu re-checks the object and its class at redemption.
+        encrypted into the token. Rumbu re-checks the object and its class at redemption. With no `ttl_seconds` the
+        lifetime is 15 minutes, or the cap when that is lower; a larger `ttl_seconds` is shortened to the cap, so read
+        `expires_at`. The body is at most 16 KiB. A key that does not fit in a token is `400 invalid_request`.
       security:
         - apiKey: [objects:read]
       parameters:
@@ -809,6 +811,8 @@ paths:
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
         '503': {$ref: '#/components/responses/Unavailable'}
@@ -947,11 +951,16 @@ paths:
         Redeems a download token minted by `mintDownloadUrl`. The key never appears in the URL. Rumbu verifies the
         signature before the expiry, HEADs the object, and rejects the token if the object's current class or the
         matching rules' `signed_url_max_ttl` now caps its lifetime below `exp - iat` (`401 token_invalid`). An
-        unknown key ID is `401 token_revoked`. Served as an attachment with `Cache-Control: private, no-store`
-        (inline only for types Rumbu allows, never HTML or SVG). Range is supported.
+        unknown key ID is `401 token_revoked`. Served as an attachment with `Cache-Control: private, no-store`.
+        It is inline only when the token asked for `inline`, the class is `none` and the type is PNG, JPEG, WebP or
+        GIF; never HTML or SVG. When no stored file name is sent, `filename` is `download`. Range and If-Range are
+        supported; other conditions are ignored. A ranged read of an object that changes while it is read is
+        `503 backend_unavailable`. Requests are rate limited per client address. When `tokens.cors_origins` is set,
+        the route also answers a CORS preflight (`OPTIONS`) and sends CORS headers to the listed origins.
       security: []
       parameters:
         - $ref: '#/components/parameters/Range'
+        - $ref: '#/components/parameters/IfRange'
       responses:
         '200':
           description: The whole object.
@@ -961,6 +970,8 @@ paths:
             Accept-Ranges: {$ref: '#/components/headers/AcceptRanges'}
             Cache-Control: {$ref: '#/components/headers/ObjectCacheControl'}
             Content-Disposition: {$ref: '#/components/headers/ContentDisposition'}
+            X-Content-Type-Options: {$ref: '#/components/headers/XContentTypeOptions'}
+            Content-Security-Policy: {$ref: '#/components/headers/ContentSecurityPolicy'}
           content:
             '*/*':
               schema: {type: string, format: binary}
@@ -971,6 +982,8 @@ paths:
             Content-Range: {$ref: '#/components/headers/ContentRange'}
             Cache-Control: {$ref: '#/components/headers/ObjectCacheControl'}
             Content-Disposition: {$ref: '#/components/headers/ContentDisposition'}
+            X-Content-Type-Options: {$ref: '#/components/headers/XContentTypeOptions'}
+            Content-Security-Policy: {$ref: '#/components/headers/ContentSecurityPolicy'}
           content:
             '*/*':
               schema: {type: string, format: binary}
@@ -1715,14 +1728,16 @@ components:
           type: string
           enum: [attachment, inline]
           default: attachment
-          description: '`inline` only for types Rumbu allows inline; never HTML or SVG.'
+          description: '`inline` takes effect only for class `none` and a PNG, JPEG, WebP or GIF type; never HTML or SVG.'
     DownloadUrlResult:
       type: object
       required: [url, expires_at]
       properties:
         url:
           type: string
-          description: A Rumbu URL, `/v1/d/{token}` on this server. Never a provider URL.
+          description: |
+            The path `/v1/d/{token}` on this server. Put the address your clients use for Rumbu in front of it.
+            Never a provider URL.
         expires_at: {type: string, format: date-time}
     IntakeReceipt:
       type: object

@@ -2,7 +2,7 @@
 
 - **Status:** Accepted, 2026-12-09.
 - **Amended 2026-12-09 (fix round 1):** `vis` upload claim (R28); intake tokens carry `prefix` and take their default TTL from ADR 0003; startup behaviour and development mode per ADR 0015 (R29, R30); redemption re-checks current ceilings and names the TTL cap keys (R32).
-- **Amended 2026-12-22 (R182, R183, R184):** the library version and parser use (section 1), key IDs confirmed (section 2), the `size` and `oid` claims (section 4).
+- **Amended 2026-12-22 (R182, R183, R184, R193, R194):** the library version and parser use (section 1), key IDs confirmed (section 2), the redemption check and `inline` as built (section 3), the `size` and `oid` claims (section 4).
 - **Related:** [Delivery plan](../delivery-plan.md) (Phase 4) · [ADR 0001](0001-classification-defaults-and-public-pii.md) · [ADR 0003](0003-write-only-intake-and-redacted-copies.md) (intake mode) · [ADR 0011](0011-overwrite-and-copy.md) (size enforcement at `complete`) · [ADR 0013](0013-streaming.md) · [ADR 0015](0015-config-health-capabilities.md) (dev mode, secrets) · [ADR 0017](0017-state-rule-and-errors.md) · [S1](../spikes/S1-presign-signed-headers.md)
 
 ## Context
@@ -36,6 +36,8 @@ Rumbu issues two kinds of its own signed links: service-signed download URLs and
 | `disp` | `attachment` (default) or `inline` for types Rumbu allows inline; never inline HTML or SVG |
 
 On redemption Rumbu still HEADs the object (overview 3.2). It rejects the token if the object is no longer visible to this route, or if the object's **current** class has a shorter TTL cap than the token's lifetime (`exp - iat`) or the current matching rules' `signed_url_max_ttl` is shorter than `exp - iat`. A class that has been raised since minting cannot keep a long link alive (design call, fail-closed). The error is `token_invalid` ([ADR 0017](0017-state-rule-and-errors.md)).
+
+**Amended 2026-12-22 (R193, R194), as built.** The same check runs again on the metadata of the GET that is about to be sent, because raising a class can leave the ETag as it was. `inline` takes effect only for class `none` and a PNG, JPEG, WebP or GIF type.
 
 ### 4. Upload token claims
 

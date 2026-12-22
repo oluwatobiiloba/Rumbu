@@ -135,7 +135,7 @@ func writeProblemStatus(w http.ResponseWriter, r *http.Request, c Code, status i
 	h.Set("Content-Type", "application/problem+json")
 	h.Set("Cache-Control", "no-store")
 	h.Set("Content-Length", strconv.Itoa(len(body)))
-	if c == CodeBudgetExhausted {
+	if c == CodeBudgetExhausted || c == CodeRateLimited {
 		h.Set("Retry-After", "1")
 	}
 	w.WriteHeader(status)

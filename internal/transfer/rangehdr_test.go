@@ -1,6 +1,12 @@
 package transfer
 
-import "testing"
+import (
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/oluwatobiiloba/rumbu/internal/backend"
+)
 
 func TestParseRange(t *testing.T) {
 	cases := []struct {
@@ -30,6 +36,40 @@ func TestRangeHeader(t *testing.T) {
 		r, res := ParseRange(in)
 		if res != RangeOK || r.Header() != want {
 			t.Errorf("%q: got %q (%d), want %q", in, r.Header(), res, want)
+		}
+	}
+}
+
+func TestResolveRangeHeaders(t *testing.T) {
+	info := backend.ObjectInfo{Size: 10, ETag: `"a"`, LastModified: time.Date(2026, 12, 22, 10, 0, 0, 5, time.UTC)}
+	for _, tc := range []struct {
+		rng, ifRange string
+		start, end   int64
+		res          RangeResult
+	}{
+		{"", "", 0, 0, RangeNone},
+		{"bytes=2-4", "", 2, 4, RangeOK},
+		{"bytes=8-", "", 8, 9, RangeOK},
+		{"bytes=-20", "", 0, 9, RangeOK},
+		{"bytes=10-", "", 0, 0, RangeUnsatisfiable},
+		{"bytes=-0", "", 0, 0, RangeUnsatisfiable},
+		{"bytes=0-1,3-4", "", 0, 0, RangeNone},
+		{"bytes=2-4", `"a"`, 2, 4, RangeOK},
+		{"bytes=2-4", "Tue, 22 Dec 2026 10:00:00 GMT", 2, 4, RangeOK},
+		{"bytes=2-4", `"b"`, 0, 0, RangeNone},
+		{"bytes=2-4", `W/"a"`, 0, 0, RangeNone},
+		{"bytes=10-", `"b"`, 0, 0, RangeNone},
+		{"", `"a"`, 0, 0, RangeNone},
+	} {
+		h := http.Header{}
+		if tc.rng != "" {
+			h.Set("Range", tc.rng)
+		}
+		if tc.ifRange != "" {
+			h.Set("If-Range", tc.ifRange)
+		}
+		if start, end, res := ResolveRange(h, info); start != tc.start || end != tc.end || res != tc.res {
+			t.Errorf("%q if %q = %d-%d %v, want %d-%d %v", tc.rng, tc.ifRange, start, end, res, tc.start, tc.end, tc.res)
 		}
 	}
 }

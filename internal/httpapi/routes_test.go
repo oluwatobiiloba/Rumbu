@@ -217,12 +217,10 @@ var notYetImplemented = map[string]string{
 	"presignGet":           "0.1.0-beta.1",
 	"createMultipart":      "0.1.0-beta.1",
 	"mintUploadToken":      "0.1.0-beta.1",
-	"mintDownloadUrl":      "0.1.0-beta.1",
 	"intakeUpload":         "0.1.0-beta.1",
 	"abortMultipart":       "0.1.0-beta.1",
 	"getMultipartPartUrls": "0.1.0-beta.1",
 	"completeUpload":       "0.1.0-beta.1",
-	"getSignedDownload":    "0.1.0-beta.1",
 }
 
 func TestRoutesMatchSpec(t *testing.T) {
@@ -265,8 +263,8 @@ func TestRoutesMatchSpec(t *testing.T) {
 	if !registered["headObject"] {
 		t.Error("HEAD is not matched to headObject")
 	}
-	if len(notYetImplemented) != 10 {
-		t.Fatalf("notYetImplemented has %d entries, want 10", len(notYetImplemented))
+	if len(notYetImplemented) != 8 {
+		t.Fatalf("notYetImplemented has %d entries, want 8", len(notYetImplemented))
 	}
 	specIDs := map[string]bool{}
 	for _, id := range specOps {

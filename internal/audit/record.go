@@ -1,7 +1,7 @@
 // Package audit writes zero-PII audit records as one JSON line each (ADR 0016).
 package audit
 
-// Events (closed set; alpha.1 subset).
+// Events (closed set; ADR 0016 section 4).
 const (
 	EventObjectRead   = "object.read"
 	EventObjectWrite  = "object.write"
@@ -9,6 +9,8 @@ const (
 	EventObjectCopy   = "object.copy"
 	EventObjectMove   = "object.move"
 	EventAccessChange = "access.change"
+	EventURLMint      = "url.mint"
+	EventURLRedeem    = "url.redeem"
 	EventAuthFail     = "auth.fail"
 	EventPolicyDeny   = "policy.deny"
 	EventConfigLoad   = "config.load"

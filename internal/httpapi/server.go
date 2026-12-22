@@ -5,6 +5,7 @@ package httpapi
 import (
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -18,6 +19,7 @@ import (
 	"github.com/oluwatobiiloba/rumbu/internal/listing"
 	"github.com/oluwatobiiloba/rumbu/internal/obs"
 	"github.com/oluwatobiiloba/rumbu/internal/publicroute"
+	"github.com/oluwatobiiloba/rumbu/internal/ratelimit"
 	"github.com/oluwatobiiloba/rumbu/internal/transfer"
 )
 
@@ -45,6 +47,8 @@ type Deps struct {
 	ClientIP clientip.Resolver
 	// Public holds the public route's rate limit and negative cache.
 	Public publicroute.Settings
+	// Tokens holds the signed-token ring, lifetimes, rate limit and CORS.
+	Tokens TokenSettings
 }
 
 type server struct {
@@ -62,6 +66,9 @@ type server struct {
 	listing    *listing.Service
 	clientAddr clientip.Resolver
 	public     *publicroute.Handler
+	tokens     TokenSettings
+	// tokenLimiter limits the token routes per client address.
+	tokenLimiter *ratelimit.Limiter
 }
 
 // forgetPublic drops the public route's negative-cache entry for an object a
@@ -87,6 +94,7 @@ func newServer(d Deps) *server {
 		stores: d.Stores, policies: d.Policies, verifier: d.Verifier, transfer: d.Transfer, audit: d.Audit, log: d.Log,
 		m: d.Metrics, readiness: d.Readiness, version: d.Version, newID: d.NewID,
 		timeouts: d.Timeouts.withDefaults(), listing: d.Listing, clientAddr: d.ClientIP,
+		tokens: d.Tokens, tokenLimiter: ratelimit.New(d.Tokens.RateLimit, time.Now),
 	}
 	if s.newID == nil {
 		s.newID = newV7
@@ -122,6 +130,17 @@ func New(d Deps) http.Handler {
 	// so it is mounted without stripping the prefix (C7, C12).
 	r.Handle("/p/*", s.public)
 
+	// The token routes have no API key: the token in the path is the
+	// credential. A preflight does no work, so it is not rate limited.
+	r.Group(func(r chi.Router) {
+		r.Use(s.cors)
+		const download = "/v1/d/{token}"
+		if len(d.Tokens.CORSOrigins) > 0 {
+			r.Options(download, preflight(http.MethodGet, "Range, If-Range"))
+		}
+		r.With(s.limitTokens).Get(download, s.getSignedDownload) // streams: WriteIdle bounds it, not a route timeout.
+	})
+
 	r.Group(func(r chi.Router) {
 		r.Use(s.authn)
 		const objects = "/v1/stores/{store}/objects/*"
@@ -137,6 +156,7 @@ func New(d Deps) http.Handler {
 		r.With(s.withTimeout("deleteObject", s.timeouts.Object)).Delete(objects, s.deleteObject)
 		r.With(s.withTimeout("copyObject", s.timeouts.Copy)).Post("/v1/stores/{store}/copy", s.copyObject)
 		r.With(s.withTimeout("moveObject", s.timeouts.Copy)).Post("/v1/stores/{store}/move", s.moveObject)
+		r.With(s.withTimeout("mintDownloadUrl", s.timeouts.Object)).Post("/v1/stores/{store}/download-urls", s.mintDownloadURL)
 		r.With(s.withTimeout("batchDeleteObjects", s.timeouts.BatchDelete)).Post("/v1/stores/{store}/batch-delete", s.batchDeleteObjects)
 	})
 	return r

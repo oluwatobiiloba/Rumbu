@@ -23,7 +23,10 @@ const defaultContentType = "application/octet-stream"
 
 // objReq is a request that passed steps 1 to 6 of the check order.
 type objReq struct {
-	p     auth.Principal
+	p auth.Principal
+	// actor names the caller of a token route in audit records. It is unset
+	// on a route with an API key, where p does.
+	actor audit.Actor
 	store string
 	be    backend.Backend
 	pol   *access.Policy
@@ -38,11 +41,16 @@ type objReq struct {
 
 // record starts an audit record for this request.
 func (s *server) record(r *http.Request, p auth.Principal, event, outcome, reason, store string) audit.Record {
+	return s.recordAs(r, audit.Actor{Type: actorAPIKey, ID: p.KeyID}, event, outcome, reason, store)
+}
+
+// recordAs is record for any actor.
+func (s *server) recordAs(r *http.Request, actor audit.Actor, event, outcome, reason, store string) audit.Record {
 	return audit.Record{
 		Event:     event,
 		Outcome:   outcome,
 		Reason:    reason,
-		Actor:     audit.Actor{Type: actorAPIKey, ID: p.KeyID},
+		Actor:     actor,
 		Store:     store,
 		RequestID: requestIDFrom(r.Context()),
 		ClientIP:  s.clientIP(r),
@@ -51,6 +59,9 @@ func (s *server) record(r *http.Request, p auth.Principal, event, outcome, reaso
 
 func (s *server) objRecord(r *http.Request, o *objReq, event, outcome, reason string) audit.Record {
 	rec := s.record(r, o.p, event, outcome, reason, o.store)
+	if o.actor != (audit.Actor{}) {
+		rec.Actor = o.actor
+	}
 	if o.k != (key.Key{}) { // a request that failed before its key existed names none.
 		rec.KeyHMAC = key.Ref{Store: o.store, Key: o.k}.HMAC()
 	}
@@ -470,7 +481,26 @@ func (s *server) getObject(w http.ResponseWriter, r *http.Request) {
 	defer func() { _ = obj.Body.Close() }()
 
 	eff, id := objectHeaders(w, o.pol, o.k, obj.Info)
-	class := eff.Class
+	failed := s.sendObject(w, r, obj)
+
+	// Bytes have left the proxy, so a classified read is audited even if the
+	// client dropped part-way. A read of class none is audited only when the
+	// backend failed mid-stream.
+	if eff.Class == backend.ClassNone && !failed {
+		return
+	}
+	rec := s.objRecord(r, o, audit.EventObjectRead, audit.OutcomeAllow, "")
+	rec.ObjectID, rec.Class, rec.Visibility = id, eff.Class.String(), eff.Visibility.String()
+	if failed {
+		rec.Outcome, rec.Reason = audit.OutcomeError, string(CodeBackendUnavailable)
+	}
+	s.audit.Emit(rec)
+}
+
+// sendObject writes the status, the length headers and the body of a 200 or a
+// 206; the caller has set the other headers. It reports whether the backend
+// failed mid-stream. A client that left is marked gone and is not a failure.
+func (s *server) sendObject(w http.ResponseWriter, r *http.Request, obj *backend.Object) (failed bool) {
 	h := w.Header()
 	status, length := http.StatusOK, obj.Info.Size
 	if cr := obj.Range; cr != nil {
@@ -483,27 +513,15 @@ func (s *server) getObject(w http.ResponseWriter, r *http.Request) {
 	// cut off after WriteIdle however large the object is (C7).
 	rc := http.NewResponseController(w)
 	src := &trackReader{r: obj.Body}
-	_, copyErr := io.Copy(idleWriter{w: w, rc: rc, idle: s.timeouts.WriteIdle}, src)
+	_, err := io.Copy(idleWriter{w: w, rc: rc, idle: s.timeouts.WriteIdle}, src)
 	_ = rc.SetWriteDeadline(time.Time{})
-
-	// Bytes have left the proxy, so a classified read is audited even if the
-	// client dropped part-way. A read of class none is audited only when the
-	// backend failed mid-stream. A copy that failed while the backend body
-	// was still readable failed on the client's side (C30).
-	gone := copyErr != nil && (src.err == nil || r.Context().Err() != nil)
+	// A copy that failed while the backend body was still readable failed on
+	// the client's side (C30).
+	gone := err != nil && (src.err == nil || r.Context().Err() != nil)
 	if gone {
 		markGone(r)
 	}
-	failed := copyErr != nil && !gone
-	if class == backend.ClassNone && !failed {
-		return
-	}
-	rec := s.objRecord(r, o, audit.EventObjectRead, audit.OutcomeAllow, "")
-	rec.ObjectID, rec.Class, rec.Visibility = id, class.String(), eff.Visibility.String()
-	if failed {
-		rec.Outcome, rec.Reason = audit.OutcomeError, string(CodeBackendUnavailable)
-	}
-	s.audit.Emit(rec)
+	return err != nil && !gone
 }
 
 // rangeNotSatisfiable answers 416 with Content-Range: bytes */<size>. The size

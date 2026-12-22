@@ -68,6 +68,11 @@ type Tokens struct {
 	// IntakeDefaultTTL is the lifetime of an intake token whose request names
 	// none.
 	IntakeDefaultTTL time.Duration
+	// RateLimit is per client address, on /v1/d and /v1/u together.
+	RateLimit ratelimit.Config
+	// CORSOrigins are the origins whose pages may call the token routes, or
+	// "*" alone. Empty means no cross-origin access.
+	CORSOrigins []string
 }
 
 // Timeouts are the per-route deadlines. WriteIdle is the GET write-idle
@@ -187,7 +192,10 @@ func Load(s Sources) (*Config, []string, error) {
 				RateLimit:   ratelimit.Config{PerSecond: 50, Burst: 100, Clients: 10000},
 				NegativeTTL: 5 * time.Second, NegativeEntries: 10000,
 			},
-			Tokens: Tokens{Caps: token.DefaultCaps(), IntakeDefaultTTL: token.DefaultTTL},
+			Tokens: Tokens{
+				Caps: token.DefaultCaps(), IntakeDefaultTTL: token.DefaultTTL,
+				RateLimit: ratelimit.Config{PerSecond: 50, Burst: 100, Clients: 10000},
+			},
 		},
 		stores:    map[string]*storePart{},
 		keys:      map[string]*keyPart{},

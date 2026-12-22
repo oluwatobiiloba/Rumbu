@@ -26,6 +26,23 @@ func ServeHeaders(c backend.Class, contentType, filename string) (disposition, c
 	return disposition, "private, no-store"
 }
 
+// SignedDisposition returns the Content-Disposition of a signed download. It
+// is inline only when the token asked for it and ServeHeaders allows it (class
+// none and a raster image). The last part of the URL is the token, which a
+// browser would use as the file name, so a response that sends no stored name
+// says "download" instead.
+func SignedDisposition(c backend.Class, contentType, filename string, inline bool) string {
+	d, _ := ServeHeaders(c, contentType, filename)
+	kind, name, named := strings.Cut(d, ";")
+	if !inline {
+		kind = "attachment"
+	}
+	if !named {
+		name = ` filename="download"`
+	}
+	return kind + ";" + name
+}
+
 func inlineSafe(contentType string) bool {
 	mt, _, err := mime.ParseMediaType(contentType)
 	if err != nil {

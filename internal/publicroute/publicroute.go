@@ -322,25 +322,14 @@ func (q *request) serveRanged() {
 		return
 	}
 	opts := backend.GetOptions{}
-	ranged := false
-	var start, end int64
-	br, res := transfer.ParseRange(q.r.Header.Get("Range"))
-	ir, hasIR := q.r.Header["If-Range"]
-	if hasIR && !transfer.IfRangeMatches(ir[0], info.ETag, info.LastModified) {
-		res = transfer.RangeNone // a stale If-Range means a full 200, before any 416 (RFC 9110 13.1.5).
-	}
+	start, end, res := transfer.ResolveRange(q.r.Header, info)
+	ranged := res == transfer.RangeOK
 	switch res {
 	case transfer.RangeUnsatisfiable:
 		writeEmpty(q.w, http.StatusRequestedRangeNotSatisfiable, info.Size)
 		return
 	case transfer.RangeOK:
-		s, e, fits := br.Resolve(info.Size)
-		if !fits {
-			writeEmpty(q.w, http.StatusRequestedRangeNotSatisfiable, info.Size)
-			return
-		}
-		ranged, start, end = true, s, e
-		opts.Range = "bytes=" + strconv.FormatInt(s, 10) + "-" + strconv.FormatInt(e, 10)
+		opts.Range = transfer.ByteRange{Start: start, End: end}.Header()
 	case transfer.RangeNone:
 	}
 	obj, err := q.be.Get(q.r.Context(), q.k, opts)

@@ -196,8 +196,8 @@ func validateRule(n int, r Rule) error {
 	if r.Class > backend.ClassSensitive {
 		return bad("classification", "unknown value")
 	}
-	if r.SignedURLMaxTTL < 0 {
-		return bad("signed_url_max_ttl", "must not be negative")
+	if r.SignedURLMaxTTL != 0 && r.SignedURLMaxTTL < time.Second {
+		return bad("signed_url_max_ttl", "must be at least 1s")
 	}
 	if r.PublicCacheTTL != nil && (*r.PublicCacheTTL < 0 || *r.PublicCacheTTL > maxPublicCacheTTL) {
 		return bad("public_cache_ttl", "must be between 0 and 1h")

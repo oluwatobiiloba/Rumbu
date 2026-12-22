@@ -46,6 +46,32 @@ func (s *Service) Get(ctx context.Context, be backend.Backend, k key.Key, rr Rea
 	return be.Get(ctx, k, opts)
 }
 
+// errChanged is the failure of Open when the object is no longer the one the
+// caller described.
+var errChanged = &backend.Error{Op: "Get", Kind: backend.ErrUnavailable, Cause: "the object changed during a ranged read"}
+
+// Open reads an object that info described a moment ago, whole or in the
+// absolute range opts asks for. A range was worked out from info, so it must
+// still be a range of that object: anything else is ErrUnavailable. The caller
+// must judge the returned metadata, which may be newer than info's.
+func (s *Service) Open(ctx context.Context, be backend.Backend, k key.Key, info backend.ObjectInfo, opts backend.GetOptions) (*backend.Object, error) {
+	o, err := be.Get(ctx, k, opts)
+	if opts.Range == "" {
+		return o, err
+	}
+	if errors.Is(err, backend.ErrRangeNotSatisfiable) {
+		return nil, errChanged
+	}
+	if err != nil {
+		return nil, err
+	}
+	if o.Info.ETag != info.ETag || o.Range == nil || o.Range.Total != info.Size || opts.Range != (ByteRange{Start: o.Range.Start, End: o.Range.End}).Header() {
+		_ = o.Body.Close()
+		return nil, errChanged
+	}
+	return o, nil
+}
+
 // Head passes a HEAD through to the backend.
 func (s *Service) Head(ctx context.Context, be backend.Backend, k key.Key, c backend.Conditions) (backend.ObjectInfo, error) {
 	return be.Head(ctx, k, c)

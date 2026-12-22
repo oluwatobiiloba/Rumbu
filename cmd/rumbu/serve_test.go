@@ -273,6 +273,59 @@ func TestServeEndToEnd(t *testing.T) {
 	}
 }
 
+// TestServeSignedDownload: a browser with no API key fetches a private file
+// through a URL minted by the running server, under the configured cap, CORS
+// origin and rate limit.
+func TestServeSignedDownload(t *testing.T) {
+	n := startNode(t, "RUMBU_TOKENS__TTL_CAP__PII=1m", "RUMBU_TOKENS__CORS_ORIGINS=https://app.example.com",
+		"RUMBU_TOKENS__RATE_LIMIT__PER_SECOND=0.001", "RUMBU_TOKENS__RATE_LIMIT__BURST=2")
+	resp := n.req(t, http.MethodPut, "/v1/stores/files/objects/a/b.txt", strings.NewReader("hello"))
+	_ = resp.Body.Close()
+	r, err := http.NewRequest(http.MethodPost, n.url("/v1/stores/files/download-urls"), strings.NewReader(`{"key":"a/b.txt","ttl_seconds":3600}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Header.Set("Authorization", "Bearer "+n.apiKey)
+	r.Header.Set("Content-Type", "application/json")
+	if resp, err = http.DefaultClient.Do(r); err != nil {
+		t.Fatal(err)
+	}
+	var out struct {
+		URL       string    `json:"url"`
+		ExpiresAt time.Time `json:"expires_at"`
+	}
+	err = json.NewDecoder(resp.Body).Decode(&out)
+	_ = resp.Body.Close()
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("mint = %d (%v)", resp.StatusCode, err)
+	}
+	if left := time.Until(out.ExpiresAt); left > time.Minute || left < 30*time.Second {
+		t.Errorf("lifetime = %v, want the configured 1m cap", left)
+	}
+	for _, want := range []int{200, 200, 429} {
+		r, err := http.NewRequest(http.MethodGet, n.url(out.URL), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Header.Set("Origin", "https://app.example.com")
+		resp, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if resp.StatusCode != want || (want == 200 && string(body) != "hello") {
+			t.Errorf("redeem = %d %q, want %d", resp.StatusCode, body, want)
+		}
+		if got := resp.Header.Get("Access-Control-Allow-Origin"); got != "https://app.example.com" {
+			t.Errorf("Access-Control-Allow-Origin = %q", got)
+		}
+	}
+	if strings.Contains(n.out.String(), strings.TrimPrefix(out.URL, "/v1/d/")) {
+		t.Error("the token reached the logs")
+	}
+}
+
 // slowPut starts a PUT whose body the test feeds through a pipe.
 func slowPut(t *testing.T, n *node, key string) (pw *io.PipeWriter, result chan int) {
 	t.Helper()

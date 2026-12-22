@@ -29,6 +29,7 @@ import (
 	"github.com/oluwatobiiloba/rumbu/internal/netx"
 	"github.com/oluwatobiiloba/rumbu/internal/obs"
 	"github.com/oluwatobiiloba/rumbu/internal/publicroute"
+	"github.com/oluwatobiiloba/rumbu/internal/token"
 	"github.com/oluwatobiiloba/rumbu/internal/transfer"
 )
 
@@ -111,6 +112,20 @@ func newListing(ring config.Ring, m *obs.Metrics, log *slog.Logger) (*listing.Se
 				slog.String("request_id", httpapi.RequestID(ctx)), slog.String("store", store), slog.String("guard", guard))
 		},
 	}), nil
+}
+
+// newTokenRing builds the signed-token ring in ring order: the first key
+// mints. Like newListing, its error never shows a key.
+func newTokenRing(ring config.Ring) (*token.Ring, error) {
+	keys := make([]token.Key, 0, len(ring))
+	for _, k := range ring {
+		keys = append(keys, token.Key{ID: k.ID, Secret: k.Key.Bytes()})
+	}
+	r, err := token.NewRing(keys, time.Now)
+	if err != nil {
+		return nil, fmt.Errorf("RUMBU_SIGNING_KEYS: %w", err)
+	}
+	return r, nil
 }
 
 // inflight counts running handlers so shutdown can wait for them.
@@ -203,6 +218,12 @@ func serve(ctx context.Context, environ []string, configFile string, stdout, std
 		return exitFailure
 	}
 
+	tokens, err := newTokenRing(cfg.SigningKeys)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "rumbu: %v\n", err)
+		return exitFailure
+	}
+
 	aud := audit.NewLogger(lw, cfg.Audit.Replica, cfg.Audit.RawIP, time.Now)
 	aud.Emit(audit.Record{
 		Event: "config.load", Outcome: audit.OutcomeAllow,
@@ -237,6 +258,9 @@ func serve(ctx context.Context, environ []string, configFile string, stdout, std
 		ClientIP: clientip.New(cfg.Server.TrustedProxies, cfg.Server.ClientIPHeader),
 		Public: publicroute.Settings{
 			RateLimit: cfg.Public.RateLimit, NegativeTTL: cfg.Public.NegativeTTL, NegativeEntries: cfg.Public.NegativeEntries,
+		},
+		Tokens: httpapi.TokenSettings{
+			Ring: tokens, Caps: cfg.Tokens.Caps, RateLimit: cfg.Tokens.RateLimit, CORSOrigins: cfg.Tokens.CORSOrigins,
 		},
 	})}
 	srv := &http.Server{

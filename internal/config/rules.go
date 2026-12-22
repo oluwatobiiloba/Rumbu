@@ -144,8 +144,8 @@ func setRuleField(r *access.Rule, k, v string) error {
 		r.PresignDirect = &b
 	case "signed_url_max_ttl":
 		d, err := time.ParseDuration(v)
-		if err != nil || d <= 0 {
-			return fmt.Errorf("must be a duration above 0, such as 5m, got %q", v)
+		if err != nil || d < time.Second {
+			return fmt.Errorf("must be a duration of at least 1s, such as 5m, got %q", v)
 		}
 		r.SignedURLMaxTTL = d
 	case "public_cache_ttl":

@@ -50,11 +50,17 @@ func pubPath(target, k string) string {
 	return "/p/" + target + "/" + strings.Join(segs, "/")
 }
 
-// pub sends one anonymous GET to the public route and checks the answer
-// against the OpenAPI contract.
+// pub sends one anonymous GET to the public route.
 func (e *httpEnv) pub(t *testing.T, k string, hdr map[string]string) apiResp {
 	t.Helper()
-	req, err := http.NewRequest(http.MethodGet, e.srv.base+pubPath(e.target, k), nil)
+	return e.anon(t, http.MethodGet, pubPath(e.target, k), hdr)
+}
+
+// anon sends one request with no API key and checks the answer against the
+// OpenAPI contract. A failure never prints the target, which can hold a token.
+func (e *httpEnv) anon(t *testing.T, method, target string, hdr map[string]string) apiResp {
+	t.Helper()
+	req, err := http.NewRequest(method, e.srv.base+target, nil)
 	if err != nil {
 		t.Fatalf("request: %v", err)
 	}
@@ -63,14 +69,14 @@ func (e *httpEnv) pub(t *testing.T, k string, hdr map[string]string) apiResp {
 	}
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		t.Fatalf("public GET: transport error")
+		t.Fatalf("anonymous %s: transport error", method)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {
-		t.Fatalf("public GET: reading the response: %v", err)
+		t.Fatalf("anonymous %s: reading the response: %v", method, err)
 	}
-	checkContract(t, http.MethodGet, req.URL.Path, resp, data)
+	checkContract(t, method, req.URL.Path, resp, data)
 	return apiResp{resp.StatusCode, resp.Header, data}
 }
 

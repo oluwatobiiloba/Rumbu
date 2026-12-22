@@ -229,9 +229,9 @@ sequenceDiagram
   R->>R: token: sign store, key, expiry, key version
   R-->>A: Rumbu URL, never a provider URL for pii or sensitive
   W->>R: GET signed URL
-  R->>R: verify signature, expiry, key version not revoked
-  R->>B: GetObject
-  R->>R: access.DecideRead again (class may have changed since mint), audit the redemption
+  R->>R: rate limit, verify signature, expiry, key version not revoked, current rules
+  R->>B: HeadObject, then GetObject
+  R->>R: check the class cap on both answers (class may have changed since mint), audit the redemption
   R-->>W: stream, attachment and no-store
 ```
 

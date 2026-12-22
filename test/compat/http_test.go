@@ -396,6 +396,7 @@ func TestHTTP(t *testing.T) {
 		{"HTTP-FLIP-KEEP", "copy_replace_metadata", httpFlipKeep},
 		{"HTTP-LIST-ACCESS", "list_continuation", httpListAccess},
 		{"HTTP-CANARY", "", httpCanary},
+		{"HTTP-SIGNED-GET", "", httpSignedGet},
 		{"PUB-TIMING", "", pubTiming},
 	}
 	for _, target := range targetList(t) {

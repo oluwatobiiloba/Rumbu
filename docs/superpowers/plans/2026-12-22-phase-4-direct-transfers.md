@@ -150,6 +150,9 @@ The input classes most likely to hurt a user that no happy-path test reaches.
 | R190 | **Audit event `upload.abort`,** above. |
 | R191 | **Sniffing.** A type agrees when the bytes match it, when the sniffer's answer is a container or superset of it (ZIP for OOXML, ODF and EPUB; XML for SVG and `+xml`; plain text for text formats), or when the sniffer has no answer and the declared type is not one it always recognises. Anything else is `415`. |
 | R192 | **CORS** covers only `/v1/u/*` and `/v1/d/*`, sends no credentials header, and answers `OPTIONS` only when origins are configured. Otherwise `OPTIONS` stays the fixed `404`. |
+| R193 | **Redemption judges the object it sends,** not only the HEAD. This replaces Task 3's "GET conditioned on the HEAD's ETag": raising a class can leave the ETag unchanged. |
+| R194 | **Signed downloads are inline** only for class `none` and a raster image, and only when asked. A response with no stored name says `filename="download"`. |
+| R195 | **`signed_url_max_ttl` below 1 s** refuses startup. |
 
 ---
 
@@ -191,21 +194,21 @@ The input classes most likely to hurt a user that no happy-path test reaches.
 
 ### Task 3: Signed downloads
 
-**Files:** create `internal/httpapi/{mint,download,tokenroutes}.go` and tests; modify `server.go`, `problem.go`, `cmd/rumbu/serve.go`, `internal/config`, `internal/ratelimit` (a string-keyed limiter beside the address one).
+**Files:** create `internal/httpapi/{mint,download,tokenroutes}.go` and tests; modify `server.go`, `problem.go`, `cmd/rumbu/serve.go`, `internal/config`, `internal/transfer`, `internal/access/serve.go`. (The string-keyed limiter moved to Task 4, its first user.)
 
-- [ ] **Step 1: Failing tests**
+- [x] **Step 1: Failing tests**
   - Mint: scope, prefix, reserved key, missing object `404`, `max_downloads`, `ttl_seconds` clamped by class and by rule, `inline` for a type Rumbu does not inline served as an attachment, `url.mint` audited.
   - Redeem: `200`, `206`, `416`; `private, no-store`, `nosniff` and `sandbox`; `TestRedeemAfterClassRaised`, `TestRedeemAfterRuleTightened`; a deleted object `404`; `url.redeem` audited with the token's HMAC; `auth.fail` for each token error.
   - `TestTokenErrorsHTTP`, `TestTokenNeverLogged` (the canary covers logs, audit, metrics and problem bodies), `429` with `Retry-After`.
   - CORS: off gives `404` on `OPTIONS` and no headers; on gives them for a listed origin only, with `Vary: Origin`.
-- [ ] **Step 2: Implement.** HEAD, checks, then a GET conditioned on the HEAD's ETag, so a change in between is never served under the old decision.
-- [ ] **Step 3:** Commit `feat(httpapi): signed download URLs`.
+- [x] **Step 2: Implement.** HEAD, checks, a GET, then the same checks on the GET's own metadata (R193), so a change in between is never served under the old decision.
+- [x] **Step 3:** Commit `feat(httpapi): signed download URLs`. The compat case `HTTP-SIGNED-GET` is written and has not run yet.
 
 ## Part B: uploads
 
 ### Task 4: Intake
 
-**Files:** create `internal/httpapi/intake.go`, `internal/sniff/`; modify `internal/transfer/upload.go` (a SHA-256 of the body and a hook on its first bytes), `mint.go`, `server.go`.
+**Files:** create `internal/httpapi/intake.go`, `internal/sniff/`; modify `internal/ratelimit` (a string-keyed limiter beside the address one), `internal/config` (`UPLOAD_RATE_LIMIT`), `internal/transfer/upload.go` (a SHA-256 of the body and a hook on its first bytes), `mint.go`, `server.go`.
 
 - [ ] **Step 1: Failing tests**
   - `TestAgrees` (R191): the table in Review Focus 4.

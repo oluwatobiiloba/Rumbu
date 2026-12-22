@@ -33,6 +33,7 @@ import (
 	"github.com/oluwatobiiloba/rumbu/internal/obs"
 	"github.com/oluwatobiiloba/rumbu/internal/publicroute"
 	"github.com/oluwatobiiloba/rumbu/internal/ratelimit"
+	"github.com/oluwatobiiloba/rumbu/internal/token"
 	"github.com/oluwatobiiloba/rumbu/internal/transfer"
 )
 
@@ -79,6 +80,11 @@ type harness struct {
 	limits   transfer.Limits
 	policies map[string]*access.Policy
 	public   publicroute.Settings
+	// signing is the token key ring, clock its time and tokens the rest of the
+	// token routes' settings (rebuild sets Ring).
+	signing []token.Key
+	clock   func() time.Time
+	tokens  TokenSettings
 }
 
 func newHarness(t *testing.T) *harness {
@@ -103,6 +109,12 @@ func newHarness(t *testing.T) *harness {
 	hn.public = publicroute.Settings{
 		RateLimit:   ratelimit.Config{PerSecond: 1000, Burst: 1000, Clients: 100},
 		NegativeTTL: 5 * time.Second, NegativeEntries: 100,
+	}
+	hn.signing = []token.Key{{ID: "k1", Secret: []byte("signing-key-one-0123456789abcdef")}}
+	hn.clock = time.Now
+	hn.tokens = TokenSettings{
+		Caps:      token.DefaultCaps(),
+		RateLimit: ratelimit.Config{PerSecond: 1000, Burst: 1000, Clients: 100},
 	}
 	hn.ready = NewReadiness(map[string]Checker{"files": hn.mem}, func(store string, degraded bool) {
 		val := 0.0
@@ -142,8 +154,10 @@ func (hn *harness) rebuild() {
 			log.LogAttrs(ctx, slog.LevelWarn, "list guard tripped", slog.String("request_id", RequestID(ctx)), slog.String("store", store), slog.String("guard", guard))
 		},
 	})
+	hn.tokens.Ring = hn.ring(hn.signing...)
 	hn.deps = Deps{
 		Listing:   lsvc,
+		Tokens:    hn.tokens,
 		Stores:    map[string]backend.Backend{"files": hn.mem, "other": hn.other},
 		Verifier:  v,
 		Transfer:  transfer.NewService(transfer.NewBudget(hn.limits, hooks), hn.limits, newV7),
@@ -157,6 +171,16 @@ func (hn *harness) rebuild() {
 		Public:    hn.public,
 	}
 	hn.h = New(hn.deps)
+}
+
+// ring builds a token ring on the harness clock.
+func (hn *harness) ring(keys ...token.Key) *token.Ring {
+	hn.t.Helper()
+	r, err := token.NewRing(keys, func() time.Time { return hn.clock() })
+	if err != nil {
+		hn.t.Fatal(err)
+	}
+	return r
 }
 
 // do serves one request and returns the response and its body. checkContract
