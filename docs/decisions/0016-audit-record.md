@@ -66,6 +66,7 @@ When a credential fails before its ID is known (an unparseable key or token), `i
 | `url.redeem` | A signed download URL is used |
 | `token.mint` | An upload token is minted, in direct or intake mode, including presigned PUT and multipart create |
 | `intake.upload` | A file arrives with an intake token |
+| `upload.abort` | A direct multipart upload is aborted by the holder of its token (R190, beta.1) |
 | `auth.fail` | A credential is missing, unknown, invalid, expired or revoked |
 | `policy.deny` | An authenticated caller is refused by scope, prefix or an access rule |
 | `config.load` | The process starts with, or reloads, a valid config |
@@ -99,6 +100,7 @@ Not audited: public-route 404s and every 429, which metrics count; requests that
 **Amended 2026-12-22 (Phase 4, R199).** Direct transfers:
 - **Mint:** a presigned PUT writes `token.mint` with the `object_id` it stamped and the class and visibility the object will have after `complete`. A key that already holds an object is `token.mint` with `outcome: error` and `reason: object_exists`. A presigned GET writes `url.mint`.
 - **`complete`** writes one record per call, with actor `upload_token`: `object.write` when it finishes, also on a repeat; `policy.deny` for a file that is too large, of a wrong type, or whose visibility is no longer legal; `object.write` with `outcome: error` for `upload_mismatch`, `copy_conflict` and store failures; `auth.fail` for the token itself. The `object_id` is always the one the token names, never that of another writer's object.
+- **Multipart:** `upload.abort` has actor `upload_token`; an abort that finds no upload is a `404` and is not audited. When `complete` aborts a wrong upload, its own record says why. A wrong part list is a `400` and is not audited. Part URLs are not recorded one by one: they are covered by the `token.mint` of their upload (R205).
 - The PUT to the store and a read through a presigned GET pass Rumbu by. Only `complete` and the mints are recorded.
 
 ### 5. Outcome and reason

@@ -399,6 +399,7 @@ func TestHTTP(t *testing.T) {
 		{"HTTP-SIGNED-GET", "", httpSignedGet},
 		{"HTTP-INTAKE", "", httpIntake},
 		{"HTTP-DIRECT", "presign", httpDirect},
+		{"HTTP-MULTIPART", "presign", httpMultipart},
 		{"PUB-TIMING", "", pubTiming},
 	}
 	for _, target := range targetList(t) {

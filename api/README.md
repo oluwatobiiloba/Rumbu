@@ -36,12 +36,12 @@ token in the path; "none" means no credential. Paths use `{key}` as a greedy par
 | `patchObjectAccess` | PATCH | `/v1/stores/{store}/access/{key}` | apiKey: access:write | 200 | 400, 401, 403, 404, 409, 413, 415, 429, 500, 501, 503 |
 | `presignPut` | POST | `/v1/stores/{store}/presign/put` | apiKey: objects:write | 200 | 400, 401, 403, 404, 409, 413, 415, 429, 500, 501, 503 |
 | `presignGet` | POST | `/v1/stores/{store}/presign/get` | apiKey: objects:read | 200 | 400, 401, 403, 404, 409, 413, 415, 429, 500, 501, 503 |
-| `createMultipart` | POST | `/v1/stores/{store}/multipart` | apiKey: objects:write | 201 | 400, 401, 403, 404, 409, 413, 429, 500, 501, 503 |
+| `createMultipart` | POST | `/v1/stores/{store}/multipart` | apiKey: objects:write | 201 | 400, 401, 403, 404, 409, 413, 415, 429, 500, 501, 503 |
 | `mintUploadToken` | POST | `/v1/stores/{store}/upload-tokens` | apiKey: objects:write | 200 | 400, 401, 403, 404, 409, 413, 415, 429, 500, 503 |
 | `mintDownloadUrl` | POST | `/v1/stores/{store}/download-urls` | apiKey: objects:read | 200 | 400, 401, 403, 404, 413, 415, 429, 500, 503 |
 | `intakeUpload` | POST | `/v1/u/{token}` | token | 201 | 400, 401, 408, 413, 415, 429, 500, 503 |
 | `abortMultipart` | DELETE | `/v1/u/{token}` | token | 204 | 401, 404, 429, 500, 503 |
-| `getMultipartPartUrls` | POST | `/v1/u/{token}/parts` | token | 200 | 400, 401, 404, 429, 500, 503 |
+| `getMultipartPartUrls` | POST | `/v1/u/{token}/parts` | token | 200 | 400, 401, 413, 415, 429, 500, 503 |
 | `completeUpload` | POST | `/v1/u/{token}/complete` | token | 200 | 400, 401, 404, 409, 413, 415, 422, 429, 500, 503 |
 | `getSignedDownload` | GET | `/v1/d/{token}` | token | 200, 206 | 401, 404, 416, 429, 500, 503 |
 | `getPublicObject` | GET | `/p/{store}/{key}` | none | 200, 206, 304 | 404, 412, 416, 429, 503 |

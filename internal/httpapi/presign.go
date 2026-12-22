@@ -34,6 +34,9 @@ type directRequest struct {
 	size        int64 // -1 when not declared.
 	seconds     int64 // 0 when not asked for.
 	boundMeta   string
+	// Limits the caller sets on its own token; zero when it sets none.
+	maxBytes int64
+	types    []string
 }
 
 // check runs step 8 of the check order, the parameters. It returns the
@@ -100,8 +103,9 @@ type directGrant struct {
 
 // grantDirect runs step 8a, the rules and the class, from config alone. The
 // key is new, so visibility and class are decided as for a proxy PUT of a new
-// key. It answers the refusal itself.
-func (s *server) grantDirect(w http.ResponseWriter, r *http.Request, o *objReq, d directRequest) (directGrant, bool) {
+// key. most is the largest file this kind of upload stores, and tooLarge says
+// so to the client. It answers the refusal itself.
+func (s *server) grantDirect(w http.ResponseWriter, r *http.Request, o *objReq, d directRequest, most int64, tooLarge string) (directGrant, bool) {
 	ev := o.pol.Evaluate(o.k)
 	var g directGrant
 	err := o.pol.CheckWriteRequest(o.k, d.write, o.p.Has(auth.AccessWrite))
@@ -125,11 +129,26 @@ func (s *server) grantDirect(w http.ResponseWriter, r *http.Request, o *objReq, 
 		s.fail(w, r, o, audit.EventTokenMint, err)
 		return directGrant{}, false
 	}
-	g.maxBytes = transfer.MaxDirectPut
+	deny := func(c Code, detail string) { s.deny(w, r, s.objRecord(r, o, "", "", ""), c, detail) }
+	switch {
+	case ev.MaxBytes.Set && d.maxBytes > ev.MaxBytes.Value:
+		deny(CodePayloadTooLarge, "max_bytes is larger than this store's rules allow.")
+		return directGrant{}, false
+	case !typesAllowed(ev, d.types):
+		deny(CodeUnsupportedMediaType, "This store's rules do not allow one of the types.")
+		return directGrant{}, false
+	case d.size > most:
+		s.refuseMint(w, r, o, CodePayloadTooLarge, tooLarge)
+		return directGrant{}, false
+	}
+	g.maxBytes = most
 	if ev.MaxBytes.Set {
 		g.maxBytes = min(g.maxBytes, ev.MaxBytes.Value)
 	}
-	if len(ev.AllowedTypes) > 0 {
+	if d.maxBytes > 0 {
+		g.maxBytes = min(g.maxBytes, d.maxBytes)
+	}
+	if g.types = d.types; g.types == nil && len(ev.AllowedTypes) > 0 {
 		// Where the rules limit types, complete also looks at the bytes (U4).
 		mt, _, _ := strings.Cut(d.contentType, ";")
 		g.types = []string{mt}
@@ -141,6 +160,59 @@ func (s *server) grantDirect(w http.ResponseWriter, r *http.Request, o *objReq, 
 func (s *server) refuseMint(w http.ResponseWriter, r *http.Request, o *objReq, c Code, detail string) {
 	s.audit.Emit(s.objRecord(r, o, audit.EventTokenMint, audit.OutcomeError, string(c)))
 	writeProblem(w, r, c, detail)
+}
+
+// newDirectObject checks that the store can do what g needs and that the key is
+// free, and names the object. It answers the refusal itself.
+func (s *server) newDirectObject(w http.ResponseWriter, r *http.Request, o *objReq, g *directGrant) bool {
+	caps := []string{"Presign"}
+	if g.eff.Visibility == backend.Public {
+		// Complete publishes with a copy, and only a conditional one is sure
+		// to publish the file that was checked.
+		caps = append(caps, "ServerSideCopy", "CopyReplaceMetadata", "ConditionalCopy")
+	}
+	for _, c := range caps {
+		if !s.requireCap(w, r, o, c, audit.EventTokenMint) {
+			return false
+		}
+	}
+	switch _, err := s.transfer.Head(r.Context(), o.be, o.k, backend.Conditions{}); {
+	case err == nil:
+		s.refuseMint(w, r, o, CodeObjectExists, "An object with this key exists. A direct upload needs a new key.")
+		return false
+	case !errors.Is(err, backend.ErrNotFound):
+		s.fail(w, r, o, audit.EventTokenMint, err)
+		return false
+	}
+	g.stamp.ID = newV7()
+	o.objectID = g.stamp.ID
+	return true
+}
+
+// mintDirect mints the token of a direct upload. uploadID is empty for a
+// single PUT.
+func (s *server) mintDirect(o *objReq, d directRequest, g directGrant, uploadID string) (string, time.Time, error) {
+	return s.tokens.Ring.MintUpload(token.Upload{
+		ID: newV7(), Store: o.store, Mode: token.Direct, Key: o.k, Class: g.stamp.Class, Visibility: g.eff.Visibility,
+		MaxBytes: g.maxBytes, Types: g.types, BoundMeta: d.boundMeta,
+		Size: max(d.size, 0), SizeSet: d.size >= 0, UploadID: uploadID, ObjectID: g.stamp.ID,
+	}, g.ttl)
+}
+
+// failMint answers a direct mint that failed once it was granted.
+func (s *server) failMint(w http.ResponseWriter, r *http.Request, o *objReq, err error) {
+	if errors.Is(err, token.ErrTooLong) {
+		writeProblem(w, r, CodeInvalidRequest, "The key, types and bound_meta together are too long for a token.")
+		return
+	}
+	s.fail(w, r, o, audit.EventTokenMint, err)
+}
+
+// auditDirectMint records a mint, with the access state after complete.
+func (s *server) auditDirectMint(r *http.Request, o *objReq, g directGrant) {
+	rec := s.objRecord(r, o, audit.EventTokenMint, audit.OutcomeAllow, "")
+	rec.Class, rec.Visibility = g.eff.Class.String(), g.eff.Visibility.String()
+	s.audit.Emit(rec)
 }
 
 // presignPut is POST /v1/stores/{store}/presign/put: a provider URL for one
@@ -159,36 +231,10 @@ func (s *server) presignPut(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, r, code, detail)
 		return
 	}
-	g, ok := s.grantDirect(w, r, o, d)
-	if !ok {
+	g, ok := s.grantDirect(w, r, o, d, transfer.MaxDirectPut, "One presigned PUT stores at most 5 GiB.")
+	if !ok || !s.newDirectObject(w, r, o, &g) {
 		return
 	}
-	if d.size > g.maxBytes {
-		s.refuseMint(w, r, o, CodePayloadTooLarge, "One presigned PUT stores at most 5 GiB.")
-		return
-	}
-	caps := []string{"Presign"}
-	if g.eff.Visibility == backend.Public {
-		// Complete publishes with a copy, and only a conditional one is sure
-		// to publish the file that was checked.
-		caps = append(caps, "ServerSideCopy", "CopyReplaceMetadata", "ConditionalCopy")
-	}
-	for _, c := range caps {
-		if !s.requireCap(w, r, o, c, audit.EventTokenMint) {
-			return
-		}
-	}
-
-	switch _, err := s.transfer.Head(r.Context(), o.be, o.k, backend.Conditions{}); {
-	case err == nil:
-		s.refuseMint(w, r, o, CodeObjectExists, "An object with this key exists. A direct upload needs a new key.")
-		return
-	case !errors.Is(err, backend.ErrNotFound):
-		s.fail(w, r, o, audit.EventTokenMint, err)
-		return
-	}
-	g.stamp.ID = newV7()
-	o.objectID = g.stamp.ID
 	var tok string
 	var expires time.Time
 	put, err := o.be.PresignPut(r.Context(), o.k, backend.PutOptions{
@@ -196,15 +242,7 @@ func (s *server) presignPut(w http.ResponseWriter, r *http.Request) {
 		Cond: backend.WriteCondition{IfNoneMatch: o.be.Capabilities().ConditionalPut},
 	}, g.ttl)
 	if err == nil {
-		tok, expires, err = s.tokens.Ring.MintUpload(token.Upload{
-			ID: newV7(), Store: o.store, Mode: token.Direct, Key: o.k, Class: g.stamp.Class, Visibility: g.eff.Visibility,
-			MaxBytes: g.maxBytes, Types: g.types, BoundMeta: d.boundMeta,
-			Size: max(d.size, 0), SizeSet: d.size >= 0, ObjectID: g.stamp.ID,
-		}, g.ttl)
-	}
-	if errors.Is(err, token.ErrTooLong) {
-		writeProblem(w, r, CodeInvalidRequest, "The key and bound_meta together are too long for a token.")
-		return
+		tok, expires, err = s.mintDirect(o, d, g, "")
 	}
 	var out []byte
 	if err == nil {
@@ -217,12 +255,10 @@ func (s *server) presignPut(w http.ResponseWriter, r *http.Request) {
 		}{put.URL, put.Method, put.Headers, tok, expires.UTC().Format(time.RFC3339)})
 	}
 	if err != nil {
-		s.fail(w, r, o, audit.EventTokenMint, err)
+		s.failMint(w, r, o, err)
 		return
 	}
-	rec := s.objRecord(r, o, audit.EventTokenMint, audit.OutcomeAllow, "")
-	rec.Class, rec.Visibility = g.eff.Class.String(), g.eff.Visibility.String()
-	s.audit.Emit(rec)
+	s.auditDirectMint(r, o, g)
 	writeObjectInfo(w, http.StatusOK, out)
 }
 

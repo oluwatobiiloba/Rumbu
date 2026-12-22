@@ -730,7 +730,12 @@ paths:
       description: |
         Starts a multipart upload on the bucket and returns an upload token that carries the `upload_id`. The token is
         then used on `/v1/u/{token}/parts`, `/v1/u/{token}/complete` and `DELETE /v1/u/{token}`. The declared `size`
-        is what `complete` compares against the stored size. Access rules are those of `presignPut`.
+        is what `complete` compares against the stored size. Access rules, the new-key rule and the lifetime are those
+        of `presignPut`: every step must happen while the token is valid.
+
+        A file is at most 5 TiB (`413 payload_too_large`). A `public` one is at most 5 GiB, else `501 requires_index`,
+        because `complete` makes it public with one server-side copy (R186). A `max_bytes` or `types` that is wider
+        than the rules is refused with `413` or `415`.
       security:
         - apiKey: [objects:write]
       parameters:
@@ -752,6 +757,7 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
         '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
         '501': {$ref: '#/components/responses/NotImplemented'}
@@ -884,7 +890,8 @@ paths:
       summary: Abort a presigned multipart upload
       description: |
         Aborts the multipart upload named by the token's `upload_id` and removes its parts. Token-authenticated like
-        the other steps that follow `createMultipart`. A failed abort is cleaned up by the orphan sweeper.
+        the other steps that follow `createMultipart`. An upload that was finished or aborted before is `404`; a
+        finished object is not touched. A failed abort is cleaned up by the orphan sweeper.
       security: []
       responses:
         '204':
@@ -904,7 +911,8 @@ paths:
       description: |
         Returns a provider-presigned URL for each requested part number. Token-authenticated (a multipart upload
         token carrying `upload_id`, ADR 0012 section 4). On each redemption Rumbu re-evaluates the current rules
-        against the token and rejects one that no longer fits with `401 token_invalid`; it never trims it.
+        against the token and rejects one that no longer fits with `401 token_invalid`; it never trims it. The URLs
+        work until the token expires. Rumbu does not ask the store whether the upload is still open.
       security: []
       requestBody:
         required: true
@@ -919,7 +927,8 @@ paths:
               schema: {$ref: '#/components/schemas/PartUrlsResult'}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/TokenError'}
-        '404': {$ref: '#/components/responses/NotFound'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
         '503': {$ref: '#/components/responses/Unavailable'}
@@ -934,13 +943,17 @@ paths:
         Validates what landed, then applies the token's `vis` (ADR 0011 section 5). Token-authenticated. For a
         multipart upload send `parts`; for a single presigned PUT send no body (one that is sent is ignored).
 
+        - `parts` names every part of the upload once, in any order, with the `ETag` the store answered. A list that
+          does not is `400 invalid_request`, and the upload stays open for the right one (R203).
+        - Every part but the last holds exactly `part_size` bytes. Other sizes are `422 upload_mismatch`.
+
         - A size over the token's `max_bytes` is `413 payload_too_large`, a size different from the declared size is
           `422 upload_mismatch`, a disallowed type is `415 unsupported_media_type`. In all three the object is deleted
           (or the multipart upload aborted) and no `object.created` is emitted.
         - Where the rules limited the types at mint, the file's first 512 bytes must also agree with its type (`415`).
         - An object at the key that this token did not upload is `422 upload_mismatch` and is left untouched (R188).
         - A token over a limit that the rules or the object's class set since the mint is `401 token_invalid`. The
-          object stays `private`.
+          object stays `private`, and a multipart upload stays open.
         - After those checks Rumbu re-evaluates the current rules. If the requested visibility is now illegal, the
           object is kept `private` and the answer is `409 public_pii_needs_opaque_key`,
           `409 sensitive_cannot_be_public` or `409 visibility_above_ceiling`, stating the object was kept private.
@@ -1696,11 +1709,18 @@ components:
           minimum: 1
           description: The declared total size.
         content_type: {type: string}
-        max_bytes: {type: integer, format: int64, minimum: 1}
+        max_bytes:
+          type: integer
+          format: int64
+          minimum: 1
+          description: At least `size`.
         types:
           type: array
+          minItems: 1
           items: {type: string}
-          description: Allowed MIME types, checked at `complete`.
+          description: |
+            Allowed MIME types, lowercase `type/subtype` or `type/*`. `content_type` must be one of them. When set,
+            `complete` compares the first bytes with the type.
         visibility: {$ref: '#/components/schemas/Visibility'}
         classification: {$ref: '#/components/schemas/Classification'}
         ttl_seconds: {type: integer, minimum: 1}
@@ -1715,7 +1735,7 @@ components:
         part_size:
           type: integer
           format: int64
-          description: Bytes per part, except the last.
+          description: Bytes per part, except the last. Parts are numbered from 1.
         expires_at: {type: string, format: date-time}
     UploadTokenRequest:
       type: object
@@ -1795,7 +1815,7 @@ components:
         part_numbers:
           type: array
           minItems: 1
-          maxItems: 10000
+          maxItems: 1000
           items: {type: integer, minimum: 1, maximum: 10000}
     PartUrlsResult:
       type: object

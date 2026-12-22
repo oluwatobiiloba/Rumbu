@@ -122,3 +122,117 @@ func httpDirect(t *testing.T, e *httpEnv) {
 		t.Error("complete changed another writer's object")
 	}
 }
+
+type multipartUpload struct {
+	Token    string `json:"upload_token"`
+	PartSize int64  `json:"part_size"`
+}
+
+// startMultipart mints a multipart upload of size bytes. It is aborted when the
+// test ends, so a failed test leaves no parts.
+func (e *httpEnv) startMultipart(t *testing.T, k string, size int, extra map[string]any) multipartUpload {
+	t.Helper()
+	sweep(t, e.target, k)
+	body := map[string]any{"key": k, "size": size, "ttl_seconds": 600}
+	for n, v := range extra {
+		body[n] = v
+	}
+	r := e.call(t, http.MethodPost, "/v1/stores/"+e.target+"/multipart", jsonHdr, e.jsonBody(t, body))
+	e.want(t, "create multipart", r, http.StatusCreated)
+	m := decode[multipartUpload](t, r)
+	t.Cleanup(func() { e.anon(t, http.MethodDelete, "/v1/u/"+m.Token, nil) })
+	return m
+}
+
+type partETag struct {
+	Number int    `json:"part_number"`
+	ETag   string `json:"etag"`
+}
+
+// sendParts cuts data as the mint said, stores every part with its presigned
+// URL and returns the list for complete.
+func (e *httpEnv) sendParts(t *testing.T, m multipartUpload, data []byte) []partETag {
+	t.Helper()
+	var numbers []int
+	for n := 0; int64(n)*m.PartSize < int64(len(data)); n++ {
+		numbers = append(numbers, n+1)
+	}
+	r := e.anonBody(t, http.MethodPost, "/v1/u/"+m.Token+"/parts", jsonHdr, e.jsonBody(t, map[string]any{"part_numbers": numbers}))
+	e.want(t, "part URLs", r, http.StatusOK)
+	urls := decode[struct {
+		Parts []struct {
+			Number  int               `json:"part_number"`
+			URL     string            `json:"url"`
+			Headers map[string]string `json:"headers"`
+		} `json:"parts"`
+	}](t, r).Parts
+	if len(urls) != len(numbers) {
+		t.Fatalf("%d part URLs, want %d", len(urls), len(numbers))
+	}
+	var list []partETag
+	for _, p := range urls {
+		from := int64(p.Number-1) * m.PartSize
+		status, hdr, _ := e.store(t, http.MethodPut, p.URL, p.Headers, data[from:min(from+m.PartSize, int64(len(data)))])
+		if status != http.StatusOK || hdr.Get("ETag") == "" {
+			t.Fatalf("part %d: status %d", p.Number, status)
+		}
+		list = append(list, partETag{p.Number, hdr.Get("ETag")})
+	}
+	return list
+}
+
+func (e *httpEnv) completeParts(t *testing.T, m multipartUpload, list []partETag) apiResp {
+	t.Helper()
+	return e.anonBody(t, http.MethodPost, "/v1/u/"+m.Token+"/complete", jsonHdr, e.jsonBody(t, map[string]any{"parts": list}))
+}
+
+// httpMultipart: a large file goes to the store in parts and becomes an object
+// only when complete has checked them.
+func httpMultipart(t *testing.T, e *httpEnv) {
+	base := "multipart-" + newUUID(t) + "/"
+	data := payload(8<<20 + 4096) // two parts.
+
+	k := testKey(t, base+"public")
+	m := e.startMultipart(t, k, len(data), map[string]any{"visibility": "public", "classification": "none", "content_type": "text/plain"})
+	list := e.sendParts(t, m, data)
+	e.want(t, "GET before complete", e.call(t, http.MethodGet, e.objectPath(k), nil, nil), http.StatusNotFound)
+	wrong := []partETag{list[0], {2, `"00000000000000000000000000000000"`}}
+	e.wantProblem(t, "a wrong list", e.completeParts(t, m, wrong), http.StatusBadRequest, "invalid_request")
+	for range 2 { // a repeat succeeds.
+		r := e.completeParts(t, m, list)
+		e.want(t, "complete", r, http.StatusOK)
+		if info := decode[objectInfo](t, r); info.Key != k || info.Size != int64(len(data)) {
+			t.Error("complete does not describe the object")
+		}
+	}
+	if r := e.pub(t, k, nil); r.status != http.StatusOK || !bytes.Equal(r.body, data) {
+		t.Errorf("public GET after complete: status %d", r.status)
+	}
+
+	// A file of another size than declared never becomes an object.
+	short := testKey(t, base+"wrong-size")
+	m = e.startMultipart(t, short, 4096, nil)
+	list = e.sendParts(t, m, data[:100])
+	e.wantProblem(t, "wrong size", e.completeParts(t, m, list), http.StatusUnprocessableEntity, "upload_mismatch")
+	e.wantProblem(t, "complete after the abort", e.completeParts(t, m, list), http.StatusNotFound, "not_found")
+
+	// Another writer takes the key first. Its object stays, on every store.
+	foreign := testKey(t, base+"foreign")
+	m = e.startMultipart(t, foreign, 4096, nil)
+	list = e.sendParts(t, m, data[:4096])
+	e.put(t, foreign, "text/plain", "somebody else's")
+	e.wantProblem(t, "foreign object", e.completeParts(t, m, list), http.StatusUnprocessableEntity, "upload_mismatch")
+	if string(e.getBody(t, foreign).body) != "somebody else's" {
+		t.Error("complete changed another writer's object")
+	}
+
+	// The holder can give up. A store may answer a repeat as if it worked.
+	gone := testKey(t, base+"aborted")
+	m = e.startMultipart(t, gone, 4096, nil)
+	list = e.sendParts(t, m, data[:4096])
+	e.want(t, "abort", e.anon(t, http.MethodDelete, "/v1/u/"+m.Token, nil), http.StatusNoContent)
+	if s := e.anon(t, http.MethodDelete, "/v1/u/"+m.Token, nil).status; s != http.StatusNotFound && s != http.StatusNoContent {
+		t.Errorf("a repeated abort: status %d", s)
+	}
+	e.wantProblem(t, "complete after an abort", e.completeParts(t, m, list), http.StatusNotFound, "not_found")
+}

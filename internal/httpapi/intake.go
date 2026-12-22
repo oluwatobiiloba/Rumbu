@@ -68,18 +68,26 @@ func (b uploadTokenBody) check() (class backend.Class, code Code, detail string)
 	if b.TTLSeconds != nil && *b.TTLSeconds < 1 {
 		return 0, CodeInvalidRequest, "ttl_seconds must be at least 1."
 	}
-	if b.Types != nil && len(b.Types) == 0 {
-		return 0, CodeInvalidRequest, "types must not be empty. Leave it out to allow what the rules allow."
-	}
-	for _, t := range b.Types {
-		if !access.ValidType(t) {
-			return 0, CodeInvalidRequest, "types must hold lowercase type/subtype or type/*, without parameters."
-		}
+	if detail = checkTypes(b.Types); detail != "" {
+		return 0, CodeInvalidRequest, detail
 	}
 	if len(b.BoundMeta) > token.MaxBoundMeta {
 		return 0, CodeBoundMetaTooLarge, "bound_meta is over 1,024 bytes."
 	}
 	return class, "", ""
+}
+
+// checkTypes returns what is wrong with the types member of a mint, or "".
+func checkTypes(types []string) (detail string) {
+	if types != nil && len(types) == 0 {
+		return "types must not be empty. Leave it out to allow what the rules allow."
+	}
+	for _, t := range types {
+		if !access.ValidType(t) {
+			return "types must hold lowercase type/subtype or type/*, without parameters."
+		}
+	}
+	return ""
 }
 
 // mintUploadToken is POST /v1/stores/{store}/upload-tokens. It issues intake

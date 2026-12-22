@@ -21,36 +21,45 @@ func (s *server) directFits(ev access.Eval, class backend.Class, u token.Upload)
 }
 
 // completeUpload is POST /v1/u/{token}/complete: it checks what a direct
-// upload stored and then applies the visibility its token was minted with. A
-// single PUT has nothing to say here, so a body is ignored. The work finishes
-// on the server when the client leaves.
+// upload stored and then applies the visibility its token was minted with. For
+// a multipart upload the body lists the parts; a single PUT has nothing to say
+// here, so its body is ignored. The work finishes on the server when the client
+// leaves.
 func (s *server) completeUpload(w http.ResponseWriter, r *http.Request) {
-	u, actor, ok := s.uploadToken(w, r, token.Direct)
+	u, o, ok := s.directToken(w, r)
 	if !ok {
 		return
 	}
-	o := &objReq{actor: actor, store: u.Store, be: s.stores[u.Store], pol: s.policy(u.Store), k: u.Key, objectID: u.ObjectID}
-	setObject(r, o.store, o.k)
 	ev := o.pol.Evaluate(o.k)
-	stamped := o.pol.Effective(o.k, backend.Meta{Class: u.Class})
-	if o.be == nil || o.k.IsReserved() || o.k.IsFolderMarker() || u.UploadID != "" || !s.directFits(ev, stamped.Class, u) {
-		s.refuseToken(w, r, s.objRecord(r, o, "", "", ""), CodeTokenInvalid)
+	if !s.directFits(ev, o.pol.Effective(o.k, backend.Meta{Class: u.Class}).Class, u) {
+		s.refuseDirect(w, r, o, CodeTokenInvalid)
+		return
+	}
+	var body completeBody
+	if u.UploadID != "" && !decodeJSON(w, r, maxPartsBody, &body) {
 		return
 	}
 
 	ctx, cancel := detached(r)
 	defer cancel()
 	o.detached = true
-	res, err := s.transfer.Complete(ctx, o.be, o.pol, o.k, transfer.Direct{
+	d := transfer.Direct{
 		ObjectID: u.ObjectID, Class: u.Class, Visibility: u.Visibility,
 		MaxBytes: u.MaxBytes, Size: u.Size, SizeSet: u.SizeSet, Types: u.Types,
 		ClassOK: func(cls backend.Class) bool {
 			return s.tokens.Caps.Allows(cls, u.Lifetime(), ev.SignedURLMaxTTL.Value)
 		},
-	})
+	}
+	var res transfer.PutResult
+	var err error
+	if u.UploadID != "" {
+		res, err = s.transfer.CompleteMultipart(ctx, o.be, o.pol, o.k, u.UploadID, body.list(), d)
+	} else {
+		res, err = s.transfer.Complete(ctx, o.be, o.pol, o.k, d)
+	}
 	switch {
 	case errors.Is(err, transfer.ErrClassRaised):
-		s.refuseToken(w, r, s.objRecord(r, o, "", "", ""), CodeTokenInvalid)
+		s.refuseDirect(w, r, o, CodeTokenInvalid)
 		return
 	case err != nil:
 		s.copyFail(w, r, o, audit.EventObjectWrite, err)

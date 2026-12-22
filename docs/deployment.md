@@ -80,6 +80,8 @@ Copy and move need `copy_replace_metadata` as well as `server_side_copy`, becaus
 
 A presigned URL starts with the store's configured `endpoint`, and the host name is part of the signature. So the endpoint must be a name that the clients of these URLs can reach: with an internal one, such as `http://garage:3900`, a browser outside the network cannot use them. Intake uploads and signed download URLs go through Rumbu and do not have this limit.
 
+A direct upload must be finished within the life of its token: every part and the `complete` call. Without a class, a private upload counts as `pii` and has at most 15 minutes. For a large file on a slow line, set `classification` to `none` or `internal`, where that is true of the file, and ask for a longer `ttl_seconds` (at most 24 hours).
+
 `rumbu probe [--config <path>] <store>` checks the flags against the real store. It writes only under `.rumbu/probe/` and removes what it wrote. Run it with credentials that can write, and run it before you trust a preset or an override.
 
 - Stdout has one row per flag: `flag preset probed`. A flag that probes false also prints a reason word on stderr. Probe never prints a key, an endpoint or a credential.

@@ -823,7 +823,7 @@ func TestIntakeCORS(t *testing.T) {
 	hn.tokens.CORSOrigins = []string{app}
 	hn.rebuild()
 	h := hn.raw(http.MethodOptions, u, "Origin", app, "Access-Control-Request-Method", "POST").Header()
-	if h.Get("Access-Control-Allow-Origin") != app || h.Get("Access-Control-Allow-Methods") != "POST" || h.Get("Access-Control-Allow-Headers") != "Content-Type" {
+	if h.Get("Access-Control-Allow-Origin") != app || h.Get("Access-Control-Allow-Methods") != "POST, DELETE" || h.Get("Access-Control-Allow-Headers") != "Content-Type" {
 		t.Errorf("preflight = %v", h)
 	}
 	if r := hn.intake(u, "x", "Origin", app); r.Status != 201 || r.Header.Get("Access-Control-Allow-Origin") != app {

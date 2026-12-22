@@ -121,6 +121,9 @@ func (r *Ring) open(s, purpose string) ([]byte, error) {
 // expired reports whether a token with this expiry is no longer usable.
 func (r *Ring) expired(expires time.Time) bool { return !r.now().Before(expires) }
 
+// Left returns how long u is still valid, in whole seconds, rounded down.
+func (r *Ring) Left(u Upload) time.Duration { return u.Expires.Sub(r.now()).Truncate(time.Second) }
+
 // canonical reports whether s is a v4.local token with a footer, written the
 // one way Rumbu writes it. The audit log names a download token by the hash of
 // its text, so a token must have one spelling. Go's base64 decoder accepts

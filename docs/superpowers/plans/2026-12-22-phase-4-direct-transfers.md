@@ -160,6 +160,9 @@ The input classes most likely to hurt a user that no happy-path test reaches.
 | R200 | **A direct token carries its mint's limits,** and a stricter rule at `complete` refuses the token without deleting the file. |
 | R201 | **`complete` publishes with a conditional copy** of the object it checked; a public presigned PUT needs that capability at mint. |
 | R202 | **One lifetime for the URL and its token,** capped by the class the object has while it is private. |
+| R203 | **Multipart uploads are cut in one fixed way.** A wrong part list is `400` and keeps the upload; parts of a wrong size are `422` and abort it. |
+| R204 | **A multipart `complete` looks at the key first** and never joins over another writer's object it can see. |
+| R205 | **A part URL needs all the rules of a mint;** an abort needs only the token. |
 
 ---
 
@@ -255,9 +258,9 @@ The input classes most likely to hurt a user that no happy-path test reaches.
 
 ### Task 7: Presigned multipart
 
-- [ ] **Step 1: Failing tests:** part size at 1 byte, at 80,000 MiB and at the 5 TiB limit; a public upload over 5 GB; part numbers outside the plan `400`; `complete` sums `ListParts` before completing; a missing or wrong part ETag; `TestCompleteMultipartAnswerLost`; abort by the holder, then `404` on a repeat; every step refused after its token expires.
-- [ ] **Step 2: Implement.** Size and part checks run before `CompleteMultipart`, so a bad upload is aborted and never becomes an object.
-- [ ] **Step 3:** Commit `feat(httpapi): presigned multipart uploads`.
+- [x] **Step 1: Failing tests:** part size at 1 byte, at 80,000 MiB and at the 5 TiB limit; a public upload over 5 GB; part numbers outside the plan `400`; `complete` sums `ListParts` before completing; a missing or wrong part ETag; `TestCompleteMultipartAnswerLost`; abort by the holder, then `404` on a repeat; every step refused after its token expires.
+- [x] **Step 2: Implement.** Size and part checks run before `CompleteMultipart`, so a bad upload is aborted and never becomes an object.
+- [x] **Step 3:** Commit `feat(httpapi): presigned multipart uploads`. The compat case `HTTP-MULTIPART` needs containers and has not run yet.
 
 **Checkpoint.**
 

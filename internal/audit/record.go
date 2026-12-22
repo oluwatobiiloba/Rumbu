@@ -13,6 +13,7 @@ const (
 	EventURLRedeem    = "url.redeem"
 	EventTokenMint    = "token.mint"
 	EventIntakeUpload = "intake.upload"
+	EventUploadAbort  = "upload.abort"
 	EventAuthFail     = "auth.fail"
 	EventPolicyDeny   = "policy.deny"
 	EventConfigLoad   = "config.load"

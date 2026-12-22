@@ -201,6 +201,8 @@ func problemFor(err error) (Code, string) {
 		return CodePresignNotAllowed, "The rules or the object's class do not allow a direct transfer."
 	case errors.Is(err, transfer.ErrUploadMismatch):
 		return CodeUploadMismatch, "The stored object is not the one this token describes."
+	case errors.Is(err, transfer.ErrPartList):
+		return CodeInvalidRequest, "parts must name every part of the upload once, with the etag the store gave it."
 	case errors.Is(err, transfer.ErrTypeMismatch):
 		return CodeUnsupportedMediaType, "The file's content does not match its declared type."
 	case errors.Is(err, transfer.ErrBudgetExhausted):
