@@ -1,6 +1,6 @@
 # Rumbu docs
 
-Rumbu is an open-source Go file service: a REST file API over S3-compatible buckets, stateless by default, with per-object visibility and classification. Phase 0 decisions are accepted. Phases 1 and 2 (the walking skeleton and object operations) are merged and tagged (`v0.1.0-alpha.1`, `v0.1.0-alpha.2`). Phase 3 (0.1.0-alpha.3: access, privacy and the public route) is on its branch. Run the current one with the [quickstart](quickstart.md).
+Rumbu is an open-source Go file service: a REST file API over S3-compatible buckets, stateless by default, with per-object visibility and classification. Phase 0 decisions are accepted. Phases 1 to 3 (the walking skeleton, object operations, and access, privacy and the public route) are merged and tagged (`v0.1.0-alpha.1` to `v0.1.0-alpha.3`). Phase 4 (0.1.0-beta.1: direct transfers, signed URLs and intake) is in progress on its branch. Run the current one with the [quickstart](quickstart.md).
 
 | Document | What it answers |
 | --- | --- |
@@ -14,7 +14,7 @@ Rumbu is an open-source Go file service: a REST file API over S3-compatible buck
 | [Deployment notes](deployment.md) | Config, rules and default classification, the public route, trusted proxies, TLS, memory, shutdown sizing and backend limits |
 | [Upgrading to 0.1.0-alpha.3](upgrade/0.1.0-alpha.3.md) | What changes from alpha.2, and the new settings (the [alpha.2 note](upgrade/0.1.0-alpha.2.md) covers alpha.1) |
 | [API contract](../api/README.md) | The v0.1 OpenAPI operations, scopes and design calls |
-| [Rulings map](decisions/rulings.md) | What the R1 to R177 and N1 to N6 labels in the docs refer to, and what Phase 0 carries forward |
+| [Rulings map](decisions/rulings.md) | What the R1 to R192 and N1 to N6 labels in the docs refer to, and what Phase 0 carries forward |
 
 ## Decision records
 

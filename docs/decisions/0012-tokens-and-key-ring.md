@@ -2,6 +2,7 @@
 
 - **Status:** Accepted, 2026-12-09.
 - **Amended 2026-12-09 (fix round 1):** `vis` upload claim (R28); intake tokens carry `prefix` and take their default TTL from ADR 0003; startup behaviour and development mode per ADR 0015 (R29, R30); redemption re-checks current ceilings and names the TTL cap keys (R32).
+- **Amended 2026-12-22 (R182, R183, R184):** the library version and parser use (section 1), key IDs confirmed (section 2), the `size` and `oid` claims (section 4).
 - **Related:** [Delivery plan](../delivery-plan.md) (Phase 4) · [ADR 0001](0001-classification-defaults-and-public-pii.md) · [ADR 0003](0003-write-only-intake-and-redacted-copies.md) (intake mode) · [ADR 0011](0011-overwrite-and-copy.md) (size enforcement at `complete`) · [ADR 0013](0013-streaming.md) · [ADR 0015](0015-config-health-capabilities.md) (dev mode, secrets) · [ADR 0017](0017-state-rule-and-errors.md) · [S1](../spikes/S1-presign-signed-headers.md)
 
 ## Context
@@ -15,11 +16,11 @@ Rumbu issues two kinds of its own signed links: service-signed download URLs and
 - A token is a PASETO `v4.local` token (symmetric, encrypted), not a signed-only JWT or `v4.public`. Claims are encrypted, so keys, prefixes, limits and class never show in URLs, history or referrers.
 - The footer holds the key ID (`kid`) in clear. It is not secret and lets the verifier choose the key before decrypting. The footer is not authenticated until decryption succeeds; the verifier reads `kid`, picks the key, then decrypts with that key, and the footer is part of the authenticated data.
 - **Implicit assertion (design call):** a fixed purpose string (`rumbu/download/v1`, `rumbu/upload/v1`) is bound as the PASETO implicit assertion, so an upload token cannot be replayed as a download token or the reverse.
-- **Library:** `aidanwoods.dev/go-paseto`, MIT. Checked on pkg.go.dev on 2026-12-09: it supports v4 and v4.local (`NewV4SymmetricKey`, `V4Encrypt`, `Parser.ParseV4Local`), footers (`Token.SetFooter`; `Parser.UnsafeParseFooter` reads the footer before decryption), and an implicit-assertion parameter. pkg.go.dev listed `v1.6.0` for the module path without a major suffix and noted a higher tagged major version (v2). **To verify at Phase 4:** which module path and version to import (check whether the v2 path is the maintained one), the parser's default rule set (expiry, issued-at, not-before) against the claims below, and `govulncheck` on the chosen version. No version is pinned by this ADR.
+- **Library:** `aidanwoods.dev/go-paseto`, MIT. Checked on pkg.go.dev on 2026-12-09: it supports v4 and v4.local (`NewV4SymmetricKey`, `V4Encrypt`, `Parser.ParseV4Local`), footers (`Token.SetFooter`; `Parser.UnsafeParseFooter` reads the footer before decryption), and an implicit-assertion parameter. pkg.go.dev listed `v1.6.0` for the module path without a major suffix and noted a higher tagged major version (v2). **To verify at Phase 4:** which module path and version to import (check whether the v2 path is the maintained one), the parser's default rule set (expiry, issued-at, not-before) against the claims below, and `govulncheck` on the chosen version. No version is pinned by this ADR. **Verified 2026-12-22 (R182):** `aidanwoods.dev/go-paseto` v1.6.0, because the v2 path has only alpha releases. `govulncheck` reports no vulnerability that a v4.local round trip reaches. The default parser refuses an expired token itself, so Rumbu uses the parser without that rule and checks `exp` after decryption, which keeps `token_expired` for tokens it really issued.
 
 ### 2. Key ring
 
-- `RUMBU_SIGNING_KEYS` is a comma-separated list of `kid:base64(32 bytes)`. A `kid` is 1 to 32 characters of `[A-Za-z0-9_-]` (design call). Standard base64 must decode to exactly 32 bytes. Duplicate `kid`, bad base64 or a wrong length refuse startup (strict config, overview section 6). `*_FILE` is supported.
+- `RUMBU_SIGNING_KEYS` is a comma-separated list of `kid:base64(32 bytes)`. A `kid` is 1 to 32 characters of `[A-Za-z0-9_-]` (design call; enforced from beta.1, R183, where alpha.1 to alpha.3 also took dots and up to 64 characters). Standard base64 must decode to exactly 32 bytes. Duplicate `kid`, bad base64 or a wrong length refuse startup (strict config, overview section 6). `*_FILE` is supported.
 - **The first key is active** and signs every new token. **Any listed key verifies.**
 - **Removing a key revokes every token it signed.** This is the revocation story for stateless mode ([ADR 0003](0003-write-only-intake-and-redacted-copies.md)); there is no per-token revocation without an index.
 - **Rotation (design call):** prepend the new key, keep the old one for at least the longest TTL in use (24 hours at most, section 5), then remove it. To revoke everything now, remove it immediately.
@@ -48,6 +49,8 @@ On redemption Rumbu still HEADs the object (overview 3.2). It rejects the token 
 | `exp`, `iat`, `jti` | Expiry, issue time, token ID |
 | `bound_meta` | Optional, at most 1 KB, echoed in the event so the host application can match the upload |
 | `upload_id` | Present on multipart part and `complete` tokens |
+| `size` | The size declared at mint, when one was; `complete` compares it with the stored size (R184) |
+| `oid` | Direct tokens: the `rumbu-id` stamped on the upload, so `complete` can tell its own object from another writer's (R184, R188) |
 
 - `jti` is not checked against any store in stateless mode, so a leaked token can be replayed until it expires, within its limits ([ADR 0003](0003-write-only-intake-and-redacted-copies.md)). `max_uses` needs an index and gives `400 requires_index` without one ([ADR 0017](0017-state-rule-and-errors.md)).
 - `bound_meta` over 1 KB is refused at mint time with `400 bound_meta_too_large` ([ADR 0017](0017-state-rule-and-errors.md)).
