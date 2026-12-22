@@ -51,11 +51,11 @@ func stored(t *testing.T, f *memfake.Fake) []string {
 }
 
 func TestProbeAllMatch(t *testing.T) {
-	code, out, errOut := runProbeCmd(t, memfake.New(), "aws", "files")
+	code, out, errOut := runProbeCmd(t, memfake.New().Serve(t), "aws", "files")
 	if code != exitOK {
 		t.Fatalf("exit %d, stderr %q", code, errOut)
 	}
-	want := "conditional_copy true true\nconditional_put true true\ncopy_replace_metadata true true\nlist_continuation true true\nserver_side_copy true true\n"
+	want := "conditional_copy true true\nconditional_put true true\ncopy_replace_metadata true true\nlist_continuation true true\npresign true true\nserver_side_copy true true\n"
 	if out != want {
 		t.Fatalf("stdout:\n%s\nwant:\n%s", out, want)
 	}
@@ -65,7 +65,7 @@ func TestProbeAllMatch(t *testing.T) {
 }
 
 func TestProbeReportsDifference(t *testing.T) {
-	f := memfake.New()
+	f := memfake.New().Serve(t)
 	f.IgnoreCopyIfMatch(true)
 	code, out, errOut := runProbeCmd(t, f, "aws", "files")
 	if code != exitDifference {
@@ -74,7 +74,7 @@ func TestProbeReportsDifference(t *testing.T) {
 	if !strings.Contains(out, "conditional_copy true false\n") {
 		t.Fatalf("stdout %q", out)
 	}
-	if strings.Count(out, "\n") != 5 || !strings.Contains(out, "list_continuation true true\n") {
+	if strings.Count(out, "\n") != 6 || !strings.Contains(out, "list_continuation true true\n") {
 		t.Fatalf("stdout %q", out)
 	}
 	if errOut != "conditional_copy: precondition_ignored\n" {
@@ -83,13 +83,13 @@ func TestProbeReportsDifference(t *testing.T) {
 }
 
 func TestProbeReportsIgnoredPutCondition(t *testing.T) {
-	f := memfake.New()
+	f := memfake.New().Serve(t)
 	f.IgnorePutConditions(true)
 	code, out, errOut := runProbeCmd(t, f, "aws", "files")
 	if code != exitDifference {
 		t.Fatalf("exit %d, want 3", code)
 	}
-	if !strings.Contains(out, "conditional_put true false\n") || strings.Count(out, "\n") != 5 {
+	if !strings.Contains(out, "conditional_put true false\n") || strings.Count(out, "\n") != 6 {
 		t.Fatalf("stdout %q", out)
 	}
 	if errOut != "conditional_put: precondition_ignored\n" {
@@ -100,16 +100,48 @@ func TestProbeReportsIgnoredPutCondition(t *testing.T) {
 	}
 }
 
+// TestProbePresignTampering: a store that ignores the signature must not keep
+// the flag, and nothing the probe tried may stay behind.
+func TestProbePresignTampering(t *testing.T) {
+	f := memfake.New().Serve(t)
+	f.AcceptTampered(true)
+	code, out, errOut := runProbeCmd(t, f, "aws", "files")
+	if code != exitDifference || !strings.Contains(out, "presign true false\n") || errOut != "presign: tampered_put_accepted\n" {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+	if left := stored(t, f); len(left) != 0 {
+		t.Fatalf("%d objects left", len(left))
+	}
+}
+
+// TestProbePresignUnreachable: a store the client cannot reach gives no
+// verdict, and the message names no host.
+func TestProbePresignUnreachable(t *testing.T) {
+	code, out, errOut := runProbeCmd(t, memfake.New(), "aws", "files")
+	if code != exitFailure || out != "" || errOut != "rumbu: probe: unavailable\n" {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+}
+
+func TestProbePresignSignFailure(t *testing.T) {
+	f := memfake.New().Serve(t)
+	f.Fail("PresignPut", errors.New("boom"))
+	code, out, errOut := runProbeCmd(t, f, "aws", "files")
+	if code != exitDifference || !strings.Contains(out, "presign true false\n") || errOut != "presign: sign_failed\n" {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+}
+
 func TestProbeComparesAgainstEffectiveCaps(t *testing.T) {
 	// A store that declares nothing (b2) but behaves fully: every row differs.
-	code, out, _ := runProbeCmd(t, memfake.New(), "b2", "files")
+	code, out, _ := runProbeCmd(t, memfake.New().Serve(t), "b2", "files")
 	if code != exitDifference || !strings.Contains(out, "server_side_copy false true\n") {
 		t.Fatalf("exit %d, stdout %q", code, out)
 	}
 }
 
 func TestProbeCleansUp(t *testing.T) {
-	f := memfake.New()
+	f := memfake.New().Serve(t)
 	if code, _, _ := runProbeCmd(t, f, "aws", "files"); code != exitOK {
 		t.Fatalf("exit %d", code)
 	}
@@ -117,7 +149,7 @@ func TestProbeCleansUp(t *testing.T) {
 		t.Fatalf("%d objects left", len(left))
 	}
 
-	f = memfake.New()
+	f = memfake.New().Serve(t)
 	f.Fail("Copy", errors.New("boom")) // every copy check fails
 	code, out, errOut := runProbeCmd(t, f, "aws", "files")
 	if code != exitDifference {
@@ -129,7 +161,7 @@ func TestProbeCleansUp(t *testing.T) {
 }
 
 func TestProbeCleansUpAfterBackendFailure(t *testing.T) {
-	f := memfake.New()
+	f := memfake.New().Serve(t)
 	f.FailN("Head", backend.ErrUnavailable, 100)
 	code, out, errOut := runProbeCmd(t, f, "aws", "files")
 	if code != exitFailure || out != "" {
@@ -144,10 +176,10 @@ func TestProbeCleansUpAfterBackendFailure(t *testing.T) {
 }
 
 func TestProbeCleanupFailureExitsAtLeastOne(t *testing.T) {
-	f := memfake.New()
+	f := memfake.New().Serve(t)
 	f.Fail("Delete", errors.New("boom"))
 	code, out, errOut := runProbeCmd(t, f, "aws", "files")
-	if code != exitFailure || strings.Count(out, "\n") != 5 {
+	if code != exitFailure || strings.Count(out, "\n") != 6 {
 		t.Fatalf("exit %d, stdout %q", code, out)
 	}
 	if !strings.Contains(errOut, "cleanup_incomplete") {
@@ -155,7 +187,7 @@ func TestProbeCleanupFailureExitsAtLeastOne(t *testing.T) {
 	}
 
 	// A cleanup failure does not hide a difference.
-	f = memfake.New()
+	f = memfake.New().Serve(t)
 	f.IgnoreCopyIfMatch(true)
 	f.Fail("Delete", errors.New("boom"))
 	if code, _, _ := runProbeCmd(t, f, "aws", "files"); code != exitDifference {
@@ -180,7 +212,7 @@ func (r *recorder) Copy(ctx context.Context, src, dst key.Key, o backend.CopyOpt
 }
 
 func TestProbeWritesOnlyUnderProbePrefix(t *testing.T) {
-	rec := &recorder{Fake: memfake.New()}
+	rec := &recorder{Fake: memfake.New().Serve(t)}
 	var out, errOut syncBuf
 	hooks := serveHooks{newBackend: func(string, config.Store) (backend.Backend, error) { return rec, nil }}
 	if code := dispatch(context.Background(), []string{"probe", "files"}, probeEnv("aws"), &out, &errOut, hooks); code != exitOK {
@@ -204,7 +236,7 @@ func TestProbeUsage(t *testing.T) {
 		{"files", "other"},
 		{"--config"},
 	} {
-		code, out, errOut := runProbeCmd(t, memfake.New(), "aws", args...)
+		code, out, errOut := runProbeCmd(t, memfake.New().Serve(t), "aws", args...)
 		if code != exitUsage || out != "" || !strings.HasPrefix(errOut, "usage: rumbu probe") {
 			t.Fatalf("%v: exit %d, stdout %q, stderr %q", args, code, out, errOut)
 		}
@@ -220,7 +252,7 @@ func TestProbeConfigError(t *testing.T) {
 }
 
 func TestProbeOutputHasNoSecrets(t *testing.T) {
-	f := memfake.New()
+	f := memfake.New().Serve(t)
 	f.Fail("Copy", errors.New("https://secret.example/AKIDEXAMPLEVALUE"))
 	_, out, errOut := runProbeCmd(t, f, "aws", "files")
 	for _, s := range []string{"secret.example", "AKIDEXAMPLEVALUE", "SECRETEXAMPLEVALUE", ".rumbu"} {

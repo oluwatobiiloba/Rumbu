@@ -15,7 +15,7 @@ A case that cannot reach a store, or whose SDK call is refused, is `observed` wi
 
 ## Case ids
 
-- `BE-*`: the `internal/backend/backendtest` conformance cases, run on the S3 driver. Four of them test `conditional_put` and run only on a store that sets it: `BE-PutIfMatchCurrent`, `BE-PutIfMatchStale`, `BE-PutIfNoneMatchExisting` and `BE-CompleteIfNoneMatchExisting`.
+- `BE-*`: the `internal/backend/backendtest` conformance cases, run on the S3 driver. Five of them test `conditional_put` and run only on a store that sets it: `BE-PutIfMatchCurrent`, `BE-PutIfMatchStale`, `BE-PutIfNoneMatchExisting`, `BE-CompleteIfNoneMatchExisting` and `BE-PresignPutIfNoneMatch`. The `BE-Presign*` cases (beta.1) need `presign` and send real HTTP requests without credentials. `BE-PresignPutTampered` holds the S1 cases T1 to T9, T11 and T12, plus a changed class, key and method: each must be refused and store nothing. `BE-ListParts`, `BE-ListUploads` and `BE-NoSuchUpload` (beta.1) check the multipart listings page by page.
 - `LC-*`: listing through `listing.Service` (walk, cursor replay, mutation, sort order) and observations of continuation tokens and control-byte keys.
 - `CP-*`: server-side copy and header patches, including what a patch keeps of storage class, encryption, tags, redirect and checksum.
 - `CPUT-OBS`, `KEYLIM`, `S4-B`, `S4-NFC`: conditional writes, key-length limits, key round trips and Unicode normalisation.

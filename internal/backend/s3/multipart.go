@@ -1,0 +1,110 @@
+package s3
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"strconv"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	awss3 "github.com/aws/aws-sdk-go-v2/service/s3"
+
+	"github.com/oluwatobiiloba/rumbu/internal/backend"
+	"github.com/oluwatobiiloba/rumbu/internal/key"
+)
+
+// ListParts implements backend.Backend.
+func (d *Driver) ListParts(ctx context.Context, k key.Key, uploadID string, o backend.ListPartsOptions) (backend.PartPage, error) {
+	in := &awss3.ListPartsInput{
+		Bucket:   d.bkt(),
+		Key:      aws.String(k.Raw()),
+		UploadId: aws.String(uploadID),
+	}
+	if o.After > 0 {
+		in.PartNumberMarker = aws.String(strconv.Itoa(int(o.After)))
+	}
+	if o.Max > 0 {
+		in.MaxParts = aws.Int32(o.Max)
+	}
+	out, err := d.client.ListParts(ctx, in)
+	if err != nil {
+		return backend.PartPage{}, mapError("ListParts", err)
+	}
+	page := backend.PartPage{Truncated: aws.ToBool(out.IsTruncated)}
+	for _, p := range out.Parts {
+		page.Parts = append(page.Parts, backend.Part{
+			Number: aws.ToInt32(p.PartNumber),
+			ETag:   aws.ToString(p.ETag),
+			Size:   aws.ToInt64(p.Size),
+		})
+	}
+	return page, nil
+}
+
+// uploadCursor is the content of a ListMultipartUploads token: S3 pages by a
+// key and an upload ID together.
+type uploadCursor struct {
+	Key string `json:"k"`
+	ID  string `json:"u"`
+}
+
+func (c uploadCursor) encode() (string, error) {
+	b, err := json.Marshal(c)
+	if err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(b), nil
+}
+
+func decodeUploadCursor(token string) (uploadCursor, bool) {
+	var c uploadCursor
+	b, err := base64.RawURLEncoding.DecodeString(token)
+	if err != nil || json.Unmarshal(b, &c) != nil || c.Key == "" {
+		return uploadCursor{}, false
+	}
+	return c, true
+}
+
+// ListMultipartUploads implements backend.Backend. A truncated page that does
+// not move past the one before is an error, so a caller can never loop.
+func (d *Driver) ListMultipartUploads(ctx context.Context, o backend.ListUploadsOptions) (backend.UploadPage, error) {
+	const op = "ListMultipartUploads"
+	in := &awss3.ListMultipartUploadsInput{Bucket: d.bkt()}
+	var from uploadCursor
+	if o.Token != "" {
+		var ok bool
+		if from, ok = decodeUploadCursor(o.Token); !ok {
+			return backend.UploadPage{}, &backend.Error{Op: op, Kind: backend.ErrInvalidToken}
+		}
+		in.KeyMarker, in.UploadIdMarker = aws.String(from.Key), optStr(from.ID)
+	}
+	if o.Max > 0 {
+		in.MaxUploads = aws.Int32(o.Max)
+	}
+	out, err := d.client.ListMultipartUploads(ctx, in)
+	if err != nil {
+		return backend.UploadPage{}, mapError(op, err)
+	}
+	page := backend.UploadPage{Truncated: aws.ToBool(out.IsTruncated)}
+	for _, u := range out.Uploads {
+		page.Uploads = append(page.Uploads, backend.Upload{
+			Key:       aws.ToString(u.Key),
+			ID:        aws.ToString(u.UploadId),
+			Initiated: aws.ToTime(u.Initiated),
+		})
+	}
+	if !page.Truncated {
+		return page, nil
+	}
+	next := uploadCursor{Key: aws.ToString(out.NextKeyMarker), ID: aws.ToString(out.NextUploadIdMarker)}
+	if n := len(page.Uploads); next.Key == "" && n > 0 { // the store left the marker out
+		next = uploadCursor{Key: page.Uploads[n-1].Key, ID: page.Uploads[n-1].ID}
+	}
+	if next.Key == "" || next == from {
+		return backend.UploadPage{}, &backend.Error{Op: op, Kind: backend.ErrBackend, Cause: "listing does not advance"}
+	}
+	if page.NextToken, err = next.encode(); err != nil {
+		return backend.UploadPage{}, &backend.Error{Op: op, Kind: backend.ErrBackend, Cause: "cursor"}
+	}
+	return page, nil
+}

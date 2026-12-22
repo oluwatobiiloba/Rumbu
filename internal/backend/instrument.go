@@ -101,5 +101,33 @@ func (i *instrumented) Copy(ctx context.Context, src, dst key.Key, o CopyOptions
 	return v, err
 }
 
-// Capabilities passes through unobserved: it makes no backend call.
+func (i *instrumented) ListParts(ctx context.Context, k key.Key, uploadID string, o ListPartsOptions) (PartPage, error) {
+	start := time.Now()
+	v, err := i.b.ListParts(ctx, k, uploadID, o)
+	i.observe("ListParts", start, err)
+	return v, err
+}
+
+func (i *instrumented) ListMultipartUploads(ctx context.Context, o ListUploadsOptions) (UploadPage, error) {
+	start := time.Now()
+	v, err := i.b.ListMultipartUploads(ctx, o)
+	i.observe("ListMultipartUploads", start, err)
+	return v, err
+}
+
+// The presigners and Capabilities pass through unobserved: they make no
+// backend call.
+
+func (i *instrumented) PresignGet(ctx context.Context, k key.Key, o PresignGetOptions, ttl time.Duration) (PresignedRequest, error) {
+	return i.b.PresignGet(ctx, k, o, ttl)
+}
+
+func (i *instrumented) PresignPut(ctx context.Context, k key.Key, o PutOptions, ttl time.Duration) (PresignedRequest, error) {
+	return i.b.PresignPut(ctx, k, o, ttl)
+}
+
+func (i *instrumented) PresignPart(ctx context.Context, k key.Key, uploadID string, n int32, ttl time.Duration) (PresignedRequest, error) {
+	return i.b.PresignPart(ctx, k, uploadID, n, ttl)
+}
+
 func (i *instrumented) Capabilities() Capabilities { return i.b.Capabilities() }

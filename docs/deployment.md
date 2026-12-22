@@ -58,7 +58,7 @@ Rumbu refuses to start when it sees a `RUMBU_*` variable it does not know, inclu
 
 ## Presets and `rumbu probe`
 
-Every store names a preset: `aws`, `b2`, `custom`, `garage`, `gcs`, `r2` or `seaweedfs` (`RUMBU_STORES__<NAME>__PRESET`). A store without one refuses startup. A preset sets five capability flags, which say what the store can do:
+Every store names a preset: `aws`, `b2`, `custom`, `garage`, `gcs`, `r2` or `seaweedfs` (`RUMBU_STORES__<NAME>__PRESET`). A store without one refuses startup. A preset sets six capability flags, which say what the store can do:
 
 | Flag | garage | seaweedfs | aws | r2 | b2, gcs, custom |
 | --- | --- | --- | --- | --- | --- |
@@ -67,6 +67,7 @@ Every store names a preset: `aws`, `b2`, `custom`, `garage`, `gcs`, `r2` or `sea
 | `copy_replace_metadata` | true | true | true | true | false |
 | `conditional_copy` | true | true | true | true | false |
 | `conditional_put` | false | true | true | true | false |
+| `presign` | true | true | true | true | false |
 
 b2 and gcs were never run, so they claim nothing. Override one flag with `RUMBU_STORES__<NAME>__CAPABILITIES__<FLAG>` (`capabilities.<flag>` in YAML). An operation that needs a false flag answers `501 capability_not_supported`. Two flags are exceptions:
 
@@ -74,6 +75,8 @@ b2 and gcs were never run, so they claim nothing. Override one flag with `RUMBU_
 - `conditional_put`: with it false, a content PUT is not conditional, and the last writer wins. It is not a 501. See [Conditional writes](#conditional-writes).
 
 Copy and move need `copy_replace_metadata` as well as `server_side_copy`, because they stamp the destination's access state. The access PATCH needs both too.
+
+`presign` says that presigned URLs work and that the store refuses a presigned upload whose signed headers were changed. Set it to true for a store of your own only after `rumbu probe` agrees: on a store that ignores the signature, a client could make its own upload public.
 
 `rumbu probe [--config <path>] <store>` checks the flags against the real store. It writes only under `.rumbu/probe/` and removes what it wrote. Run it with credentials that can write, and run it before you trust a preset or an override.
 

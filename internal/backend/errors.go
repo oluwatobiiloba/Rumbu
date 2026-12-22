@@ -16,6 +16,9 @@ var (
 	ErrThrottled = errors.New("throttled")
 	// ErrInvalidToken: a List continuation token the store rejects.
 	ErrInvalidToken = errors.New("invalid continuation token")
+	// ErrNoSuchUpload: the multipart upload was completed, aborted or never
+	// existed. It is not ErrNotFound, which is about objects.
+	ErrNoSuchUpload = errors.New("no such upload")
 	// ErrUnverified: the write was accepted but its result could not be
 	// confirmed. ETag and LastModified, when known, are set on the Error.
 	ErrUnverified = errors.New("result unverified")

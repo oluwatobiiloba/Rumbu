@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"net/http"
 	"os"
 	"strings"
 	"time"
@@ -188,6 +190,7 @@ var probeChecks = map[string]func(context.Context, *probeRun) (verdict, error){
 	"conditional_put":       checkConditionalPut,
 	"copy_replace_metadata": checkCopyReplaceMetadata,
 	"list_continuation":     checkListContinuation,
+	"presign":               checkPresign,
 	"server_side_copy":      checkServerSideCopy,
 }
 
@@ -472,6 +475,120 @@ func checkConditionalPut(ctx context.Context, r *probeRun) (verdict, error) {
 	}
 	if got.Info.Size != int64(len(data)) || string(data) != "first" {
 		return fail("object_changed")
+	}
+	return pass()
+}
+
+// probeClient sends presigned requests the way a browser does: without
+// credentials, and without following a redirect.
+var probeClient = &http.Client{
+	Timeout:       30 * time.Second,
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+const probePresignTTL = 5 * time.Minute
+
+// sendPresigned sends p and returns the status and the start of the body. Its
+// errors hold no URL: an unreachable store is backend.ErrUnavailable.
+func sendPresigned(ctx context.Context, p backend.PresignedRequest, headers map[string]string, body string) (int, string, error) {
+	unreachable := &backend.Error{Op: "Presign", Kind: backend.ErrUnavailable}
+	req, err := http.NewRequestWithContext(ctx, p.Method, p.URL, strings.NewReader(body))
+	if err != nil {
+		return 0, "", unreachable
+	}
+	for n, v := range headers {
+		req.Header.Set(n, v)
+	}
+	res, err := probeClient.Do(req)
+	if err != nil {
+		return 0, "", unreachable
+	}
+	defer func() { _ = res.Body.Close() }()
+	var buf bytes.Buffer
+	if _, err := io.Copy(&buf, io.LimitReader(res.Body, 64<<10)); err != nil {
+		return 0, "", unreachable
+	}
+	// 501 is an answer: a store may not know a header it was sent.
+	if (res.StatusCode >= 500 && res.StatusCode != http.StatusNotImplemented) || res.StatusCode == http.StatusTooManyRequests {
+		return 0, "", unreachable
+	}
+	return res.StatusCode, buf.String(), nil
+}
+
+// checkPresign uploads and downloads through presigned requests, then tries
+// to change what was signed. The store must refuse every change: Rumbu signs
+// the visibility and the class of a direct upload (S1, ADR 0011 section 4).
+// The objects lie under the probe prefix, which no route serves.
+func checkPresign(ctx context.Context, r *probeRun) (verdict, error) {
+	const body = "rumbu probe body"
+	meta := backend.Meta{Visibility: backend.Private, Class: backend.ClassPII}.Encode()
+	const visibility = "x-amz-meta-rumbu-visibility"
+
+	k, err := r.newKey("presign/obj")
+	if err != nil {
+		return blocked(err)
+	}
+	opts := backend.PutOptions{ContentType: "text/plain", Metadata: meta}
+	put, err := r.be.PresignPut(ctx, k, opts, probePresignTTL)
+	if err != nil {
+		return opErr(err, "sign_failed")
+	}
+	status, _, err := sendPresigned(ctx, put, put.Headers, body)
+	if err != nil {
+		return blocked(err)
+	}
+	if status < 200 || status > 299 {
+		return fail("put_refused")
+	}
+	info, err := r.be.Head(ctx, k, backend.Conditions{})
+	if err != nil {
+		return opErr(err, "head_failed")
+	}
+	if got := backend.DecodeMeta(info.Metadata); got.Visibility != backend.Private || got.Class != backend.ClassPII || info.ContentType != "text/plain" {
+		return fail("metadata_not_stored")
+	}
+	get, err := r.be.PresignGet(ctx, k, backend.PresignGetOptions{}, probePresignTTL)
+	if err != nil {
+		return opErr(err, "sign_failed")
+	}
+	status, got, err := sendPresigned(ctx, get, get.Headers, "")
+	if err != nil {
+		return blocked(err)
+	}
+	if status != http.StatusOK {
+		return fail("get_refused")
+	}
+	if got != body {
+		return fail("bytes_differ")
+	}
+
+	k, err = r.newKey("presign/tampered")
+	if err != nil {
+		return blocked(err)
+	}
+	if put, err = r.be.PresignPut(ctx, k, opts, probePresignTTL); err != nil {
+		return opErr(err, "sign_failed")
+	}
+	for _, change := range []func(map[string]string){
+		func(h map[string]string) { h[visibility] = "public" },
+		func(h map[string]string) { delete(h, visibility) },
+		func(h map[string]string) { h["x-amz-acl"] = "public-read" },
+	} {
+		h := maps.Clone(put.Headers)
+		change(h)
+		status, _, err := sendPresigned(ctx, put, h, body)
+		if err != nil {
+			return blocked(err)
+		}
+		if status < 400 {
+			return fail("tampered_put_accepted")
+		}
+		if _, err := r.be.Head(ctx, k, backend.Conditions{}); !errors.Is(err, backend.ErrNotFound) {
+			if err != nil {
+				return opErr(err, "head_failed")
+			}
+			return fail("tampered_put_stored")
+		}
 	}
 	return pass()
 }

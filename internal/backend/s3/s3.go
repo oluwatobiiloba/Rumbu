@@ -59,6 +59,7 @@ func (c Config) LogValue() slog.Value { return slog.StringValue(c.String()) }
 // Driver is a backend.Backend over one bucket. It is safe for concurrent use.
 type Driver struct {
 	client *awss3.Client
+	signer *awss3.PresignClient
 	bucket string
 	caps   backend.Capabilities
 	tr     *http.Transport
@@ -111,7 +112,7 @@ func newDriver(c Config, optFns ...func(*awss3.Options)) (*Driver, error) {
 		RequestChecksumCalculation: reqChecksum,
 		ResponseChecksumValidation: respChecksum,
 	}, optFns...)
-	return &Driver{client: client, bucket: c.Bucket, caps: c.Caps, tr: tr}, nil
+	return &Driver{client: client, signer: awss3.NewPresignClient(client), bucket: c.Bucket, caps: c.Caps, tr: tr}, nil
 }
 
 func (d *Driver) bkt() *string { return aws.String(d.bucket) }

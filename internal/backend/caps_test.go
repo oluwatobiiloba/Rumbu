@@ -9,7 +9,7 @@ import (
 
 func TestPresets(t *testing.T) {
 	t.Parallel()
-	all := backend.Capabilities{ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true}
+	all := backend.Capabilities{ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true, Presign: true}
 	withPut := all
 	withPut.ConditionalPut = true // R159: garage ignores a conditional PUT
 	for name, want := range map[string]backend.Capabilities{
@@ -33,7 +33,7 @@ func TestPresets(t *testing.T) {
 func TestFlags(t *testing.T) {
 	t.Parallel()
 	names := backend.FlagNames()
-	if !slices.IsSorted(names) || len(names) != 5 {
+	if !slices.IsSorted(names) || len(names) != 6 {
 		t.Fatalf("FlagNames() = %v", names)
 	}
 	all, _ := backend.Preset("aws")
@@ -53,7 +53,7 @@ func TestFlags(t *testing.T) {
 	if _, known := c.Flag("nope"); known {
 		t.Error("Flag(nope) must report unknown")
 	}
-	if c != (backend.Capabilities{ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalPut: true}) {
+	if c != (backend.Capabilities{ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalPut: true, Presign: true}) {
 		t.Errorf("c = %+v", c)
 	}
 }

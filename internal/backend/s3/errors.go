@@ -60,6 +60,8 @@ func mapError(op string, err error) *backend.Error {
 			e.Kind = backend.ErrRangeNotSatisfiable
 		case status == http.StatusNotFound && (code == "NoSuchKey" || code == "NotFound" || code == ""):
 			e.Kind = backend.ErrNotFound
+		case status == http.StatusNotFound && code == "NoSuchUpload":
+			e.Kind = backend.ErrNoSuchUpload
 		case status >= 500, status == http.StatusUnauthorized, status == http.StatusForbidden:
 			e.Kind = backend.ErrUnavailable
 		default:

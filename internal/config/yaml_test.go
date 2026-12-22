@@ -136,7 +136,7 @@ func TestYAMLStrict(t *testing.T) {
 		{"bad store name", "stores:\n  Docs:\n    bucket: b\n", []string{"stores.Docs", "not a valid name"}},
 		{"entry scalar", "stores:\n  docs: x\n", []string{"stores.docs", "must be a mapping"}},
 		{"bad yaml", "a: [\n", []string{"not valid YAML"}},
-		{"unknown capability", store("    capabilities:\n      bogus: true\n"), []string{"stores.docs.capabilities.bogus", "conditional_copy, conditional_put, copy_replace_metadata, list_continuation, server_side_copy"}},
+		{"unknown capability", store("    capabilities:\n      bogus: true\n"), []string{"stores.docs.capabilities.bogus", "conditional_copy, conditional_put, copy_replace_metadata, list_continuation, presign, server_side_copy"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -229,13 +229,14 @@ The input classes most likely to hurt a user that no happy-path test reaches.
 
 **Interfaces (produces):**
 - `PresignGet(ctx, k, PresignGetOptions) (PresignedRequest, error)`, `PresignPut(ctx, k, PutOptions, ttl)`, `PresignPart(ctx, k, uploadID, n, ttl)`, with `type PresignedRequest struct{ URL, Method string; Headers map[string]string }`.
-- `ListParts(ctx, k, uploadID) ([]Part, error)` and `ListMultipartUploads(ctx, token) (UploadPage, error)`.
+- `ListParts(ctx, k, uploadID, ListPartsOptions) (PartPage, error)`, `ListMultipartUploads(ctx, ListUploadsOptions) (UploadPage, error)` and the helper `backend.AllParts`. Both listings are paged in the interface, so the suite can test paging on a real store without 1,000 parts.
+- `backend.ErrNoSuchUpload`: the upload was completed, aborted or never existed. It is not `ErrNotFound`, which would turn a failed proxy PUT into a `404`.
 - `Capabilities.Presign`.
 
-- [ ] **Step 1: Failing conformance cases:** a presigned PUT stores the signed metadata; a changed, added or removed signed header is refused; `If-None-Match: *` refuses a second PUT where `conditional_put` is true; a presigned GET sets the signed response headers; parts list in order across pages.
-- [ ] **Step 2: Implement** the S3 driver and the fake. The fake serves its presigned URLs over `httptest`, so handler tests run the real browser flow.
-- [ ] **Step 3:** `rumbu probe` checks `presign`. Compat tests on Garage and SeaweedFS.
-- [ ] **Step 4:** Commit `feat(backend): presigned requests and multipart listing`.
+- [x] **Step 1: Failing conformance cases:** a presigned PUT stores the signed metadata; a changed, added or removed signed header is refused; `If-None-Match: *` refuses a second PUT where `conditional_put` is true; a presigned GET sets the signed response headers; parts list in order across pages.
+- [x] **Step 2: Implement** the S3 driver and the fake. The fake serves its presigned URLs over `httptest`, so handler tests run the real browser flow.
+- [x] **Step 3:** `rumbu probe` checks `presign`. The new `BE-*` cases run on Garage and SeaweedFS with the compat suite, which needs containers and has not run yet.
+- [x] **Step 4:** Commit `feat(backend): presigned requests and multipart listing`.
 
 ### Task 6: Presigned GET, PUT and `complete`
 
