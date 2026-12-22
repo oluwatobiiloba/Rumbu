@@ -48,7 +48,7 @@ func imports(t *testing.T) map[string]map[string]bool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"key", "access", "backend", "backend/s3", "httpapi", "listing", "lru", "ratelimit", "clientip", "publicroute"} {
+	for _, want := range []string{"key", "access", "backend", "backend/s3", "httpapi", "listing", "lru", "ratelimit", "clientip", "publicroute", "token"} {
 		if out[want] == nil {
 			t.Fatalf("the walk found no package internal/%s", want)
 		}
@@ -161,6 +161,28 @@ func TestImportBoundaries(t *testing.T) {
 			for _, b := range []string{"httpapi", "config", "listing"} {
 				if p == modPath+b || strings.HasPrefix(p, modPath+b+"/") {
 					t.Errorf("internal/publicroute imports internal/%s", b)
+				}
+			}
+		}
+	})
+
+	t.Run("token knows only keys and classes, and does no I/O", func(t *testing.T) {
+		banned := map[string]bool{"os": true, "log": true, "log/slog": true, "io/fs": true, "syscall": true}
+		for p := range all["token"] {
+			if strings.HasPrefix(p, modPath) && p != modPath+"key" && p != modPath+"backend" {
+				t.Errorf("internal/token imports %s", p)
+			}
+			if banned[p] || isNet(p) {
+				t.Errorf("internal/token imports %s", p)
+			}
+		}
+	})
+
+	t.Run("only token imports paseto", func(t *testing.T) {
+		for dir, set := range all {
+			for p := range set {
+				if strings.HasPrefix(p, "aidanwoods.dev/") && dir != "token" {
+					t.Errorf("internal/%s imports %s", dir, p)
 				}
 			}
 		}

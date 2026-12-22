@@ -5,6 +5,7 @@
 - **Amended 2026-12-12 (Phase 2, C1 to C5, C7, C24, C32; R83):** YAML config with `RUMBU_CONFIG` and `--config`; every store names a preset, with a presets table; capability overrides, `checksums` and `max_connections` per store; store-scoped API keys; per-route timeouts; `rumbu probe` exits 3 on a difference (new section 8, section 6).
 - **Amended 2026-12-12 (R159):** the `conditional_put` flag is appended to the section 8 presets table (true for aws, r2 and seaweedfs; false for garage, b2, gcs and custom).
 - **Amended 2026-12-13 (R174; Phase 3 config names):** client IP as built (section 7); the alpha.3 config names (section 8).
+- **Amended 2026-12-22 (Phase 4):** the beta.1 config names (section 8).
 - **Related:** [Delivery plan](../delivery-plan.md) (Phase 0 decisions: config, health, capabilities) · [Architecture overview](../architecture/overview.md) (section 6, configuration) · [ADR 0001](0001-classification-defaults-and-public-pii.md) (`RUMBU_LOG_HMAC_KEY`) · [ADR 0014](0014-listing.md) (`RUMBU_CURSOR_KEY`, hidden `.rumbu/`) · [ADR 0012](0012-tokens-and-key-ring.md) (`RUMBU_SIGNING_KEYS`) · [ADR 0016](0016-audit-record.md) (store names and API key IDs in the audit record) · [ADR 0017](0017-state-rule-and-errors.md) (`unauthenticated`) · [S5 streaming memory](../spikes/S5-streaming-memory.md) · [S3 copy to self](../spikes/S3-copy-to-self.md)
 
 ## Context
@@ -136,6 +137,15 @@ Evidence: S6 (TOK-REPLAY, LV*, CUR) for `list_continuation`, S3 C2 for `server_s
 | `RUMBU_PUBLIC__NEGATIVE_CACHE__ENTRIES` | `10000` | At least 1 |
 
 The rule fields are `match` (required), `visibility`, `classification`, `max_visibility`, `presign_direct` (a strict bool), `signed_url_max_ttl` (above 0), `public_cache_ttl` (0 to 1h), `max_bytes` (an integer, or a `KiB`, `MiB`, `GiB` or `TiB` suffix, above 0) and `allowed_types`. An unknown field refuses startup.
+
+**Amended 2026-12-22 (Phase 4).** The beta.1 config names, added as each part of the release is built.
+
+| Name | Default | Limits |
+| --- | --- | --- |
+| `RUMBU_TOKENS__TTL_CAP__NONE`, `RUMBU_TOKENS__TTL_CAP__INTERNAL` | `24h` | At least `1s`; can only be lowered ([ADR 0012](0012-tokens-and-key-ring.md) section 5) |
+| `RUMBU_TOKENS__TTL_CAP__PII` | `15m` | Same |
+| `RUMBU_TOKENS__TTL_CAP__SENSITIVE` | `5m` | Same |
+| `RUMBU_TOKENS__INTAKE_DEFAULT_TTL` | `15m` | Same |
 
 ## Consequences
 

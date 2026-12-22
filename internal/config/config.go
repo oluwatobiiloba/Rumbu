@@ -17,6 +17,7 @@ import (
 	"github.com/oluwatobiiloba/rumbu/internal/auth"
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
 	"github.com/oluwatobiiloba/rumbu/internal/ratelimit"
+	"github.com/oluwatobiiloba/rumbu/internal/token"
 )
 
 // Config is the loaded configuration.
@@ -30,6 +31,7 @@ type Config struct {
 	Audit    Audit
 	Transfer Transfer
 	Public   Public
+	Tokens   Tokens
 	Stores   map[string]Store
 	// APIKeys is keyed by entry name.
 	APIKeys map[string]auth.Entry
@@ -57,6 +59,15 @@ type Public struct {
 	// disables the negative cache.
 	NegativeTTL     time.Duration
 	NegativeEntries int
+}
+
+// Tokens holds the signed-token settings (ADR 0012 section 5).
+type Tokens struct {
+	// Caps are the longest lifetimes per class, at most the built-in ones.
+	Caps token.Caps
+	// IntakeDefaultTTL is the lifetime of an intake token whose request names
+	// none.
+	IntakeDefaultTTL time.Duration
 }
 
 // Timeouts are the per-route deadlines. WriteIdle is the GET write-idle
@@ -176,6 +187,7 @@ func Load(s Sources) (*Config, []string, error) {
 				RateLimit:   ratelimit.Config{PerSecond: 50, Burst: 100, Clients: 10000},
 				NegativeTTL: 5 * time.Second, NegativeEntries: 10000,
 			},
+			Tokens: Tokens{Caps: token.DefaultCaps(), IntakeDefaultTTL: token.DefaultTTL},
 		},
 		stores:    map[string]*storePart{},
 		keys:      map[string]*keyPart{},

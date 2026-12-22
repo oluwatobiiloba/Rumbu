@@ -18,6 +18,7 @@ import (
 	"github.com/oluwatobiiloba/rumbu/internal/auth"
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
 	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbu/internal/token"
 )
 
 // field is one settable config variable. tmpl is the name without the RUMBU_
@@ -92,6 +93,27 @@ func timeout(name string, dst func(*Timeouts) *time.Duration) *field {
 	})
 }
 
+// setLowered sets a duration of at least one second that may only be lowered
+// from its default (ADR 0012 section 5).
+func setLowered(dst *time.Duration, limit time.Duration, v string) error {
+	d, err := time.ParseDuration(v)
+	if err != nil || d < time.Second {
+		return fmt.Errorf("must be a duration of at least 1s, such as 10m, got %q", v)
+	}
+	if d > limit {
+		return fmt.Errorf("can only be lowered; the maximum is %s, got %q", limit, v)
+	}
+	*dst = d
+	return nil
+}
+
+func ttlCap(name string, dst func(*token.Caps) *time.Duration) *field {
+	return scalar("TOKENS__TTL_CAP__"+name, func(l *loader, _, v string) error {
+		def := token.DefaultCaps()
+		return setLowered(dst(&l.cfg.Tokens.Caps), *dst(&def), v)
+	})
+}
+
 var baseFields = []*field{
 	scalar("DEV", func(l *loader, _, v string) error { return setBool(&l.cfg.Dev, v) }),
 	secret("LOG_HMAC_KEY", func(l *loader, _, v string) error { return setHMAC(&l.cfg.LogHMACKey, v) }),
@@ -136,6 +158,13 @@ var baseFields = []*field{
 	scalar("PUBLIC__RATE_LIMIT__CLIENTS", func(l *loader, _, v string) error { return setInt(&l.cfg.Public.RateLimit.Clients, v) }),
 	scalar("PUBLIC__NEGATIVE_CACHE__TTL", func(l *loader, _, v string) error { return setDuration(&l.cfg.Public.NegativeTTL, v) }),
 	scalar("PUBLIC__NEGATIVE_CACHE__ENTRIES", func(l *loader, _, v string) error { return setInt(&l.cfg.Public.NegativeEntries, v) }),
+	ttlCap("NONE", func(c *token.Caps) *time.Duration { return &c.None }),
+	ttlCap("INTERNAL", func(c *token.Caps) *time.Duration { return &c.Internal }),
+	ttlCap("PII", func(c *token.Caps) *time.Duration { return &c.PII }),
+	ttlCap("SENSITIVE", func(c *token.Caps) *time.Duration { return &c.Sensitive }),
+	scalar("TOKENS__INTAKE_DEFAULT_TTL", func(l *loader, _, v string) error {
+		return setLowered(&l.cfg.Tokens.IntakeDefaultTTL, token.DefaultTTL, v)
+	}),
 	timeout("LIST", func(t *Timeouts) *time.Duration { return &t.List }),
 	timeout("OBJECT", func(t *Timeouts) *time.Duration { return &t.Object }),
 	timeout("COPY", func(t *Timeouts) *time.Duration { return &t.Copy }),

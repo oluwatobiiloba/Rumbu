@@ -159,10 +159,10 @@ The input classes most likely to hurt a user that no happy-path test reaches.
 
 **Files:** create this plan; modify `docs/README.md`, `docs/delivery-plan.md`, `docs/decisions/rulings.md`, ADRs `0011` and `0012`, `docs/security/threat-model.md`, `internal/config/ring.go`, `internal/config/config_test.go`.
 
-- [ ] **Step 1:** Status lines for Phase 3 (merged, tagged) and Phase 4 (started). Rulings R178–R192.
-- [ ] **Step 2:** Amend ADR 0011 §5 (R178, R179, R188) and ADR 0012 §1, §2 and §4 (R182, R183, R184). Threat model: U3, B2-8, A19, and a new U11 for the repeated `complete`.
-- [ ] **Step 3:** `TestRing` first: accept `b_x-y` and a 32-character ID; refuse `b.2` and a 33-character ID, in both rings. It fails, then tighten `kidRE`.
-- [ ] **Step 4:** Commit `docs: start phase 4 with the plan and rulings R178-R192`, then `fix(config): hold key IDs to ADR 0012`.
+- [x] **Step 1:** Status lines for Phase 3 (merged, tagged) and Phase 4 (started). Rulings R178–R192.
+- [x] **Step 2:** Amend ADR 0011 §5 (R178, R179, R188) and ADR 0012 §1, §2 and §4 (R182, R183, R184). Threat model: U3, B2-8, A19, and a new U11 for the repeated `complete`.
+- [x] **Step 3:** `TestRing` first: accept `b_x-y` and a 32-character ID; refuse `b.2` and a 33-character ID, in both rings. It fails, then tighten `kidRE`.
+- [x] **Step 4:** Commit `docs: start phase 4 with the plan and rulings R178-R192`, then `fix(config): hold key IDs to ADR 0012`.
 
 ### Task 2: `internal/token` and its config
 
@@ -171,21 +171,21 @@ The input classes most likely to hurt a user that no happy-path test reaches.
 **Interfaces (produces):**
 - `type Key struct{ ID string; Secret []byte }`; `func NewRing(keys []Key, now func() time.Time) (*Ring, error)`.
 - `type Download struct{ Store string; Key key.Key; Class backend.Class; Inline bool; Issued, Expires time.Time }`.
-- `type Upload struct{ ID, Store string; Mode Mode; Prefix key.Prefix; Key key.Key; Class backend.Class; Visibility backend.Visibility; MaxBytes, Size int64; Types []string; BoundMeta, UploadID, ObjectID string; Issued, Expires time.Time }`, with `Mode` one of `Intake` and `Direct`, and `Size` -1 when not declared.
-- `(*Ring).MintDownload(Download) (string, error)`, `MintUpload`, `VerifyDownload(string) (Download, error)`, `VerifyUpload`.
-- `ErrInvalid`, `ErrExpired`, `ErrRevoked`, `ErrTooLong`.
-- `type Caps struct{ None, Internal, PII, Sensitive time.Duration }`; `func DefaultCaps() Caps`; `func (c Caps) For(backend.Class) time.Duration`, where an unset or unknown class gets the `sensitive` cap; `func (c Caps) Grant(cls backend.Class, requested, ruleMax time.Duration) (time.Duration, error)`.
+- `type Upload struct{ ID, Store string; Mode Mode; Prefix key.Prefix; Key key.Key; Class backend.Class; Visibility backend.Visibility; MaxBytes, Size int64; SizeSet bool; Types []string; BoundMeta, UploadID, ObjectID string; Issued, Expires time.Time }`, with `Mode` one of `Intake` and `Direct`, and `SizeSet` saying whether a size was declared.
+- `(*Ring).MintDownload(d Download, ttl time.Duration) (token string, expires time.Time, err error)`, `MintUpload`, `VerifyDownload(string) (Download, error)`, `VerifyUpload`. Minting sets `Issued` and `Expires`.
+- `ErrInvalid`, `ErrExpired`, `ErrRevoked`, `ErrTooLong`, `ErrTooShort`.
+- `type Caps struct{ None, Internal, PII, Sensitive time.Duration }`; `func DefaultCaps() Caps`; `func (c Caps) For(backend.Class) time.Duration`, where an unset or unknown class gets the `sensitive` cap; `func (c Caps) Grant(cls backend.Class, seconds int64, def, ruleMax time.Duration) (time.Duration, error)`; `func (c Caps) Allows(cls backend.Class, lifetime, ruleMax time.Duration) bool`.
 
-- [ ] **Step 1: Failing tests**
+- [x] **Step 1: Failing tests**
   - `TestRoundTrip` for a download, an intake and a direct token, every field compared.
   - `TestVerifyRefuses`: wrong purpose, truncated, one flipped character in each section, empty, over 8,192 bytes, no footer, a public-purpose token (`v4.public`), an unknown class, visibility or mode, a missing claim, `exp` equal to `iat`: all `ErrInvalid`. A removed key: `ErrRevoked`. An expired token with a valid signature: `ErrExpired`; the same token with a forged body: `ErrInvalid`.
   - `TestRotation`: the first key signs, a second still verifies, removing it gives `ErrRevoked`.
   - `TestGrant`: request below, at and above the cap; a lower `signed_url_max_ttl`; a sub-second result refused.
   - `TestErrorsHoldNoClaims` and `FuzzVerify` (never panics; any accepted input round-trips).
   - Config: each cap accepted below and refused above its default; `INTAKE_DEFAULT_TTL` refused above 15 min.
-- [ ] **Step 2: Implement.** The footer is the key ID. The implicit assertions are `rumbu/download/v1` and `rumbu/upload/v1`.
-- [ ] **Step 3:** Archtest and lint rules. `make lint test vuln`.
-- [ ] **Step 4:** Commit `feat(token): PASETO v4.local tokens with key rotation and class caps`.
+- [x] **Step 2: Implement.** The footer is the key ID. The implicit assertions are `rumbu/download/v1` and `rumbu/upload/v1`.
+- [x] **Step 3:** Archtest and lint rules. `make lint test vuln`.
+- [x] **Step 4:** Commit `feat(token): PASETO v4.local tokens with key rotation and class caps`.
 
 **Checkpoint: the owner checks `/usage`.**
 
