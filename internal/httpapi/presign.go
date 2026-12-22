@@ -148,8 +148,10 @@ func (s *server) grantDirect(w http.ResponseWriter, r *http.Request, o *objReq, 
 	if d.maxBytes > 0 {
 		g.maxBytes = min(g.maxBytes, d.maxBytes)
 	}
-	if g.types = d.types; g.types == nil && len(ev.AllowedTypes) > 0 {
-		// Where the rules limit types, complete also looks at the bytes (U4).
+	if d.types != nil || len(ev.AllowedTypes) > 0 {
+		// Where types are limited, complete also looks at the bytes (U4). The
+		// token names the one type that is signed into the upload, so complete
+		// can tell a type that was changed later.
 		mt, _, _ := strings.Cut(d.contentType, ";")
 		g.types = []string{mt}
 	}

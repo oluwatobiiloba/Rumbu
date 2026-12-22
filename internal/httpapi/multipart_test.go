@@ -152,7 +152,7 @@ func TestCreateMultipart(t *testing.T) {
 	}
 	c := hn.claims(m.Token)
 	if c.Mode != token.Direct || c.Store != "files" || c.Key != mustKey(t, "v/a.mp4") || c.Class != backend.ClassInternal || c.Visibility != backend.Public ||
-		!c.SizeSet || c.Size != 20*mib || c.MaxBytes != 30000000 || fmt.Sprint(c.Types) != "[video/*]" || c.BoundMeta != "case 7" || c.UploadID == "" ||
+		!c.SizeSet || c.Size != 20*mib || c.MaxBytes != 30000000 || fmt.Sprint(c.Types) != "[video/mp4]" || c.BoundMeta != "case 7" || c.UploadID == "" ||
 		c.ObjectID == "" || c.Lifetime() != time.Hour {
 		t.Errorf("claims = %+v", c)
 	}
@@ -262,6 +262,7 @@ func TestCreateMultipartRefusals(t *testing.T) {
 type storeHook struct {
 	backend.Backend
 	afterHead    func()
+	afterGet     func()
 	beforeCreate func()
 	complete     func(call func() (backend.ObjectInfo, error)) (backend.ObjectInfo, error)
 }
@@ -273,6 +274,15 @@ func (s *storeHook) Head(ctx context.Context, k key.Key, c backend.Conditions) (
 		f()
 	}
 	return info, err
+}
+
+func (s *storeHook) Get(ctx context.Context, k key.Key, o backend.GetOptions) (*backend.Object, error) {
+	obj, err := s.Backend.Get(ctx, k, o)
+	if f := s.afterGet; f != nil {
+		s.afterGet = nil
+		f()
+	}
+	return obj, err
 }
 
 func (s *storeHook) CreateMultipart(ctx context.Context, k key.Key, o backend.PutOptions) (string, error) {
@@ -857,4 +867,15 @@ func TestMultipartNeverLogged(t *testing.T) {
 			}
 		}
 	}
+}
+
+// TestVanishedUpload: the store dropped an upload that Rumbu was writing. The
+// client may try again, so it is not an internal error.
+func TestVanishedUpload(t *testing.T) {
+	hn := newHarness(t)
+	hn.hookStore(&storeHook{complete: func(func() (backend.ObjectInfo, error)) (backend.ObjectInfo, error) {
+		return backend.ObjectInfo{}, &backend.Error{Op: "CompleteMultipart", Kind: backend.ErrNoSuchUpload}
+	}})
+	hn.wantProblem(hn.put("a", strings.Repeat("x", 9*mib)), 503, "backend_unavailable")
+	hn.wantGone("a")
 }

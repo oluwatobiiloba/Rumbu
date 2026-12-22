@@ -26,23 +26,23 @@ token in the path; "none" means no credential. Paths use `{key}` as a greedy par
 | `getObject` | GET | `/v1/stores/{store}/objects/{key}` | apiKey: objects:read | 200, 206, 304 | 400, 401, 403, 404, 412, 416, 429, 500, 503 |
 | `headObject` | HEAD | `/v1/stores/{store}/objects/{key}` | apiKey: objects:read | 200, 304 | 400, 401, 403, 404, 412, 429, 500, 503 |
 | `deleteObject` | DELETE | `/v1/stores/{store}/objects/{key}` | apiKey: objects:delete | 204 | 400, 401, 403, 404, 429, 500, 503 |
-| `patchObjectMetadata` | PATCH | `/v1/stores/{store}/objects/{key}` | apiKey: objects:write | 200 | 400, 401, 403, 404, 409, 413, 415, 429, 500, 501, 503 |
+| `patchObjectMetadata` | PATCH | `/v1/stores/{store}/objects/{key}` | apiKey: objects:write | 200 | 400, 401, 403, 404, 408, 409, 413, 415, 429, 500, 501, 503 |
 | `listObjects` | GET | `/v1/stores/{store}/objects` | apiKey: objects:read | 200 | 400, 401, 403, 404, 429, 500, 501, 503 |
 | `createObject` | POST | `/v1/stores/{store}/objects` | apiKey: objects:write | 201 | 400, 401, 403, 404, 408, 409, 413, 415, 429, 500, 501, 503 |
-| `copyObject` | POST | `/v1/stores/{store}/copy` | apiKey: objects:read + objects:write | 201 | 400, 401, 403, 404, 409, 413, 415, 429, 500, 501, 503 |
-| `moveObject` | POST | `/v1/stores/{store}/move` | apiKey: objects:read + objects:write + objects:delete | 200 | 400, 401, 403, 404, 409, 413, 415, 429, 500, 501, 503 |
-| `batchDeleteObjects` | POST | `/v1/stores/{store}/batch-delete` | apiKey: objects:delete | 200 | 400, 401, 403, 404, 413, 415, 429, 500, 503 |
+| `copyObject` | POST | `/v1/stores/{store}/copy` | apiKey: objects:read + objects:write | 201 | 400, 401, 403, 404, 408, 409, 413, 415, 429, 500, 501, 503 |
+| `moveObject` | POST | `/v1/stores/{store}/move` | apiKey: objects:read + objects:write + objects:delete | 200 | 400, 401, 403, 404, 408, 409, 413, 415, 429, 500, 501, 503 |
+| `batchDeleteObjects` | POST | `/v1/stores/{store}/batch-delete` | apiKey: objects:delete | 200 | 400, 401, 403, 404, 408, 413, 415, 429, 500, 503 |
 | `getObjectAccess` | GET | `/v1/stores/{store}/access/{key}` | apiKey: objects:read | 200 | 400, 401, 403, 404, 429, 500, 503 |
-| `patchObjectAccess` | PATCH | `/v1/stores/{store}/access/{key}` | apiKey: access:write | 200 | 400, 401, 403, 404, 409, 413, 415, 429, 500, 501, 503 |
-| `presignPut` | POST | `/v1/stores/{store}/presign/put` | apiKey: objects:write | 200 | 400, 401, 403, 404, 409, 413, 415, 429, 500, 501, 503 |
-| `presignGet` | POST | `/v1/stores/{store}/presign/get` | apiKey: objects:read | 200 | 400, 401, 403, 404, 409, 413, 415, 429, 500, 501, 503 |
-| `createMultipart` | POST | `/v1/stores/{store}/multipart` | apiKey: objects:write | 201 | 400, 401, 403, 404, 409, 413, 415, 429, 500, 501, 503 |
-| `mintUploadToken` | POST | `/v1/stores/{store}/upload-tokens` | apiKey: objects:write | 200 | 400, 401, 403, 404, 409, 413, 415, 429, 500, 503 |
-| `mintDownloadUrl` | POST | `/v1/stores/{store}/download-urls` | apiKey: objects:read | 200 | 400, 401, 403, 404, 413, 415, 429, 500, 503 |
+| `patchObjectAccess` | PATCH | `/v1/stores/{store}/access/{key}` | apiKey: access:write | 200 | 400, 401, 403, 404, 408, 409, 413, 415, 429, 500, 501, 503 |
+| `presignPut` | POST | `/v1/stores/{store}/presign/put` | apiKey: objects:write | 200 | 400, 401, 403, 404, 408, 409, 413, 415, 429, 500, 501, 503 |
+| `presignGet` | POST | `/v1/stores/{store}/presign/get` | apiKey: objects:read | 200 | 400, 401, 403, 404, 408, 409, 413, 415, 429, 500, 501, 503 |
+| `createMultipart` | POST | `/v1/stores/{store}/multipart` | apiKey: objects:write | 201 | 400, 401, 403, 404, 408, 409, 413, 415, 429, 500, 501, 503 |
+| `mintUploadToken` | POST | `/v1/stores/{store}/upload-tokens` | apiKey: objects:write | 200 | 400, 401, 403, 404, 408, 409, 413, 415, 429, 500, 503 |
+| `mintDownloadUrl` | POST | `/v1/stores/{store}/download-urls` | apiKey: objects:read | 200 | 400, 401, 403, 404, 408, 413, 415, 429, 500, 503 |
 | `intakeUpload` | POST | `/v1/u/{token}` | token | 201 | 400, 401, 408, 413, 415, 429, 500, 503 |
 | `abortMultipart` | DELETE | `/v1/u/{token}` | token | 204 | 401, 404, 429, 500, 503 |
-| `getMultipartPartUrls` | POST | `/v1/u/{token}/parts` | token | 200 | 400, 401, 413, 415, 429, 500, 503 |
-| `completeUpload` | POST | `/v1/u/{token}/complete` | token | 200 | 400, 401, 404, 409, 413, 415, 422, 429, 500, 503 |
+| `getMultipartPartUrls` | POST | `/v1/u/{token}/parts` | token | 200 | 400, 401, 408, 413, 415, 429, 500, 503 |
+| `completeUpload` | POST | `/v1/u/{token}/complete` | token | 200 | 400, 401, 404, 408, 409, 413, 415, 422, 429, 500, 503 |
 | `getSignedDownload` | GET | `/v1/d/{token}` | token | 200, 206 | 401, 404, 416, 429, 500, 503 |
 | `getPublicObject` | GET | `/p/{store}/{key}` | none | 200, 206, 304 | 404, 412, 416, 429, 503 |
 | `getHealth` | GET | `/health` | none | 200 | - |
@@ -88,7 +88,7 @@ Where the ADRs are silent, the simplest option was chosen. These are the choices
 5. **Upload-token mint and presign.** `presignPut` and `createMultipart` return their own upload token. `mintUploadToken`
    mints `intake` tokens only (owner ruling R37, 2026-12-09), redeemed on `POST /v1/u/{token}`. Direct-upload tokens
    come only from `presignPut` and `createMultipart`; the mint has no `mode`, `key` or `visibility`.
-6. **Refused presign (owner ruling R33).** A rule or class that refuses a provider presign (`sensitive`, `presign_direct: false`, or a presign GET of any class but `none`, R199) is `409 presign_not_allowed`, a new code appended to ADR 0017 section 3. `501 capability_not_supported` stays only for a provider preset that lacks presign. The owner decided this; it is not an implementer's design call.
+6. **Refused presign (owner ruling R33).** A rule or class that refuses a provider presign (`sensitive`, `presign_direct: false`, or a presign GET of any class but `none`, R199) is `409 presign_not_allowed`, a new code appended to ADR 0017 section 3. `501 capability_not_supported` stays for a store that lacks presign, and for a `public` direct upload on a store that lacks the conditional copy `complete` needs (R201). The owner decided this; it is not an implementer's design call.
 7. **Metadata PATCH.** ADR 0009 says Rumbu does not forward client metadata in v0.1, so `PATCH
    /v1/stores/{store}/objects/{key}` rewrites only the six content headers, as a merge patch (`null` clears). A rewrite
    over the 2 KB metadata limit is `413 payload_too_large`.

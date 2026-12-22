@@ -211,7 +211,7 @@ sequenceDiagram
     R-->>W: 422, nothing touched
   else mismatch
     R->>B: delete the object
-    R-->>W: 413 over max_bytes, 415 disallowed type, 422 size or metadata mismatch
+    R-->>W: 413 over max_bytes, 415 bytes do not match the type, 422 size or metadata mismatch
   else valid
     R->>B: only for public: copy onto itself, if the ETag is still the checked one
     R->>R: audit, emit object.created

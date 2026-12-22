@@ -133,6 +133,9 @@ func testPresignPut(t *testing.T, e *Env) {
 func testPresignPutTampered(t *testing.T, e *Env) {
 	const vis, class = "X-Amz-Meta-Rumbu-Visibility", "X-Amz-Meta-Rumbu-Classification"
 	addQuery := func(r *http.Request, s string) { r.URL.RawQuery += "&" + s }
+	k := e.key(t, "presign/tampered")
+	other := e.key(t, "presign/tamperedx")
+	secret, _ := e.put(t, "presign/secret", pattern(14), backend.PutOptions{})
 	cases := []struct {
 		name   string
 		change func(*http.Request)
@@ -148,6 +151,7 @@ func testPresignPutTampered(t *testing.T, e *Env) {
 		{"S1-T7 grant added", func(r *http.Request) {
 			r.Header.Set("X-Amz-Grant-Read", `uri="http://acs.amazonaws.com/groups/global/AllUsers"`)
 		}},
+		{"copy source added", func(r *http.Request) { r.Header.Set("X-Amz-Copy-Source", copySource(r, k, secret)) }},
 		{"S1-T8 type changed", func(r *http.Request) { r.Header.Set("Content-Type", "text/html") }},
 		{"S1-T9 visibility in the query", func(r *http.Request) { addQuery(r, "x-amz-meta-rumbu-visibility=public") }},
 		{"S1-T11 visibility only in the query", func(r *http.Request) {
@@ -164,8 +168,6 @@ func testPresignPutTampered(t *testing.T, e *Env) {
 		{"another key", func(r *http.Request) { r.URL.Path += "x"; r.URL.RawPath = "" }},
 		{"another method", func(r *http.Request) { r.Method = http.MethodDelete }},
 	}
-	k := e.key(t, "presign/tampered")
-	other := e.key(t, "presign/tamperedx")
 	p := e.presignPut(t, k, backend.PutOptions{ContentType: "image/png", Metadata: privateMeta()})
 	for _, c := range cases {
 		if a := send(t, p, pattern(14), c.change); !a.refused() {
@@ -178,6 +180,18 @@ func testPresignPutTampered(t *testing.T, e *Env) {
 	if a := send(t, p, pattern(14), nil); !a.accepted() {
 		t.Errorf("the untouched request = %d", a.status)
 	}
+}
+
+// copySource names the object from for a presigned request r to the key to. A
+// store that took the header unsigned would copy any object of the bucket into
+// the upload.
+func copySource(r *http.Request, to, from key.Key) string {
+	base := strings.TrimSuffix(r.URL.Path, to.Raw())
+	if base == "/" { // the bucket is in the host name.
+		bucket, _, _ := strings.Cut(r.URL.Host, ".")
+		base += bucket + "/"
+	}
+	return base + from.Raw()
 }
 
 func testPresignPutIfNoneMatch(t *testing.T, e *Env) {
@@ -323,6 +337,10 @@ func testPresignPart(t *testing.T, e *Env) {
 			}
 			if a := send(t, p, []byte("x"), moved); !a.refused() {
 				t.Errorf("a changed part number = %d, want refused", a.status)
+			}
+			secret, _ := e.put(t, "presign/secretpart", pattern(14), backend.PutOptions{})
+			if a := send(t, p, nil, func(r *http.Request) { r.Header.Set("X-Amz-Copy-Source", copySource(r, k, secret)) }); !a.refused() {
+				t.Errorf("a part copied from another object = %d, want refused", a.status)
 			}
 		}
 		a := send(t, p, body, nil)

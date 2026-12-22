@@ -116,7 +116,7 @@ func newServer(d Deps) *server {
 func New(d Deps) http.Handler {
 	s := newServer(d)
 	r := chi.NewRouter()
-	r.Use(s.requestID, s.accessLog, s.metrics, s.recoverer)
+	r.Use(s.requestID, s.accessLog, s.metrics, boundBody, s.recoverer)
 	notFound := func(w http.ResponseWriter, req *http.Request) {
 		writeProblem(w, req, CodeNotFound, "No such route.")
 	}

@@ -288,6 +288,41 @@ func TestSweepGivesUp(t *testing.T) {
 	})
 }
 
+// TestSweepPassesStuckUploads: uploads that Rumbu may not abort do not hide the
+// ones behind them, and are tried again later.
+func TestSweepPassesStuckUploads(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := memfake.New()
+		for i := range 12 {
+			open(t, f, fmt.Sprintf("backups/%02d", i))
+		}
+		for i := range 3 {
+			open(t, f, fmt.Sprintf("docs/%d", i))
+		}
+		time.Sleep(49 * time.Hour)
+		r := run(t, Store{"files", denied{f, "backups/"}})
+		time.Sleep(firstWithin)
+		r.want(map[string]int{"files failed": maxFailures})
+		time.Sleep(2 * time.Hour)
+		r.want(map[string]int{"files failed": 12, "files aborted": 3})
+		time.Sleep(time.Hour) // the third sweep reached the end, so it starts over.
+		r.want(map[string]int{"files failed": 12 + maxFailures, "files aborted": 3})
+	})
+}
+
+// denied refuses aborts under a prefix, as a bucket policy does.
+type denied struct {
+	backend.Backend
+	prefix string
+}
+
+func (d denied) AbortMultipart(ctx context.Context, k key.Key, id string) error {
+	if strings.HasPrefix(k.Raw(), d.prefix) {
+		return &backend.Error{Op: "AbortMultipart", Kind: backend.ErrUnavailable}
+	}
+	return d.Backend.AbortMultipart(ctx, k, id)
+}
+
 // flaky fails every other abort.
 type flaky struct {
 	backend.Backend

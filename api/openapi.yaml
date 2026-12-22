@@ -39,6 +39,12 @@ info:
     percent-encodes the key as one value, so `a/b` is sent as `a%2Fb`; the server also accepts the literal-slash
     form. `%2F` is the byte `/`, never a separator. See the `Key` parameter for the grammar (ADR 0008).
 
+    ## Request bodies
+
+    A client must send the body it announces. A request that takes no body, such as a GET, but announces one that does
+    not arrive within 5 seconds is `408 client_timeout`, and one over 256 KiB is `413 payload_too_large`. This holds on
+    every route, so it is not listed with each.
+
     ## Errors
 
     Every error from an authenticated or token route is `application/problem+json` (RFC 9457) with the members
@@ -294,6 +300,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '408': {$ref: '#/components/responses/RequestTimeout'}
         '409': {$ref: '#/components/responses/Conflict'}
         '413': {$ref: '#/components/responses/PayloadTooLarge'}
         '415': {$ref: '#/components/responses/UnsupportedMediaType'}
@@ -480,6 +487,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '408': {$ref: '#/components/responses/RequestTimeout'}
         '409': {$ref: '#/components/responses/Conflict'}
         '413': {$ref: '#/components/responses/PayloadTooLarge'}
         '415': {$ref: '#/components/responses/UnsupportedMediaType'}
@@ -517,6 +525,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '408': {$ref: '#/components/responses/RequestTimeout'}
         '409': {$ref: '#/components/responses/Conflict'}
         '413': {$ref: '#/components/responses/PayloadTooLarge'}
         '415': {$ref: '#/components/responses/UnsupportedMediaType'}
@@ -555,6 +564,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '408': {$ref: '#/components/responses/RequestTimeout'}
         '413': {$ref: '#/components/responses/PayloadTooLarge'}
         '415': {$ref: '#/components/responses/UnsupportedMediaType'}
         '429': {$ref: '#/components/responses/RateLimited'}
@@ -620,6 +630,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '408': {$ref: '#/components/responses/RequestTimeout'}
         '409': {$ref: '#/components/responses/Conflict'}
         '413': {$ref: '#/components/responses/PayloadTooLarge'}
         '415': {$ref: '#/components/responses/UnsupportedMediaType'}
@@ -672,6 +683,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '408': {$ref: '#/components/responses/RequestTimeout'}
         '409': {$ref: '#/components/responses/Conflict'}
         '413': {$ref: '#/components/responses/PayloadTooLarge'}
         '415': {$ref: '#/components/responses/UnsupportedMediaType'}
@@ -713,6 +725,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '408': {$ref: '#/components/responses/RequestTimeout'}
         '409': {$ref: '#/components/responses/Conflict'}
         '413': {$ref: '#/components/responses/PayloadTooLarge'}
         '415': {$ref: '#/components/responses/UnsupportedMediaType'}
@@ -755,6 +768,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '408': {$ref: '#/components/responses/RequestTimeout'}
         '409': {$ref: '#/components/responses/Conflict'}
         '413': {$ref: '#/components/responses/PayloadTooLarge'}
         '415': {$ref: '#/components/responses/UnsupportedMediaType'}
@@ -800,6 +814,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '408': {$ref: '#/components/responses/RequestTimeout'}
         '409': {$ref: '#/components/responses/Conflict'}
         '413': {$ref: '#/components/responses/PayloadTooLarge'}
         '415': {$ref: '#/components/responses/UnsupportedMediaType'}
@@ -838,6 +853,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '408': {$ref: '#/components/responses/RequestTimeout'}
         '413': {$ref: '#/components/responses/PayloadTooLarge'}
         '415': {$ref: '#/components/responses/UnsupportedMediaType'}
         '429': {$ref: '#/components/responses/RateLimited'}
@@ -927,6 +943,7 @@ paths:
               schema: {$ref: '#/components/schemas/PartUrlsResult'}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/TokenError'}
+        '408': {$ref: '#/components/responses/RequestTimeout'}
         '413': {$ref: '#/components/responses/PayloadTooLarge'}
         '415': {$ref: '#/components/responses/UnsupportedMediaType'}
         '429': {$ref: '#/components/responses/RateLimited'}
@@ -948,10 +965,12 @@ paths:
         - Every part but the last holds exactly `part_size` bytes. Other sizes are `422 upload_mismatch`.
 
         - A size over the token's `max_bytes` is `413 payload_too_large`, a size different from the declared size is
-          `422 upload_mismatch`, a disallowed type is `415 unsupported_media_type`. In all three the object is deleted
-          (or the multipart upload aborted) and no `object.created` is emitted.
-        - Where the rules limited the types at mint, the file's first 512 bytes must also agree with its type (`415`).
-        - An object at the key that this token did not upload is `422 upload_mismatch` and is left untouched (R188).
+          `422 upload_mismatch`. The object is deleted (or the multipart upload aborted) and no `object.created` is
+          emitted.
+        - Where types were limited at mint, by the rules or by `types`, the file's first 512 bytes must agree with its
+          type. A file that does not is deleted: `415 unsupported_media_type`.
+        - An object at the key that this token did not upload is `422 upload_mismatch` and is left untouched (R188). So
+          is one whose content type was changed after the upload, where types were limited (R209).
         - A token over a limit that the rules or the object's class set since the mint is `401 token_invalid`. The
           object stays `private`, and a multipart upload stays open.
         - After those checks Rumbu re-evaluates the current rules. If the requested visibility is now illegal, the
@@ -974,6 +993,7 @@ paths:
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/TokenError'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '408': {$ref: '#/components/responses/RequestTimeout'}
         '409': {$ref: '#/components/responses/Conflict'}
         '413': {$ref: '#/components/responses/PayloadTooLarge'}
         '415': {$ref: '#/components/responses/UnsupportedMediaType'}
@@ -1908,7 +1928,7 @@ components:
         application/problem+json:
           schema: {$ref: '#/components/schemas/Problem'}
     RequestTimeout:
-      description: '`408 client_timeout`. A part did not arrive within the per-part read deadline; the multipart upload is aborted.'
+      description: '`408 client_timeout`. The body did not arrive in time: 30 seconds for a JSON body, the per-part read deadline for an upload, whose multipart upload is then aborted.'
       headers:
         Cache-Control: {$ref: '#/components/headers/NoStore'}
       content:

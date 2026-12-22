@@ -26,8 +26,8 @@ const (
 	// maxPages bounds one sweep, so a listing that never ends cannot hold it.
 	maxPages = 1000
 	// maxFailures is how many aborts in a row may fail before a sweep gives
-	// up. The store is then down, or Rumbu may not abort; the next sweep tries
-	// again.
+	// up. The store is then down, or Rumbu may not abort. The next sweep leaves
+	// these uploads out, so that they cannot hide the ones behind them.
 	maxFailures = 5
 )
 
@@ -62,6 +62,7 @@ func Run(ctx context.Context, o Options) {
 	var wg sync.WaitGroup
 	for _, st := range o.Stores {
 		wg.Go(func() {
+			stuck := map[uploadID]struct{}{}
 			wait := rand.N(min(o.Interval, firstWithin)) //nolint:gosec // spreads the load, guards nothing.
 			for {
 				select {
@@ -69,7 +70,7 @@ func Run(ctx context.Context, o Options) {
 					return
 				case <-time.After(wait):
 				}
-				o.sweep(ctx, st)
+				o.sweep(ctx, st, stuck)
 				wait = o.Interval
 			}
 		})
@@ -77,20 +78,26 @@ func Run(ctx context.Context, o Options) {
 	wg.Wait()
 }
 
+// uploadID names one upload in a bucket.
+type uploadID struct{ key, id string }
+
 // tally is what one sweep did.
 type tally struct {
 	aborted, failed, skipped int
-	// inRow counts the aborts that failed since the last one that worked.
-	inRow int
+	// inRow are the uploads whose abort failed since the last one that worked.
+	inRow []uploadID
 	// err is the last failure.
 	err error
 }
 
-// sweep walks the open uploads of st once.
-func (o Options) sweep(ctx context.Context, st Store) {
+// sweep walks the open uploads of st once. stuck holds the uploads at which
+// earlier sweeps gave up; it is emptied by a sweep that reaches the end, so
+// they are tried again after that.
+func (o Options) sweep(ctx context.Context, st Store, stuck map[uploadID]struct{}) {
 	cutoff := time.Now().Add(-o.MaxAge)
 	var t tally
 	var next string
+	var end bool
 	for range maxPages {
 		lctx, cancel := context.WithTimeout(ctx, callTimeout)
 		page, err := st.Backend.ListMultipartUploads(lctx, backend.ListUploadsOptions{Token: next})
@@ -100,15 +107,29 @@ func (o Options) sweep(ctx context.Context, st Store) {
 			break
 		}
 		for _, u := range page.Uploads {
-			if t.inRow == maxFailures || ctx.Err() != nil {
+			if len(t.inRow) == maxFailures || ctx.Err() != nil {
 				break
 			}
-			o.one(ctx, st, u, cutoff, &t)
+			if _, ok := stuck[uploadID{u.Key, u.ID}]; !ok {
+				o.one(ctx, st, u, cutoff, &t)
+			}
 		}
-		if !page.Truncated || t.inRow == maxFailures || ctx.Err() != nil {
+		if len(t.inRow) == maxFailures || ctx.Err() != nil {
+			break
+		}
+		if !page.Truncated {
+			end = true
 			break
 		}
 		next = page.NextToken
+	}
+	switch {
+	case end:
+		clear(stuck)
+	case len(t.inRow) == maxFailures:
+		for _, u := range t.inRow {
+			stuck[u] = struct{}{}
+		}
 	}
 	if ctx.Err() == nil { // a shutdown is not a failure.
 		o.report(ctx, st, t)
@@ -142,16 +163,16 @@ func (o Options) one(ctx context.Context, st Store, u backend.Upload, cutoff tim
 	switch {
 	case err == nil:
 		t.aborted++
-		t.inRow = 0
+		t.inRow = nil
 		o.Count(st.Name, ResultAborted)
 	case errors.Is(err, backend.ErrNoSuchUpload):
-		t.inRow = 0
+		t.inRow = nil
 		return // finished or aborted since the listing, perhaps by another replica.
 	case ctx.Err() != nil:
 		return
 	default:
 		t.failed++
-		t.inRow++
+		t.inRow = append(t.inRow, uploadID{u.Key, u.ID})
 		t.err = err
 		o.Count(st.Name, ResultFailed)
 		rec.Outcome, rec.Reason = audit.OutcomeError, "backend_unavailable"

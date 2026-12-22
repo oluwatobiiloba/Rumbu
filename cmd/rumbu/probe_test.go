@@ -135,6 +135,19 @@ func TestProbePresignTampering(t *testing.T) {
 	}
 }
 
+func TestProbeCopySource(t *testing.T) {
+	r := &probeRun{prefix: "p/1/"}
+	for in, want := range map[string]string{
+		"https://s3.example/bkt/p/1/to?X-Amz-Date=1":       "/bkt/p/1/from",
+		"https://bkt.s3.example/p/1/to?X-Amz-Date=1":       "/bkt/p/1/from",
+		"https://s3.example/base/bkt/p/1/to?X-Amz-Expires": "/base/bkt/p/1/from",
+	} {
+		if got, err := r.copySource(in, "to", "from"); got != want || err != nil {
+			t.Errorf("%s: %q, %v, want %q", in, got, err, want)
+		}
+	}
+}
+
 // TestProbePresignUnreachable: a store the client cannot reach gives no
 // verdict, and the message names no host.
 func TestProbePresignUnreachable(t *testing.T) {

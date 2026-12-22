@@ -6,6 +6,7 @@
 - **Amended 2026-12-12 (R159):** `write_conflict` (409) appended to section 3, for a content write that lost a race on a store that honours conditional writes.
 - **Amended 2026-12-12 (Phase 2, C26):** `Retry-After: 1` is also sent with a throttled `backend_unavailable` (section 2). The catalogue table in section 3 is unchanged.
 - **Amended 2026-12-12 (Phase 2, final review):** the orphan sweeper in the state rule table is not in alpha.2; use a bucket lifecycle rule that aborts incomplete multipart uploads (see [deployment notes](../deployment.md), "Orphaned multipart uploads").
+- **Amended 2026-12-22 (R209, R211):** `client_timeout` also covers a JSON body and a body on a request that takes none; `unsupported_media_type` and `upload_mismatch` at `complete` are worded as built. No code is added.
 - **Related:** [Delivery plan](../delivery-plan.md) (change 9, the state rule, Phase 0 decisions) · [ADR 0001](0001-classification-defaults-and-public-pii.md) (the 409 rules, byte-identical public 404s) · [ADR 0004](0004-compliance-readiness-and-audit-integrity.md) · [ADR 0016](0016-audit-record.md) (audit `reason` uses these codes) · [Architecture overview](../architecture/overview.md) (section 3 flows)
 
 ## Context
@@ -71,19 +72,19 @@ v0.1 has no index (it arrives in v0.3), so every `requires_index` case applies t
 | `precondition_failed` | 412 | Precondition failed | An `If-*` condition fails on the authenticated route |
 | `range_not_satisfiable` | 416 | Range not satisfiable | The Range lies outside the object, on the authenticated route |
 | `payload_too_large` | 413 | Payload too large | A body, part or batch exceeds its limit: rule, token `max_bytes` or a service limit |
-| `unsupported_media_type` | 415 | Unsupported media type | The sniffed or stored type is outside the rule's or token's allowed types (at `complete` the object is deleted), or the request body type is wrong |
+| `unsupported_media_type` | 415 | Unsupported media type | The type is outside the rule's or token's allowed types, the file's first bytes do not agree with its type (at `complete` the object is then deleted), or the request body type is wrong |
 | `rate_limited` | 429 | Too many requests | A rate limiter refused the request |
 | `budget_exhausted` | 503 | Upload buffer budget exhausted | The global part-buffer budget is full (the streaming record) |
 | `backend_unavailable` | 503 | Backend unavailable | The provider is unreachable, timed out, or failed after retries. On the public route it is the fixed 503 of section 4 |
 | `token_invalid` | 401 | Invalid token | A signed URL or upload token is malformed, fails to verify, or does not match the request. Also a verified token that exceeds a class cap or rule ceiling now in force at redemption (design call; the token record) |
 | `token_expired` | 401 | Token expired | A verified token is past its expiry |
 | `token_revoked` | 401 | Token revoked | The token's key ID is not in the key ring |
-| `upload_mismatch` | 422 | Upload does not match its token | At `complete`, the stored size differs from the declared size, or the stamped metadata differs from the token; the object is deleted or quarantined. A size over the token's `max_bytes` is `payload_too_large` and a disallowed type is `unsupported_media_type` |
+| `upload_mismatch` | 422 | Upload does not match its token | At `complete`, the stored size differs from the declared size, or the stamped metadata differs from the token; the object is deleted or quarantined. An object that the token did not upload, or whose type was changed later, gives this code too and is left untouched (R188, R209). A size over the token's `max_bytes` is `payload_too_large` |
 | `cursor_invalid` | 400 | Invalid cursor | A list cursor is malformed or bound to another store or prefix |
 | `form_field_after_file` | 400 | Form field after file | A form field comes after the file part |
 | `internal` | 500 | Internal error | Anything else. `detail` is generic; `request_id` finds the log line |
 | `copy_conflict` | 409 | Copy conflict | A conditional copy during a visibility or class flip failed because the object changed (stale ETag) and the retry did not resolve it (the overwrite-and-copy record) |
-| `client_timeout` | 408 | Client too slow | A proxied upload part did not arrive within the per-part read deadline (the streaming record) |
+| `client_timeout` | 408 | Client too slow | A proxied upload part did not arrive within the per-part read deadline (the streaming record), a JSON body within 30 seconds, or a body on a request that takes none within 5 seconds (R211) |
 | `multiple_files` | 400 | Multiple files | A form upload has more than one file part (the streaming record) |
 | `bound_meta_too_large` | 400 | Bound metadata too large | An upload token's `bound_meta` is over 1 KB at mint time (the token record) |
 | `visibility_above_ceiling` | 409 | Visibility above ceiling | A request asks for a visibility above the matching rules' `max_visibility`, or `complete` finds it so (the rule record) |

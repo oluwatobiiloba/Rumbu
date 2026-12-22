@@ -1412,7 +1412,7 @@ func TestLostCompleteIsOurs(t *testing.T) {
 		if _, err := put(&condRec{Backend: fake, lostUpload: true}); !errors.Is(err, backend.ErrNoSuchUpload) {
 			t.Errorf("conditional %v, vanished upload: %v", conditional, err)
 		}
-		if _, err := put(&condRec{Backend: memfake.NewWithCaps(caps), lostUpload: true, headErr: boom}); !errors.Is(err, backend.ErrNoSuchUpload) {
+		if _, err := put(&condRec{Backend: memfake.NewWithCaps(caps), lostUpload: true, headErr: boom}); !errors.Is(err, backend.ErrThrottled) {
 			t.Errorf("conditional %v, no look at the object: %v", conditional, err)
 		}
 	}

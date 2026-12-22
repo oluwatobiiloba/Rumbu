@@ -8,6 +8,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -525,6 +526,22 @@ func sendPresigned(ctx context.Context, p backend.PresignedRequest, headers map[
 	return res.StatusCode, buf.String(), nil
 }
 
+// copySource names the probe's object from as the source of a copy, given the
+// presigned URL of its object to. A store that took that header unsigned would
+// let the holder of a URL read the whole bucket.
+func (r *probeRun) copySource(presigned, to, from string) (string, error) {
+	u, err := url.Parse(presigned)
+	if err != nil {
+		return "", errors.New("the presigned URL does not parse")
+	}
+	base := strings.TrimSuffix(u.Path, r.prefix+to)
+	if base == "/" { // the bucket is in the host name.
+		bucket, _, _ := strings.Cut(u.Host, ".")
+		base += bucket + "/"
+	}
+	return base + r.prefix + from, nil
+}
+
 // checkPresign uploads and downloads through presigned requests, then tries
 // to change what was signed. The store must refuse every change: Rumbu signs
 // the visibility and the class of a direct upload (S1, ADR 0011 section 4).
@@ -579,10 +596,15 @@ func checkPresign(ctx context.Context, r *probeRun) (verdict, error) {
 	if put, err = r.be.PresignPut(ctx, k, opts, probePresignTTL); err != nil {
 		return opErr(err, "sign_failed")
 	}
+	source, err := r.copySource(put.URL, "presign/tampered", "presign/obj")
+	if err != nil {
+		return blocked(err)
+	}
 	for _, change := range []func(map[string]string){
 		func(h map[string]string) { h[visibility] = "public" },
 		func(h map[string]string) { delete(h, visibility) },
 		func(h map[string]string) { h["x-amz-acl"] = "public-read" },
+		func(h map[string]string) { h["x-amz-copy-source"] = source },
 	} {
 		h := maps.Clone(put.Headers)
 		change(h)

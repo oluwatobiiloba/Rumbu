@@ -73,7 +73,10 @@ func (s *Service) Complete(ctx context.Context, be backend.Backend, pol *access.
 			return false, err
 		}
 		meta := backend.DecodeMeta(info.Metadata)
-		if meta.ID != d.ObjectID {
+		if meta.ID != d.ObjectID || (len(d.Types) > 0 && !access.TypeIn(d.Types, info.ContentType)) {
+			// Another writer's object, or one whose type was changed later: the
+			// upload was signed with a type of the token. It is not ours to
+			// judge, publish or delete.
 			return false, ErrUploadMismatch
 		}
 		eff := pol.Effective(k, meta)
@@ -87,8 +90,8 @@ func (s *Service) Complete(ctx context.Context, be backend.Backend, pol *access.
 			return true, nil
 		case breaksToken(err):
 			// The store has no conditional delete, so another writer's object
-			// that arrives after the HEAD would be deleted too. The window is
-			// one round trip.
+			// that arrives after the last HEAD would be deleted too. The window
+			// is one round trip (U14).
 			if derr := be.Delete(ctx, k); derr != nil {
 				return false, derr // the file is still there, private: a repeat tries again.
 			}
@@ -130,12 +133,20 @@ func (s *Service) checkDirect(ctx context.Context, be backend.Backend, k key.Key
 		return ErrUploadMismatch
 	case len(d.Types) == 0:
 		return nil
-	case !access.TypeIn(d.Types, info.ContentType):
-		return access.ErrTypeNotAllowed
 	}
 	head, err := s.firstBytes(ctx, be, k, info)
 	if err != nil {
 		return err
+	}
+	// Reading took time, and what follows writes back or deletes what info
+	// describes. A raised class changes the metadata alone, so the ETag that
+	// makes the copy conditional does not show it.
+	now, err := be.Head(ctx, k, backend.Conditions{})
+	if err != nil {
+		return err
+	}
+	if now.ETag != info.ETag || now.ContentType != info.ContentType || backend.DecodeMeta(now.Metadata) != meta {
+		return errChanged
 	}
 	if !sniff.Agrees(info.ContentType, head) {
 		return ErrTypeMismatch
@@ -162,8 +173,7 @@ func (s *Service) firstBytes(ctx context.Context, be backend.Backend, k key.Key,
 
 // breaksToken reports an upload that its token does not allow.
 func breaksToken(err error) bool {
-	return errors.Is(err, access.ErrAboveMaxBytes) || errors.Is(err, ErrUploadMismatch) ||
-		errors.Is(err, access.ErrTypeNotAllowed) || errors.Is(err, ErrTypeMismatch)
+	return errors.Is(err, access.ErrAboveMaxBytes) || errors.Is(err, ErrUploadMismatch) || errors.Is(err, ErrTypeMismatch)
 }
 
 // refusesVisibility reports a visibility that the rules or the class forbid.

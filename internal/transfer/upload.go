@@ -348,12 +348,12 @@ func (u *upload) settle(ctx context.Context, cond backend.WriteCondition, out ba
 	switch {
 	case herr == nil && backend.DecodeMeta(info.Metadata).ID == u.id:
 		return info, nil
+	case herr != nil && !errors.Is(herr, backend.ErrNotFound):
+		return backend.ObjectInfo{}, herr // nobody knows whether it is stored.
 	case vanished:
 		return backend.ObjectInfo{}, err
-	case herr == nil, errors.Is(herr, backend.ErrNotFound):
-		return backend.ObjectInfo{}, ErrWriteConflict
 	}
-	return backend.ObjectInfo{}, herr
+	return backend.ObjectInfo{}, ErrWriteConflict
 }
 
 // verified turns a backend ErrUnverified from op into success: the write was

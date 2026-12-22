@@ -241,7 +241,8 @@ func problemFor(err error) (Code, string) {
 		return CodePreconditionFailed, "A precondition failed."
 	case errors.Is(err, backend.ErrRangeNotSatisfiable):
 		return CodeRangeNotSatisfiable, "The range cannot be satisfied."
-	case errors.Is(err, backend.ErrUnavailable), errors.Is(err, backend.ErrThrottled):
+	case errors.Is(err, backend.ErrUnavailable), errors.Is(err, backend.ErrThrottled),
+		errors.Is(err, backend.ErrNoSuchUpload): // the store dropped an upload that Rumbu was writing.
 		return CodeBackendUnavailable, "The storage backend is unavailable."
 	}
 	return CodeInternal, "An internal error occurred."

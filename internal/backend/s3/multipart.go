@@ -65,8 +65,9 @@ func decodeUploadCursor(token string) (uploadCursor, bool) {
 	return c, true
 }
 
-// ListMultipartUploads implements backend.Backend. A truncated page that does
-// not move past the one before is an error, so a caller can never loop.
+// ListMultipartUploads implements backend.Backend. A truncated page that
+// hands back the marker it was asked with is an error. Markers that go round in
+// a circle are not noticed here, so a caller limits its pages.
 func (d *Driver) ListMultipartUploads(ctx context.Context, o backend.ListUploadsOptions) (backend.UploadPage, error) {
 	const op = "ListMultipartUploads"
 	in := &awss3.ListMultipartUploadsInput{Bucket: d.bkt()}

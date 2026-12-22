@@ -5,6 +5,7 @@ package sniff
 import (
 	"bytes"
 	"net/http"
+	"regexp"
 	"strings"
 )
 
@@ -114,12 +115,10 @@ func Agrees(declared string, head []byte) bool {
 // detect is http.DetectContentType without parameters, corrected where its
 // answer would refuse real files or miss HTML.
 func detect(head []byte) string {
-	head = bytes.TrimPrefix(head, []byte("\xef\xbb\xbf"))
+	// SVG and Markdown files may start with a comment too, so what follows it
+	// decides.
+	head = skipComments(bytes.TrimPrefix(head, []byte("\xef\xbb\xbf")))
 	switch t := mediaType(head); t {
-	case htmlDoc:
-		// SVG and Markdown files may start with a comment too, so what
-		// follows it decides.
-		return mediaType(skipComments(head))
 	case "image/bmp", "audio/mpeg", "font/otf":
 		// These signatures are plain letters (BM, ID3, OTTO), so a CSV that
 		// starts with "BMI" has one. A real file goes on with control bytes.
@@ -139,16 +138,23 @@ func mediaType(head []byte) string {
 	return t
 }
 
-// skipComments drops leading white space and comments. A comment that does not
-// end leaves nothing.
+// commentEnd is where a browser ends a comment, after its "<!--". Besides "-->"
+// that is "--!>", and a ">" or "->" that comes at once.
+var commentEnd = regexp.MustCompile(`^-?>|--!?>`)
+
+// skipComments drops leading comments, and white space around them. A comment
+// that does not end leaves nothing.
 func skipComments(b []byte) []byte {
 	for {
-		b = bytes.TrimLeft(b, "\t\n\f\r ")
-		rest, ok := bytes.CutPrefix(b, []byte("<!--"))
+		rest, ok := bytes.CutPrefix(bytes.TrimLeft(b, "\t\n\f\r "), []byte("<!--"))
 		if !ok {
 			return b
 		}
-		_, b, _ = bytes.Cut(rest, []byte("-->"))
+		end := commentEnd.FindIndex(rest)
+		if end == nil {
+			return nil
+		}
+		b = rest[end[1]:]
 	}
 }
 

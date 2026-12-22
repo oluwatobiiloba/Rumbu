@@ -265,12 +265,12 @@ func TestCompleteTamperedStore(t *testing.T) {
 	hn.wantStored("public", "x", "private")
 	hn.setRules(access.Rule{Match: "img/**", AllowedTypes: []string{"image/png"}})
 	p = send("img/a", []string{`"content_type":"image/png"`}, "Content-Type", "text/html")
-	hn.wantProblem(hn.finish(p), 415, "unsupported_media_type")
-	hn.wantGone("img/a")
+	hn.wantProblem(hn.finish(p), 422, "upload_mismatch")
+	hn.wantStored("img/a", "x", "private") // another type looks like a later change (R209).
 	// Bytes that agree with the changed type do not help.
 	p = send("img/b", []string{`"content_type":"image/png"`}, "Content-Type", "text/plain")
-	hn.wantProblem(hn.finish(p), 415, "unsupported_media_type")
-	hn.wantGone("img/b")
+	hn.wantProblem(hn.finish(p), 422, "upload_mismatch")
+	hn.wantStored("img/b", "x", "private")
 }
 
 // TestCompleteVisibilityNowIllegal: the file is good, so it stays, private.
@@ -684,4 +684,101 @@ func TestCompleteUnreadableStart(t *testing.T) {
 	hn.h = New(hn.deps)
 	hn.wantProblem(hn.finish(p), 503, "backend_unavailable")
 	hn.wantStored("a", pngBytes, "private")
+}
+
+// TestCompleteAfterTypeChanged: a finished file whose type its owner corrects
+// survives a repeated complete, whatever the new type is.
+func TestCompleteAfterTypeChanged(t *testing.T) {
+	jpeg := "\xff\xd8\xff\xe0 a photo sent as png"
+	for name, tc := range map[string]struct {
+		visibility, body, sent, corrected string
+		multipart                         bool
+	}{
+		"single, public":     {"public", "a,b", "text/plain", "text/csv", false},
+		"single, private":    {"private", "a,b", "text/plain", "text/csv", false},
+		"multipart":          {"public", "a,b", "text/plain", "text/csv", true},
+		"unknown type first": {"public", jpeg, "application/octet-stream", "image/jpeg", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			hn := directHarness(t)
+			hn.setRules(access.Rule{Match: "**", AllowedTypes: []string{"text/*", "image/*", "application/octet-stream"}})
+			members := []string{`"classification":"none"`, `"visibility":"` + tc.visibility + `"`, `"content_type":"` + tc.sent + `"`}
+			var finish func() resp
+			if tc.multipart {
+				m, etags := hn.sent("a", tc.body, append(members, `"types":["text/*"]`)...)
+				finish = func() resp { return hn.join(m, etags...) }
+			} else {
+				p := hn.uploaded("a", tc.body, members...)
+				finish = func() resp { return hn.finish(p) }
+			}
+			if r := finish(); r.Status != 200 {
+				t.Fatalf("complete = %d %s", r.Status, r.Body)
+			}
+			if r := hn.patch("a", `{"content_type":"`+tc.corrected+`"}`); r.Status != 200 {
+				t.Fatalf("PATCH = %d %s", r.Status, r.Body)
+			}
+			hn.wantProblem(finish(), 422, "upload_mismatch")
+			hn.wantStored("a", tc.body, tc.visibility)
+		})
+	}
+}
+
+// TestCompleteSeesChangeDuringRead: what happens to the key while complete
+// reads the first bytes is not undone by what complete does next.
+func TestCompleteSeesChangeDuringRead(t *testing.T) {
+	during := func(t *testing.T, body string, act func(hn *harness)) (*harness, resp) {
+		hn := directHarness(t)
+		hn.setRules(access.Rule{Match: "**", AllowedTypes: []string{"image/png"}})
+		p := hn.uploaded("a", body, `"content_type":"image/png"`, `"visibility":"public"`)
+		h := &storeHook{}
+		hn.hookStore(h)
+		h.afterGet = func() { act(hn) }
+		return hn, hn.finish(p)
+	}
+	t.Run("class raised", func(t *testing.T) {
+		hn, r := during(t, pngBytes, func(hn *harness) {
+			if r := hn.accPatch("a", `{"classification":"sensitive"}`); r.Status != 200 {
+				t.Errorf("raise = %d %s", r.Status, r.Body)
+			}
+		})
+		if r.Status == 200 {
+			t.Errorf("complete = %d %s", r.Status, r.Body)
+		}
+		hn.wantStored("a", pngBytes, "private")
+		if _, m, _ := hn.mem.Object("a"); m["rumbu-classification"] != "sensitive" {
+			t.Errorf("the raised class is gone: %v", m)
+		}
+	})
+	t.Run("type corrected", func(t *testing.T) {
+		hn, r := during(t, pngBytes, func(hn *harness) {
+			hn.setRules()
+			if r := hn.patch("a", `{"content_type":"image/apng"}`); r.Status != 200 {
+				t.Errorf("PATCH = %d %s", r.Status, r.Body)
+			}
+		})
+		hn.wantProblem(r, 422, "upload_mismatch")
+		hn.wantStored("a", pngBytes, "private")
+	})
+	t.Run("a good file sent again", func(t *testing.T) {
+		hn := directHarness(t)
+		hn.useCaps(func(c *backend.Capabilities) { c.ConditionalPut = false })
+		hn.setRules(access.Rule{Match: "**", AllowedTypes: []string{"image/png"}})
+		p := hn.uploaded("a", "<html><script>", `"content_type":"image/png"`)
+		h := &storeHook{}
+		hn.hookStore(h)
+		h.afterGet = func() { hn.send(p, pngBytes) }
+		if r := hn.finish(p); r.Status != 200 {
+			t.Errorf("complete = %d %s", r.Status, r.Body)
+		}
+		hn.wantStored("a", pngBytes, "private")
+	})
+	t.Run("another writer's file", func(t *testing.T) {
+		hn, r := during(t, "<html><script>", func(hn *harness) {
+			if r := hn.put("a", pngBytes, "Content-Type", "image/png"); r.Status != 201 {
+				t.Errorf("PUT = %d %s", r.Status, r.Body)
+			}
+		})
+		hn.wantProblem(r, 422, "upload_mismatch")
+		hn.wantStored("a", pngBytes, "private")
+	})
 }
