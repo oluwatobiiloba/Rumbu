@@ -10,7 +10,7 @@
 #
 # Remote mode: if IMAGE_REF is set (for example ghcr.io/owner/rumbu:0.1.0-alpha.1), nothing is built
 # or pushed. The script inspects that existing multi-platform image with the same checks. The release
-# workflow uses this on the tag it just pushed.
+# workflow uses this on the digest it just pushed. WANT_SBOM=1 also asks for an SBOM per platform.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 REGISTRY=${REGISTRY:-127.0.0.1:5000}
@@ -80,6 +80,15 @@ while IFS= read -r entry; do
   if printf '%s' "$cfgc" | grep -oE '"Env":\[[^]]*\]' | grep -q 'RUMBU_DEV'; then bad "$os/$arch image Env has RUMBU_DEV"; fi
   count=$((count + 1))
 done <<<"$DIGESTS"
+
+if [ -n "${WANT_SBOM:-}" ]; then
+  # BuildKit puts an SPDX document for each platform next to its manifest.
+  for p in linux/amd64 linux/arm64; do
+    n=$(docker buildx imagetools inspect --format "{{range (index .SBOM \"$p\").SPDX.packages}}{{.name}}{{println}}{{end}}" "$REF" | grep -c . || true)
+    echo "image-check: $p SBOM lists $n packages"
+    [ "$n" -ge 10 ] || bad "$p has no usable SBOM"
+  done
+fi
 
 [ "$count" -eq 2 ] || bad "expected 2 platforms, found $count"
 [ "$fail" -eq 0 ] && echo "image-check: ok"

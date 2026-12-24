@@ -27,6 +27,10 @@ archives:
       - LICENSE
       - NOTICE
 
+# One SPDX file per archive, made by syft from the binary in it.
+sboms:
+  - artifacts: archive
+
 checksum:
   name_template: checksums.txt
 
@@ -52,5 +56,7 @@ changelog:
       - '^ci(\([[:word:]]+\))??:'
       - '^chore(\([[:word:]]+\))??:'
 
+# The release workflow creates the GitHub release, after the image is checked
+# and everything is signed.
 release:
-  prerelease: auto
+  disable: true

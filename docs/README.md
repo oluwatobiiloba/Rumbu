@@ -12,9 +12,11 @@ Rumbu is an open-source Go file service: a REST file API over S3-compatible buck
 | [Quickstart](quickstart.md) | Run Rumbu against a bucket and store, read and delete a file |
 | [Uploads and downloads](uploads-and-downloads.md) | How a PUT, a form upload and a GET move bytes, and how a browser uploads and downloads without an API key |
 | [Deployment notes](deployment.md) | Config, rules and default classification, the public route, trusted proxies, TLS, memory, shutdown sizing and backend limits |
+| [Verify a release](verify-a-release.md) | How to check the signature, checksum and SBOM of a binary or the image |
+| [Upgrading to 0.1.0-rc.1](upgrade/0.1.0-rc.1.md) | Draft: what changes from beta.1 |
 | [Upgrading to 0.1.0-beta.1](upgrade/0.1.0-beta.1.md) | What changes from alpha.3, what to check first, and the new settings (older: [alpha.3](upgrade/0.1.0-alpha.3.md), [alpha.2](upgrade/0.1.0-alpha.2.md)) |
 | [API contract](../api/README.md) | The v0.1 OpenAPI operations, scopes and design calls |
-| [Rulings map](decisions/rulings.md) | What the R1 to R222 and N1 to N6 labels in the docs refer to, and what Phase 0 carries forward |
+| [Rulings map](decisions/rulings.md) | What the R1 to R230 and N1 to N6 labels in the docs refer to, and what Phase 0 carries forward |
 
 ## Decision records
 

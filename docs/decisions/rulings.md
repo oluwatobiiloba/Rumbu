@@ -1,6 +1,6 @@
 # Rulings map
 
-Committed docs cite decisions as R1 to R229 and N1 to N6. N2 has no row: no ruling was recorded under that label, and no document cites it. These labels came from the Phase 0 working ledger, which is not part of the repository. This file maps each one to a one-line decision and to where the substance is recorded.
+Committed docs cite decisions as R1 to R230 and N1 to N6. N2 has no row: no ruling was recorded under that label, and no document cites it. These labels came from the Phase 0 working ledger, which is not part of the repository. This file maps each one to a one-line decision and to where the substance is recorded.
 
 - "Owner" means the project owner decided. "Controller" means the person or agent coordinating the Phase 0 work decided, within the owner's standing instructions. Controller rulings that the owner later accepted wholesale (R35) are still listed as controller rulings.
 - "Task N" labels in the docs refer to the tasks of [the Phase 0 plan](../superpowers/plans/2026-12-07-phase-0-bootstrap-decisions-spikes.md). In rows R43 to R79, "Task N" refers to [the Phase 1 plan](../superpowers/plans/2026-12-11-phase-1-walking-skeleton.md); in rows R80 to R156, to [the Phase 2 plan](../superpowers/plans/2026-12-12-phase-2-object-operations.md); in rows R157 to R177, to [the Phase 3 plan](../superpowers/plans/2026-12-12-phase-3-access-privacy.md); in rows R178 to R215, to [the Phase 4 plan](../superpowers/plans/2026-12-22-phase-4-direct-transfers.md); in rows R216 and later, to [the Phase 5 plan](../superpowers/plans/2026-12-24-phase-5-hardening-release.md).
@@ -240,6 +240,7 @@ Committed docs cite decisions as R1 to R229 and N1 to N6. N2 has no row: no ruli
 | R227 | 2026-12-25 | Controller | The S3 driver follows no redirect. A store that answers 3xx has failed the request. Only the configuration decides where Rumbu connects, so a wrong region or endpoint shows as an error and not as a second connection. | [Threat model](../security/threat-model.md) section 15, blocker 8 |
 | R228 | 2026-12-25 | Controller | Answers that change in Phase 5, each a defect found by a review: a repeated `prefix` on `createObject` is `400 invalid_request`; a listing whose next cursor would pass 4 KiB is `400 invalid_request`, not 500; a store that refuses its own continuation token mid-request is 503, not `cursor_invalid`; `bytes=-0` obeys the preconditions and `If-Range` before its 416; a JSON body whose connection broke is logged as 499. No code, field or route is added or removed. | [ADR 0014](0014-listing.md) section 2; [upgrade note](../upgrade/0.1.0-rc.1.md) |
 | R229 | 2026-12-25 | Controller | A startup error repeats a refused value only up to 16 bytes, and otherwise gives its length. A secret pasted into the wrong setting then stays out of the log, whether it came from the file, the environment or `${VAR}`. | [ADR 0015](0015-config-health-capabilities.md) section 2 |
+| R230 | 2026-12-25 | Controller | Release order: build, SBOMs, push the image by digest without a tag, check it, sign the provenance of every file and of the image as GitHub attestations, verify the signatures, tag the image, create the GitHub release. A failure before the last two steps leaves nothing that a user would find. Signing needs a public repository, so `rc.1` is its first real run. | [`release.yml`](../../.github/workflows/release.yml); [Verify a release](../verify-a-release.md) |
 | N1 | 2026-12-09 | Controller | An absent `vis` claim resolves to the rule default at mint time, with the ADR 0010 section 3 clamping. | [ADR 0012](0012-tokens-and-key-ring.md) |
 | N3 | 2026-12-09 | Controller | `complete` re-evaluates rules. If the requested visibility is now illegal, the object stays private with a matching 409. A failed flip gives `copy_conflict` or `backend_unavailable`, and `complete` is retryable and idempotent. | [ADR 0011](0011-overwrite-and-copy.md); [ADR 0012](0012-tokens-and-key-ring.md) |
 | N4 | 2026-12-09 | Controller | `visibility_above_ceiling` (409) is added for a requested visibility above the rule ceiling. | [ADR 0017](0017-state-rule-and-errors.md) |
@@ -288,9 +289,9 @@ Findings of the Phase 1 and Phase 2 final reviews that alpha.2 did not fix, chec
 
 **Task 7:** decide `EncodingType=url` (R151) from `LC-URLENC` on all four stores (R225).
 
-**Task 4:** `FuzzParseRange` is skipped when `FuzzParse` fails.
+**Task 4, done 2026-12-25:** `FuzzParseRange` was skipped when `FuzzParse` failed. Each fuzzer has its own nightly job now (`archtest.TestNightlyFuzzesAll`).
 
-**Task 5:** the GitHub release is created before the image is pushed; `check-pinned.sh` accepts any `@sha256:` in compose files and Dockerfiles.
+**Task 5, done 2026-12-25:** the GitHub release is created last (R230); `check-pinned.sh` wants 64 hex characters everywhere (`scripts/check-pinned-test.sh`).
 
 **Task 7 (compat and real-provider harness):**
 
