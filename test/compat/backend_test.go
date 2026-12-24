@@ -24,6 +24,12 @@ import (
 
 func newDriver(t *testing.T, target string) *s3drv.Driver {
 	t.Helper()
+	return newDriverAs(t, target, "")
+}
+
+// newDriverAs uses the credential in <id>ACCESS_KEY and <id>SECRET_KEY.
+func newDriverAs(t *testing.T, target, id string) *s3drv.Driver {
+	t.Helper()
 	caps, _ := backend.Preset(target) // the target names are provider presets
 	d, err := s3drv.New(s3drv.Config{
 		Caps:            caps,
@@ -31,8 +37,8 @@ func newDriver(t *testing.T, target string) *s3drv.Driver {
 		Region:          env(t, target, "REGION"),
 		Bucket:          env(t, target, "BUCKET"),
 		PathStyle:       true,
-		AccessKeyID:     env(t, target, "ACCESS_KEY"),
-		SecretAccessKey: env(t, target, "SECRET_KEY"),
+		AccessKeyID:     env(t, target, id+"ACCESS_KEY"),
+		SecretAccessKey: env(t, target, id+"SECRET_KEY"),
 	})
 	if err != nil {
 		t.Fatalf("new driver: %v", err)

@@ -85,6 +85,22 @@ func TestRunTwiceKeepsHistory(t *testing.T) {
 	}
 }
 
+func TestTwoReportsForOneTarget(t *testing.T) {
+	in, out := t.TempDir(), t.TempDir()
+	raw, err := os.ReadFile("testdata/in/garage.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"garage.json", "garage-old.json"} {
+		if err := os.WriteFile(filepath.Join(in, name), raw, 0o600); err != nil { //nolint:gosec // a fixed name in a test folder.
+			t.Fatal(err)
+		}
+	}
+	if err := run(in, out, fixedNow); err == nil || !strings.Contains(err.Error(), "another report is also for garage") {
+		t.Errorf("got %v", err)
+	}
+}
+
 func TestParseReportRefuses(t *testing.T) {
 	for name, raw := range map[string]string{
 		"path in the target": `{"target":"../x","cases":[]}`,

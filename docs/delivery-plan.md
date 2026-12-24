@@ -3,7 +3,7 @@
 ## Context
 
 - **Source:** the doc [File service build plan: a Gotenberg for file management](https://claude.ai/artifact/HAfvvAiHpGwbEccKnfPoEA). It says what to build and names three release lines (v0.1, v0.5, v1.0). It does not give the order of work, the gates, or the release mechanics.
-- **This plan:** every phase from the empty `/Users/oluwatobilobaaremu/Rumbu` folder to a released v1.0. "Full version" means the doc's v1.0 column, plus PII protection that works with no setup and HIPAA-readiness documentation; the doc's out-of-scope list is unchanged. Planning only: nothing is built until you start Phase 0.
+- **This plan:** every phase from an empty folder to a released v1.0. "Full version" means the doc's v1.0 column, plus PII protection that works with no setup and HIPAA-readiness documentation; the doc's out-of-scope list is unchanged. Planning only: nothing is built until you start Phase 0.
 - **Companion documents:**
   - [Architecture overview](architecture/overview.md): components, packages, request flows, deployment, and the performance and safety design.
   - [PII and visibility](architecture/pii-and-visibility.md): how classes, visibility and the public route behave with and without rules.

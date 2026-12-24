@@ -7,6 +7,8 @@
 #
 # The env file defines SPIKE_{AWS,R2}_{ENDPOINT,REGION,BUCKET,ACCESS_KEY,SECRET_KEY}.
 # It is sourced inside a subshell, mapped to RUMBU_COMPAT_*, and never printed.
+# SPIKE_{AWS,R2}_MIN_{ACCESS_KEY,SECRET_KEY} are optional: a second credential
+# with only the permissions that docs/stores names, for MIN-PERM.
 # This script never prints a credential, an endpoint or a bucket name.
 set -euo pipefail
 set +x # never trace: a trace would print the values
@@ -31,6 +33,11 @@ fi
 	. "$env_file"
 	set -u
 
+	# Of the suite's own settings, only this one comes from the caller.
+	for v in $(compgen -v RUMBU_COMPAT_ || true); do
+		[ "$v" = RUMBU_COMPAT_LARGE ] || unset "$v"
+	done
+
 	# Map SPIKE_<P>_<F> to RUMBU_COMPAT_<P>_<F>; fail naming the variable only.
 	mapped=()
 	missing=0
@@ -47,6 +54,14 @@ fi
 			# Regions are public words and bucket names are not credentials
 			# (the R2 bucket name equals the project name): not leak-checked.
 			case "$f" in REGION | BUCKET) ;; *) mapped+=("$dst") ;; esac
+		done
+	done
+	for p in AWS R2; do
+		for f in MIN_ACCESS_KEY MIN_SECRET_KEY; do
+			src="SPIKE_${p}_${f}"
+			[ -n "${!src-}" ] || continue
+			export "RUMBU_COMPAT_${p}_${f}=${!src}"
+			mapped+=("RUMBU_COMPAT_${p}_${f}")
 		done
 	done
 	for v in $(compgen -v SPIKE_ || true); do unset "$v"; done
@@ -73,9 +88,10 @@ fi
 		# Whatever happened above, sweep the run prefix, build the matrix, then
 		# check that no value leaked. The sweep refuses an unsafe prefix itself.
 		trap - EXIT
+		trap '' INT TERM # a second Ctrl-C must not stop the sweep
 		local status=$rc
 		echo "== sweep"
-		if RUMBU_COMPAT_SWEEP=1 go test -tags compat -count=1 -run '^TestSweepRunPrefix$' -v ./test/compat/ >"$out/sweep.log" 2>&1; then
+		if RUMBU_COMPAT_SWEEP=1 go test -tags compat -count=1 -timeout 50m -run '^TestSweepRunPrefix$' -v ./test/compat/ >"$out/sweep.log" 2>&1; then
 			echo "sweep: ok"
 		else
 			echo "sweep: FAILED"
@@ -84,7 +100,9 @@ fi
 		grep -E '^\s+sweep_test.go:[0-9]+: sweep ' "$out/sweep.log" | sed -E 's/^[[:space:]]+sweep_test.go:[0-9]+: //' || true
 
 		echo "== matrix"
-		if go run ./test/compat/matrix -in "$out" -out "$matrix_out" >"$out/matrix.log" 2>&1; then
+		if [ "$rc" -ge 128 ]; then
+			echo "matrix: not written, the run was stopped"
+		elif go run ./test/compat/matrix -in "$out" -out "$matrix_out" >"$out/matrix.log" 2>&1; then
 			echo "matrix: written to $matrix_out"
 		else
 			echo "matrix: FAILED"
@@ -121,7 +139,9 @@ fi
 		exit "$status"
 	}
 	trap finish EXIT
-	trap 'exit 130' INT TERM
+	# finish reports rc, so a run that was stopped must set it.
+	trap 'rc=130; exit 130' INT
+	trap 'rc=143; exit 143' TERM
 
 	echo "== run 1"
 	limit=45m

@@ -71,6 +71,9 @@ func run(in, out string, now time.Time) error {
 		if err != nil {
 			return fmt.Errorf("%s: %w", filepath.Base(p), err)
 		}
+		if _, ok := raws[r.Target]; ok {
+			return fmt.Errorf("%s: another report is also for %s", filepath.Base(p), r.Target)
+		}
 		reports = append(reports, r)
 		raws[r.Target] = raw
 	}

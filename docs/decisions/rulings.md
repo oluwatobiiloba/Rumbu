@@ -295,19 +295,17 @@ Findings of the Phase 1 and Phase 2 final reviews that alpha.2 did not fix, chec
 
 **Task 6, done 2026-12-25:** the condition of R222 is met: every link works on GitHub (`TestMarkdownLinks`) and on the site (`scripts/docs-site.sh` fails on a broken one). Links to files that are not on the site go to GitHub. The site is published at `rc.1`, when the repository is public. Task 8's script is `test/readme/run.sh`.
 
-**Task 7 (compat and real-provider harness):**
+**Task 7 (compat and real-provider harness), done 2026-12-25 as far as it needs no credentials:**
 
-- a `-run`-filtered run overwrites `out/<target>.json`;
-- `contract.go` prints `e.Reason`, which may echo body values;
-- the `http_test` config directory comes from the first subtest's `TempDir`;
-- CPUT-OBS and KEYLIM do not sweep after themselves;
-- the matrix `raws[target]` collision;
-- a go test timeout skips `writeReports`;
-- `run.sh` does not scrub `RUMBU_COMPAT_CHECKSUMS` or `RUMBU_COMPAT_SWEEP` exported by the caller;
-- the `run.sh` signal trap can exit 0;
-- the sweep has no `-timeout`;
-- versioned buckets keep old versions;
-- there is no `sweepPrefix` guard unit test.
+- A run with `-run` or `-skip` writes to `out/partial/` and leaves the full report alone.
+- `contract.go` names the place that breaks the contract, not the value.
+- `run.sh` clears the suite's settings that the caller exported, exits with 130 or 143 when it is stopped, and gives the sweep more time than the sweep takes for itself.
+- The matrix tool refuses two reports for one target.
+- The run prefix must be `rp/<letters, digits, - and _>/`, with a test (`TestRunPrefixGuard`).
+- `MIN-PERM` runs every conformance case and `rumbu probe` with the smallest permissions (U9).
+- CPUT-OBS and KEYLIM already swept after themselves.
+
+**Accepted:** a run that reaches the time limit of `go test` writes no report. The config file of the suite's server goes when its first subtest ends, after the server has read it. Versioned buckets keep old versions, and are unsupported (U8).
 
 **Not planned:** the RSS of the part-buffer pool. The memory gate bounds it.
 

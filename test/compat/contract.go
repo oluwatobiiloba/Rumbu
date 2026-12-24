@@ -142,7 +142,12 @@ func checkContract(t *testing.T, method, path string, resp *http.Response, body 
 		r2.Body = io.NopCloser(bytes.NewReader(body))
 		if ok, errs := v.ValidateHttpResponse(cr, &r2); !ok {
 			for _, e := range errs {
-				t.Errorf("contract: %s %s -> %d: %s: %s", method, p, resp.StatusCode, e.Message, e.Reason)
+				// Reasons can repeat values of the body. The place is enough.
+				var at []string
+				for _, s := range e.SchemaValidationErrors {
+					at = append(at, s.FieldPath)
+				}
+				t.Errorf("contract: %s %s -> %d: %s %v", method, p, resp.StatusCode, e.Message, at)
 			}
 		}
 	}

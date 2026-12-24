@@ -14,7 +14,7 @@
 
 ## Context
 
-Phase 4 is complete on branch `phase-4` (PR #27) and not merged. GitHub Actions runs nothing until billing is sorted out in January 2027. Branch `phase-5` starts from `phase-4`, so this work does not wait. After PR #27 is merged, `phase-5` is rebased onto `main` only if the merge changed the commits.
+Phase 4 is complete on branch `phase-4` (PR #27) and not merged. No GitHub Actions job runs before January 2027. Branch `phase-5` starts from `phase-4`, so this work does not wait. After PR #27 is merged, `phase-5` is rebased onto `main` only if the merge changed the commits.
 
 Order of releases: `v0.1.0-beta.1` (Phase 4, needs Actions), then `v0.1.0-rc.1`, then `v0.1.0` at least 14 nights later.
 
@@ -96,9 +96,9 @@ Everything in the earlier plans' Global Constraints still holds. Additions:
 
 - [ ] The full suite on Garage, SeaweedFS, AWS and R2 at the release commit; the matrix is published from it.
 - [ ] `LC-URLENC` on AWS and R2; the owner then decides on `EncodingType=url` (R225).
-- [ ] `rumbu probe` and `/ready` under the smallest permission set on AWS and R2 (U9).
+- [ ] `rumbu probe` and `/ready` under the smallest permission set on AWS and R2 (U9). The suite does it as `MIN-PERM` once `SPIKE_{AWS,R2}_MIN_{ACCESS_KEY,SECRET_KEY}` are set; Garage and SeaweedFS pass.
 - [ ] CP6 on a versioned AWS bucket (U8). Without it the guide says "unsupported".
-- [ ] `run.sh` exits non-zero after a signal, and a filtered run no longer overwrites a full report.
+- [x] `run.sh` exits non-zero after a signal, and a filtered run no longer overwrites a full report.
 - Needs the owner and real credentials.
 
 ## Task 8: Stranger test
@@ -108,7 +108,7 @@ Everything in the earlier plans' Global Constraints still holds. Additions:
 
 ## Task 9: Public, and `rc.1`
 
-- [ ] gitleaks over the full history, and a read through the internal docs that become visible (handovers, plans, spikes, archive) for private details.
+- [ ] (Done once on 2026-12-25, clean; repeat at the release commit.) gitleaks over the full history, and a read through the internal docs that become visible (handovers, plans, spikes, archive) for private details.
 - [ ] The owner checks trademarks and decides on the name (ADR 0006).
 - [ ] The owner makes the repository and the image public, turns on private vulnerability reporting and branch protection, and tags `v0.1.0-rc.1`.
 - [ ] From the public release: download, verify, run the README.

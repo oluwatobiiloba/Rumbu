@@ -3,7 +3,7 @@
 ## Context
 
 - **Source:** the doc [File service build plan: a Gotenberg for file management](https://claude.ai/artifact/HAfvvAiHpGwbEccKnfPoEA). It says what to build and names three release lines (v0.1, v0.5, v1.0). It does not give the order of work, the gates, or the release mechanics.
-- **This plan:** every phase from the empty `/Users/oluwatobilobaaremu/Rumbu` folder to a released v1.0 ("full version" = the doc's v1.0 column, expanded with out-of-the-box PII/visibility ergonomics, pre-1.0 envelope encryption, and HIPAA/GDPR/SOC 2/PCI-DSS technical safeguards). Scoping and planning only: nothing is built until you start Phase 0.
+- **This plan:** every phase from an empty folder to a released v1.0 ("full version" = the doc's v1.0 column, expanded with out-of-the-box PII/visibility ergonomics, pre-1.0 envelope encryption, and HIPAA/GDPR/SOC 2/PCI-DSS technical safeguards). Scoping and planning only: nothing is built until you start Phase 0.
 - **Companion scoping specs:**
   - [PII & Visibility Architecture](architecture/pii-and-visibility.md) — 2D `visibility × classification` model, zero-config default zones, public write-only intake ("dropbox"), and attested redacted public derivatives.
   - [Compliance & HIPAA Feasibility Architecture](architecture/compliance-and-hipaa.md) — HIPAA 45 CFR § 164.312 mapping, HITECH Safe Harbor `RMBE` envelope encryption, native Go FIPS 140-3, tamper-evident audit logs, BAA provider matrix, and GDPR/SOC 2/ISO 27001/PCI-DSS profiles.

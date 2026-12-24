@@ -6,6 +6,13 @@
         { "accessKey": "rumbu-ci", "secretKey": "rumbu-ci-secret-not-real" }
       ],
       "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    },
+    {
+      "name": "rumbu-ci-min",
+      "credentials": [
+        { "accessKey": "rumbu-ci-min", "secretKey": "rumbu-ci-min-secret-not-real" }
+      ],
+      "actions": ["Read:rumbu-ci", "Write:rumbu-ci", "List:rumbu-ci"]
     }
   ]
 }

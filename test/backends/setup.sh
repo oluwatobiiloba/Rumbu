@@ -23,6 +23,10 @@ if ! $G key info rumbu-ci >/dev/null 2>&1; then
 fi
 $G bucket info rumbu-ci >/dev/null 2>&1 || $G bucket create rumbu-ci >/dev/null
 $G bucket allow --read --write --owner rumbu-ci --key rumbu-ci >/dev/null
+# The smallest permissions that docs/stores/garage.md names (MIN-PERM). Garage finds a
+# key by a part of its name, so this one must not contain the other.
+$G key info least-ci >/dev/null 2>&1 || $G key create least-ci >/dev/null
+$G bucket allow --read --write rumbu-ci --key least-ci >/dev/null
 
 # SeaweedFS: wait for the S3 gateway, create the bucket, then verify it exists.
 for _ in $(seq 1 60); do
@@ -43,10 +47,14 @@ fi
 LIST=$($S sh -c 'echo "s3.bucket.list" | weed shell -master=localhost:9333' 2>&1)
 grep -q 'rumbu-ci' <<<"$LIST" || { echo "seaweedfs bucket rumbu-ci is missing" >&2; exit 1; }
 
+field() { awk -F: "/$1/ {gsub(/ /,\"\",\$2); print \$2}"; }
 INFO=$($G key info rumbu-ci --show-secret)
-AK=$(printf '%s\n' "$INFO" | awk -F: '/Key ID/ {gsub(/ /,"",$2); print $2}')
-SK=$(printf '%s\n' "$INFO" | awk -F: '/Secret key/ {gsub(/ /,"",$2); print $2}')
-[ -n "$AK" ] && [ -n "$SK" ] || { echo "could not read key" >&2; exit 1; }
+AK=$(field 'Key ID' <<<"$INFO")
+SK=$(field 'Secret key' <<<"$INFO")
+INFO=$($G key info least-ci --show-secret)
+MIN_AK=$(field 'Key ID' <<<"$INFO")
+MIN_SK=$(field 'Secret key' <<<"$INFO")
+[ -n "$AK" ] && [ -n "$SK" ] && [ -n "$MIN_AK" ] && [ -n "$MIN_SK" ] || { echo "could not read key" >&2; exit 1; }
 
 cat > .env.backends <<EOF
 RUMBU_COMPAT_TARGETS=garage,seaweedfs
@@ -55,10 +63,14 @@ RUMBU_COMPAT_GARAGE_REGION=garage
 RUMBU_COMPAT_GARAGE_BUCKET=rumbu-ci
 RUMBU_COMPAT_GARAGE_ACCESS_KEY=$AK
 RUMBU_COMPAT_GARAGE_SECRET_KEY=$SK
+RUMBU_COMPAT_GARAGE_MIN_ACCESS_KEY=$MIN_AK
+RUMBU_COMPAT_GARAGE_MIN_SECRET_KEY=$MIN_SK
 RUMBU_COMPAT_SEAWEEDFS_ENDPOINT=http://127.0.0.1:8333
 RUMBU_COMPAT_SEAWEEDFS_REGION=us-east-1
 RUMBU_COMPAT_SEAWEEDFS_BUCKET=rumbu-ci
 RUMBU_COMPAT_SEAWEEDFS_ACCESS_KEY=rumbu-ci
 RUMBU_COMPAT_SEAWEEDFS_SECRET_KEY=rumbu-ci-secret-not-real
+RUMBU_COMPAT_SEAWEEDFS_MIN_ACCESS_KEY=rumbu-ci-min
+RUMBU_COMPAT_SEAWEEDFS_MIN_SECRET_KEY=rumbu-ci-min-secret-not-real
 EOF
 echo "wrote $(pwd)/.env.backends"

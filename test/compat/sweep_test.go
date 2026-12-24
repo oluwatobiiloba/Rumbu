@@ -5,6 +5,7 @@ package compat
 import (
 	"context"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -16,11 +17,11 @@ import (
 	"github.com/oluwatobiiloba/rumbu/internal/key"
 )
 
+var runPrefix = regexp.MustCompile(`^rp/[A-Za-z0-9][A-Za-z0-9_-]*/$`)
+
 // validRunPrefix reports whether p names one run: it starts with rp/, ends with
 // / and has a name in between.
-func validRunPrefix(p string) bool {
-	return strings.HasPrefix(p, "rp/") && strings.HasSuffix(p, "/") && p != "rp/"
-}
+func validRunPrefix(p string) bool { return runPrefix.MatchString(p) }
 
 // sweepPrefix returns RUMBU_COMPAT_RUN_PREFIX after the safety checks, so a
 // sweep can never reach outside one run.

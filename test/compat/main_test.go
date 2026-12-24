@@ -3,6 +3,7 @@
 package compat
 
 import (
+	"flag"
 	"fmt"
 	"os"
 	"os/exec"
@@ -18,6 +19,16 @@ var (
 )
 
 func TestMain(m *testing.M) { os.Exit(runMain(m)) }
+
+// filtered reports whether -run or -skip left out tests.
+func filtered() bool {
+	for _, name := range []string{"test.run", "test.skip"} {
+		if f := flag.Lookup(name); f != nil && f.Value.String() != "" {
+			return true
+		}
+	}
+	return false
+}
 
 func runMain(m *testing.M) int {
 	if os.Getenv("RUMBU_COMPAT_SWEEP") == "1" { // the sweep records no case and writes no report
@@ -55,7 +66,14 @@ func runMain(m *testing.M) int {
 
 	code := m.Run()
 	stopServer()
-	if err := writeReports("out", targets); err != nil {
+	out := "out"
+	if filtered() && reportLabel("") == "" {
+		// The full report stays. The checksum run is filtered on purpose, and has
+		// a report name of its own.
+		out = filepath.Join(out, "partial")
+		fmt.Fprintln(os.Stderr, "compat: not every test ran, so the reports go to test/compat/"+filepath.ToSlash(out))
+	}
+	if err := writeReports(out, targets); err != nil {
 		fmt.Fprintln(os.Stderr, "compat: cannot write the reports:", err)
 		code = 1
 	}

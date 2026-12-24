@@ -18,6 +18,7 @@ A case that cannot reach a store, or whose SDK call is refused, is `observed` wi
 - `BE-*`: the `internal/backend/backendtest` conformance cases, run on the S3 driver. Five of them test `conditional_put` and run only on a store that sets it: `BE-PutIfMatchCurrent`, `BE-PutIfMatchStale`, `BE-PutIfNoneMatchExisting`, `BE-CompleteIfNoneMatchExisting` and `BE-PresignPutIfNoneMatch`. The `BE-Presign*` cases (beta.1) need `presign` and send real HTTP requests without credentials. `BE-PresignPutTampered` holds the S1 cases T1 to T9, T11 and T12, plus a changed class, key and method: each must be refused and store nothing. `BE-ListParts`, `BE-ListUploads` and `BE-NoSuchUpload` (beta.1) check the multipart listings page by page.
 - `LC-*`: listing through `listing.Service` (walk, cursor replay, mutation, sort order) and observations of continuation tokens and control-byte keys.
 - `CP-*`: server-side copy and header patches, including what a patch keeps of storage class, encryption, tags, redirect and checksum.
+- `MIN-PERM`: every `BE-*` case and `rumbu probe` again, with the smallest permissions that the store guides name. `unsupported` means that no such credential was given.
 - `CPUT-OBS`, `KEYLIM`, `S4-B`, `S4-NFC`: conditional writes, key-length limits, key round trips and Unicode normalisation.
 - `HTTP-*`: the real `rumbu` binary, started on a free port with one store per target. Every response is checked against `api/openapi.yaml`.
 - The alpha.3 exit-gate cases are `HTTP-*` cases too. The server's config gives each store two class-`pii` rules under the run prefix (`pubrule/**` and `lacc/*/ruled/**`), a key with `access:write`, a public rate limit of 1000 per second (burst 1000) and the public negative cache off. Every other case writes outside the two rule subtrees, so it runs with zero rules. The server's stdout and stderr are also kept in memory for the cases, and are never printed. Each case also talks to the store directly with the SDK, to plant objects Rumbu did not write.
@@ -47,12 +48,13 @@ set -a; . test/backends/.env.backends; set +a
 go test -tags compat -count=1 -v ./test/compat/...
 ```
 
-Each target named in `RUMBU_COMPAT_TARGETS` needs `RUMBU_COMPAT_<TARGET>_{ENDPOINT,REGION,BUCKET,ACCESS_KEY,SECRET_KEY}`; the target name is also the preset. The run writes `test/compat/out/<target>.json`, even when cases fail.
+Each target named in `RUMBU_COMPAT_TARGETS` needs `RUMBU_COMPAT_<TARGET>_{ENDPOINT,REGION,BUCKET,ACCESS_KEY,SECRET_KEY}`; the target name is also the preset. The run writes `test/compat/out/<target>.json`, even when cases fail. With `-run` or `-skip` it writes to `out/partial/` instead, so the full report stays.
 
 - `RUMBU_COMPAT_RUN_PREFIX` puts every key the new cases write under one prefix, which suits a shared bucket. It must look like `rp/<run>/`, and the suite refuses to start without it for every target except garage and seaweedfs. The backendtest conformance cases keep their own `betest-` prefix.
 - `RUMBU_COMPAT_SERVER_LOG` is a file that also receives the server's log from the HTTP cases. The cases read the same output from memory whether or not it is set, and a passing run never prints it.
 
-- `RUMBU_COMPAT_LARGE=1` adds `HTTP-MULTIPART-6G`. It needs over 6 GiB free on the store, sends 6 GiB to each target, and needs a longer limit: add `-timeout 6h`. To run it alone, add `-run '^TestLargeUpload$'`; the report then holds only that case.
+- `RUMBU_COMPAT_LARGE=1` adds `HTTP-MULTIPART-6G`. It needs over 6 GiB free on the store, sends 6 GiB to each target, and needs a longer limit: add `-timeout 6h`. To run it alone, add `-run '^TestLargeUpload$'`.
+- `RUMBU_COMPAT_<TARGET>_MIN_{ACCESS_KEY,SECRET_KEY}` is a second credential with only the permissions that the [store guides](../stores/README.md#the-smallest-permissions) name. `MIN-PERM` uses it. `test/backends/setup.sh` makes one for garage and seaweedfs.
 
 ## The browser test
 
@@ -68,7 +70,7 @@ This writes `matrix.md` and copies each report to `history/<YYYY-MM-DD>-<target>
 
 ## Weekly real-provider run
 
-`test/realprovider/run.sh [env-file]` runs the suite against AWS and R2 (the default env file is `spikes/.env.spikes`, git-ignored). The owner must be present: it uses real credentials and writes to real buckets. It needs `SPIKE_{AWS,R2}_{ENDPOINT,REGION,BUCKET,ACCESS_KEY,SECRET_KEY}` in the file. The script sources the file in a subshell, maps the values to `RUMBU_COMPAT_{AWS,R2}_*`, and never prints a value. Set `MATRIX_OUT` to write the matrix somewhere other than `docs/compat`.
+`test/realprovider/run.sh [env-file]` runs the suite against AWS and R2 (the default env file is `spikes/.env.spikes`, git-ignored). The owner must be present: it uses real credentials and writes to real buckets. It needs `SPIKE_{AWS,R2}_{ENDPOINT,REGION,BUCKET,ACCESS_KEY,SECRET_KEY}` in the file. Add `SPIKE_{AWS,R2}_MIN_{ACCESS_KEY,SECRET_KEY}` for `MIN-PERM`. The script sources the file in a subshell, maps the values to `RUMBU_COMPAT_{AWS,R2}_*`, and never prints a value. Set `MATRIX_OUT` to write the matrix somewhere other than `docs/compat`.
 
 ```sh
 test/realprovider/run.sh
@@ -80,10 +82,10 @@ It prints the run prefix (`rp/<UTC date>-<8 hex>/`, not secret) and then:
 2. Run 2 (C3): `TestHTTP` again with `RUMBU_COMPAT_CHECKSUMS=when_supported`, which sets `checksums: when_supported` on each store. Log: `out/run2.log`. Reports: `out/<target>-when_supported.json` (the matrix tool refuses dots in a target name). The report's `preset` stays the plain target, and the plain reports are never overwritten.
 3. The sweep, always, even after a failed run: `TestSweepRunPrefix` first aborts the in-progress multipart uploads under the run prefix, then lists everything under it, deletes it, lists again and fails if anything remains. It logs counts, never keys, and records no case. Log: `out/sweep.log`.
 4. The matrix: `go run ./test/compat/matrix -in test/compat/out -out docs/compat`, which also merges the `garage.json` and `seaweedfs.json` reports already in `out/`.
-5. The leak check: the six mapped values (`ENDPOINT`, `ACCESS_KEY` and `SECRET_KEY` of both targets; regions are public words and bucket names are not credentials, so neither is checked) is searched for in `out/` and the matrix directory. It prints `leak check: <VARIABLE> clean` or `FOUND in <n> files`, never the value. The log tails are shown only when the check finds nothing.
+5. The leak check: the mapped values (`ENDPOINT` and every key of both targets; regions are public words and bucket names are not credentials, so neither is checked) are searched for in `out/` and the matrix directory. It prints `leak check: <VARIABLE> clean` or `FOUND in <n> files`, never the value. The log tails are shown only when the check finds nothing.
 
 On r2, `LC-MUT` failing is the documented listing deviation (ADR 0014 §1), not a regression.
 
-The exit status is non-zero if run 1, run 2, the sweep, the matrix or the leak check failed. CP6 is not run: no versioned bucket is configured.
+The exit status is non-zero if run 1, run 2, the sweep, the matrix or the leak check failed. If you stop the script, it still sweeps, writes no matrix and exits with 130 or 143. CP6 is not run: no versioned bucket is configured.
 
 The sweep's safety rule: `TestSweepRunPrefix` skips unless `RUMBU_COMPAT_SWEEP=1`, and it stops with an error before any call unless `RUMBU_COMPAT_RUN_PREFIX` starts with `rp/`, ends with `/` and has a run name after `rp/`. It lists and aborts only under that prefix and refuses to delete a key outside it.
