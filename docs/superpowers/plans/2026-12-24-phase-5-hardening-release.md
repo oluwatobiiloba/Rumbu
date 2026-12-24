@@ -66,19 +66,19 @@ Everything in the earlier plans' Global Constraints still holds. Additions:
 
 **Files:** `.github/workflows/nightly.yml`, `Makefile`, `internal/listing`.
 
-- [ ] A matrix job per fuzzer with `fail-fast: false`: `FuzzParse`, `FuzzParseRange`, `FuzzResolve`, `FuzzVerify`, `FuzzOverlap`, and a new `FuzzDecodeCursor`.
-- [ ] A test that fails when a `Fuzz` function in the repository is missing from the nightly matrix.
-- [ ] `make fuzz-short` runs all of them.
-- [ ] Run each for 10 minutes locally once, in parallel.
+- [x] A matrix job per fuzzer with `fail-fast: false`: `FuzzParse`, `FuzzParseRange`, `FuzzResolve`, `FuzzVerify`, `FuzzOverlap`, and a new `FuzzDecodeCursor`.
+- [x] A test that fails when a `Fuzz` function in the repository is missing from the nightly matrix.
+- [x] `make fuzz-short` runs all of them.
+- [x] Run each for 10 minutes locally once, in parallel.
 
 ## Task 5: Release pipeline
 
 **Files:** `.github/workflows/release.yml`, `.goreleaser.yaml`, `scripts/{check-pinned,image-check}.sh`, `docs/verify-a-release.md`.
 
-- [ ] Order: build and push the image, check it, then create the GitHub release. A failed image check leaves no release.
-- [ ] An SBOM for each archive and for the image; build provenance for both, as GitHub attestations; a step that verifies them with `gh attestation verify` and fails the release.
-- [ ] `check-pinned.sh` asks for `@sha256:` and 64 hex characters in compose files and Dockerfiles, with a test of a short digest.
-- [ ] Attestations need a public repository on GitHub's Free, Pro and Team plans, so everything up to signing is tried with a snapshot, and `rc.1` is the first real run.
+- [x] Order: build and push the image, check it, then create the GitHub release. A failed image check leaves no release.
+- [x] An SBOM for each archive and for the image; build provenance for both, as GitHub attestations; a step that verifies them with `gh attestation verify` and fails the release.
+- [x] `check-pinned.sh` asks for `@sha256:` and 64 hex characters in compose files and Dockerfiles, with a test of a short digest.
+- [x] Attestations need a public repository on GitHub's Free, Pro and Team plans, so everything up to signing is tried with a snapshot, and `rc.1` is the first real run.
 
 ## Task 6: Docs for a stranger
 

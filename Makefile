@@ -22,8 +22,6 @@ browser:
 	bash test/browser/run.sh
 
 fuzz-short:
-	go test ./internal/key -run '^$$' -fuzz FuzzParse -fuzztime 30s
-	go test ./internal/transfer -run '^$$' -fuzz FuzzParseRange -fuzztime 30s
-	go test ./internal/token -run '^$$' -fuzz FuzzVerify -fuzztime 30s
+	bash scripts/fuzz.sh 30s
 
 check: lint test vuln

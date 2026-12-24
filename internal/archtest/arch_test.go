@@ -268,3 +268,49 @@ func TestWhoConnects(t *testing.T) {
 		t.Error("the driver's own client was not found")
 	}
 }
+
+// TestNightlyFuzzesAll: the nightly workflow has one job for each Fuzz function
+// of the repository, and no job for one that is gone.
+func TestNightlyFuzzesAll(t *testing.T) {
+	jobs := map[string]bool{}
+	src, err := os.ReadFile("../../.github/workflows/nightly.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range regexp.MustCompile(`(?m)^\s+- \{pkg: \./(\S+), fuzz: (Fuzz\w+)\}$`).FindAllStringSubmatch(string(src), -1) {
+		jobs[m[1]+" "+m[2]] = true
+	}
+	inCode := map[string]bool{}
+	fuzz := regexp.MustCompile(`(?m)^func (Fuzz\w*)\(`)
+	for _, root := range []string{"internal", "cmd", "test"} {
+		err := filepath.WalkDir(filepath.Join("..", "..", root), func(p string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasSuffix(p, "_test.go") {
+				return err
+			}
+			src, err := os.ReadFile(p) //nolint:gosec // a source file of this repository.
+			if err != nil {
+				return err
+			}
+			for _, m := range fuzz.FindAllStringSubmatch(string(src), -1) {
+				inCode[strings.TrimPrefix(filepath.ToSlash(filepath.Dir(p)), "../../")+" "+m[1]] = true
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(inCode) == 0 {
+		t.Fatal("no Fuzz function found")
+	}
+	for f := range inCode {
+		if !jobs[f] {
+			t.Errorf("no nightly job for %s", f)
+		}
+	}
+	for j := range jobs {
+		if !inCode[j] {
+			t.Errorf("the nightly job %s has no Fuzz function", j)
+		}
+	}
+}
