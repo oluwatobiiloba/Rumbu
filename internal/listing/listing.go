@@ -106,7 +106,11 @@ func (w *walk) fetch(ctx context.Context, token string, maxKeys int) (entries []
 	})
 	if err != nil {
 		if errors.Is(err, backend.ErrInvalidToken) {
-			return nil, "", false, withReason(ErrCursorInvalid, "provider")
+			if w.calls == 1 {
+				return nil, "", false, withReason(ErrCursorInvalid, "provider")
+			}
+			// The token is not the client's: the provider made it a moment ago.
+			return nil, "", false, &backend.Error{Op: "List", Kind: backend.ErrUnavailable, Cause: "the store refused its own continuation token"}
 		}
 		return nil, "", false, err
 	}
@@ -206,7 +210,7 @@ func (w *walk) listDefault(ctx context.Context) (Page, error) {
 		slices.SortFunc(entries, func(a, b Entry) int { return strings.Compare(entryName(a), entryName(b)) })
 		page := Page{Entries: entries}
 		if truncated {
-			pt, err := json.Marshal(next)
+			pt, err := marshal(next)
 			if err != nil {
 				return Page{}, errors.New("listing: cursor encode failed")
 			}
@@ -318,7 +322,7 @@ func (w *walk) listSorted(ctx context.Context) (Page, error) {
 	}
 	page := Page{Entries: rest[:w.r.Limit]}
 	last := w.posOf(page.Entries[len(page.Entries)-1])
-	pt, err := json.Marshal([]any{last.group, last.value, last.key})
+	pt, err := marshal([]any{last.group, last.value, last.key})
 	if err != nil {
 		return Page{}, errors.New("listing: cursor encode failed")
 	}

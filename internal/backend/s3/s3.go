@@ -111,7 +111,7 @@ func newDriver(c Config, optFns ...func(*awss3.Options)) (*Driver, error) {
 		Region:                     c.Region,
 		Credentials:                credentials.NewStaticCredentialsProvider(c.AccessKeyID, c.SecretAccessKey, ""),
 		UsePathStyle:               c.PathStyle,
-		HTTPClient:                 &http.Client{Transport: tr},
+		HTTPClient:                 &http.Client{Transport: tr, CheckRedirect: noRedirect},
 		RequestChecksumCalculation: reqChecksum,
 		ResponseChecksumValidation: respChecksum,
 	}
@@ -124,6 +124,10 @@ func newDriver(c Config, optFns ...func(*awss3.Options)) (*Driver, error) {
 	}
 	return &Driver{client: client, signer: awss3.NewPresignClient(signing), bucket: c.Bucket, caps: c.Caps, tr: tr}, nil
 }
+
+// noRedirect makes a redirect an ordinary failed answer. The store does not
+// choose where Rumbu connects: only the configuration does (R227).
+func noRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
 func (d *Driver) bkt() *string { return aws.String(d.bucket) }
 

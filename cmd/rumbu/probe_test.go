@@ -295,3 +295,40 @@ func TestProbeOutputHasNoSecrets(t *testing.T) {
 		}
 	}
 }
+
+// normalises is a store that keeps every header but writes it its own way.
+type normalises struct {
+	*memfake.Fake
+	drop bool
+}
+
+func (n normalises) Head(ctx context.Context, k key.Key, c backend.Conditions) (backend.ObjectInfo, error) {
+	info, err := n.Fake.Head(ctx, k, c)
+	if info.ContentType != "" {
+		info.ContentType += "; charset=UTF-8"
+	}
+	if info.CacheControl == "max-age=60" {
+		info.CacheControl, info.ContentLanguage, info.Expires = "Max-Age = 60", "en-gb", "Wednesday, 21-Oct-37 07:28:00 GMT"
+		if n.drop {
+			info.ContentEncoding = ""
+		}
+	}
+	return info, err
+}
+
+// TestProbeNormalisedHeaders: a header that comes back spelled differently is
+// kept; one that does not come back is lost.
+func TestProbeNormalisedHeaders(t *testing.T) {
+	for _, drop := range []bool{false, true} {
+		be := normalises{memfake.New().Serve(t), drop}
+		var out, errOut syncBuf
+		hooks := serveHooks{newBackend: func(string, config.Store) (backend.Backend, error) { return be, nil }}
+		want, says := exitOK, "copy_replace_metadata true true\n"
+		if drop {
+			want, says = exitDifference, "copy_replace_metadata true false\n"
+		}
+		if code := dispatch(context.Background(), []string{"probe", "files"}, probeEnv("aws"), &out, &errOut, hooks); code != want || !strings.Contains(out.String(), says) {
+			t.Errorf("drop %t: exit %d, want %d\n%s%s", drop, code, want, out.String(), errOut.String())
+		}
+	}
+}

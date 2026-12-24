@@ -21,6 +21,10 @@ var ErrSortRequiresIndex = errors.New("sort requires index")
 // ErrListGuard is wrapped with the guard word when a provider walk is stopped.
 var ErrListGuard = errors.New("list guard tripped")
 
+// ErrCursorTooLong means the next page's cursor would pass maxCursorLen, so no
+// client could send it back.
+var ErrCursorTooLong = errors.New("listing: cursor too long")
+
 const (
 	maxCursorLen = 4096
 	macTag       = "rumbu-cursor-v1\x00"
@@ -88,16 +92,28 @@ func (c *Codec) mac(key, p []byte) []byte {
 	return h.Sum(nil)
 }
 
+// marshal is json.Marshal without the HTML escapes, which take six bytes for
+// each <, > and & of a name.
+func marshal(v any) ([]byte, error) {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(b.Bytes(), []byte("\n")), nil
+}
+
 // Encode returns the wire form of a cursor carrying pt.
 func (c *Codec) Encode(b Binding, pt json.RawMessage) (string, error) {
-	p, err := json.Marshal(payload{1, b.Store, b.Prefix, b.Delim, b.Sort, b.Order, pt})
+	p, err := marshal(payload{1, b.Store, b.Prefix, b.Delim, b.Sort, b.Order, pt})
 	if err != nil {
 		return "", errors.New("listing: cursor encode failed")
 	}
 	enc := base64.RawURLEncoding
 	s := enc.EncodeToString(p) + "." + enc.EncodeToString(c.mac(c.keys[0], p))
 	if len(s) > maxCursorLen {
-		return "", errors.New("listing: cursor too long")
+		return "", ErrCursorTooLong
 	}
 	return s, nil
 }

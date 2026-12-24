@@ -1,6 +1,6 @@
 # Rulings map
 
-Committed docs cite decisions as R1 to R226 and N1 to N6. N2 has no row: no ruling was recorded under that label, and no document cites it. These labels came from the Phase 0 working ledger, which is not part of the repository. This file maps each one to a one-line decision and to where the substance is recorded.
+Committed docs cite decisions as R1 to R229 and N1 to N6. N2 has no row: no ruling was recorded under that label, and no document cites it. These labels came from the Phase 0 working ledger, which is not part of the repository. This file maps each one to a one-line decision and to where the substance is recorded.
 
 - "Owner" means the project owner decided. "Controller" means the person or agent coordinating the Phase 0 work decided, within the owner's standing instructions. Controller rulings that the owner later accepted wholesale (R35) are still listed as controller rulings.
 - "Task N" labels in the docs refer to the tasks of [the Phase 0 plan](../superpowers/plans/2026-12-07-phase-0-bootstrap-decisions-spikes.md). In rows R43 to R79, "Task N" refers to [the Phase 1 plan](../superpowers/plans/2026-12-11-phase-1-walking-skeleton.md); in rows R80 to R156, to [the Phase 2 plan](../superpowers/plans/2026-12-12-phase-2-object-operations.md); in rows R157 to R177, to [the Phase 3 plan](../superpowers/plans/2026-12-12-phase-3-access-privacy.md); in rows R178 to R215, to [the Phase 4 plan](../superpowers/plans/2026-12-22-phase-4-direct-transfers.md); in rows R216 and later, to [the Phase 5 plan](../superpowers/plans/2026-12-24-phase-5-hardening-release.md).
@@ -237,6 +237,9 @@ Committed docs cite decisions as R1 to R226 and N1 to N6. N2 has no row: no ruli
 | R224 | 2026-12-24 | Controller | No `ordered_listing` flag. Rumbu promises no order across pages on any store, so the flag would switch nothing. | [ADR 0014](0014-listing.md) open question 2 |
 | R225 | 2026-12-24 | Controller | `EncodingType=url` (R151) stays off until the new compat case `LC-URLENC` has run on AWS and R2. Garage and SeaweedFS pass it with form decoding. The owner then decides. The contract does not change either way. | [ADR 0014](0014-listing.md) open question 5; [Phase 5 plan](../superpowers/plans/2026-12-24-phase-5-hardening-release.md) Task 7 |
 | R226 | 2026-12-24 | Controller | No `allow_insecure_endpoint` in v0.1. A store on plain HTTP needs TLS in front of it, or dev mode. The setting can be added later. | [ADR 0015](0015-config-health-capabilities.md) open question 1 |
+| R227 | 2026-12-25 | Controller | The S3 driver follows no redirect. A store that answers 3xx has failed the request. Only the configuration decides where Rumbu connects, so a wrong region or endpoint shows as an error and not as a second connection. | [Threat model](../security/threat-model.md) section 15, blocker 8 |
+| R228 | 2026-12-25 | Controller | Answers that change in Phase 5, each a defect found by a review: a repeated `prefix` on `createObject` is `400 invalid_request`; a listing whose next cursor would pass 4 KiB is `400 invalid_request`, not 500; a store that refuses its own continuation token mid-request is 503, not `cursor_invalid`; `bytes=-0` obeys the preconditions and `If-Range` before its 416; a JSON body whose connection broke is logged as 499. No code, field or route is added or removed. | [ADR 0014](0014-listing.md) section 2; [upgrade note](../upgrade/0.1.0-rc.1.md) |
+| R229 | 2026-12-25 | Controller | A startup error repeats a refused value only up to 16 bytes, and otherwise gives its length. A secret pasted into the wrong setting then stays out of the log, whether it came from the file, the environment or `${VAR}`. | [ADR 0015](0015-config-health-capabilities.md) section 2 |
 | N1 | 2026-12-09 | Controller | An absent `vis` claim resolves to the rule default at mint time, with the ADR 0010 section 3 clamping. | [ADR 0012](0012-tokens-and-key-ring.md) |
 | N3 | 2026-12-09 | Controller | `complete` re-evaluates rules. If the requested visibility is now illegal, the object stays private with a matching 409. A failed flip gives `copy_conflict` or `backend_unavailable`, and `complete` is retryable and idempotent. | [ADR 0011](0011-overwrite-and-copy.md); [ADR 0012](0012-tokens-and-key-ring.md) |
 | N4 | 2026-12-09 | Controller | `visibility_above_ceiling` (409) is added for a requested visibility above the rule ceiling. | [ADR 0017](0017-state-rule-and-errors.md) |
@@ -274,19 +277,14 @@ Findings of the Phase 1 and Phase 2 final reviews that alpha.2 did not fix, chec
 - Tests for a cursor with a 31-byte key, for a batch-delete route timeout (`httpapi.TestBatchDeleteRouteTimeoutAuditsEveryKey`), for 4xx and 5xx answers with `InvalidContinuation`, for the `Aborted` hook, and for unverified PATCH copies (`transfer.TestUnverifiedCopyMovePatchFireHook`).
 - `run.sh` also unsets names that the env file defines with `export`.
 
-**Task 3 (code):**
+**Task 3, done 2026-12-25** (R228 has the answers that changed):
 
-- A provider that rejects a token it issued, mid-walk or in sorted mode, is a 503 rather than `cursor_invalid` (R149's any-4xx mapping widens this).
-- Cursor Encode over 4,096 bytes for pathological keys gives a 500.
-- `recover` in the DeleteMany workers. A panic there stops the process, because the worker is not the request's goroutine.
-- Cap or aggregate the logging for a batch-wide outage.
-- Log at ERROR when a GET's backend read fails mid-stream. Today it is only audited.
-- `decodeJSON` maps a client reset to 400 rather than 499.
-- `createObject` takes a repeated `prefix` silently.
-- `bytes=-0` with a stale If-Range.
-- `probe` can exit 3 falsely on stores that normalise headers.
-- Bench Compare: an old share of 0 gives NaN.
-- Tests: an HTTP-level sorted page; check-order interleavings; copy and move route timeouts; the real 5 GiB default; per-key internal errors; the PatchHeaders HEAD comparison.
+- A panic in a worker of a batch delete, of `include=access`, of a readiness check or of the sweeper stopped the whole process and printed the panic, which can hold a key. Each is recovered now (`httpapi.TestWorkerPanic`, `httpapi.TestReadyCheckThatPanicsIsDegraded`, `sweeper.TestSweepPanic`).
+- A provider that refuses its own token mid-walk (`listing.TestProviderRejectsOwnToken`), an over-long cursor (`listing.TestCursorTooLong`, `httpapi.TestListCursorTooLong`), a repeated `prefix` (`httpapi.TestCreateRepeatedPrefix`), and `bytes=-0` with conditions (`httpapi.TestEmptySuffixRange`).
+- A batch-wide outage logs one line per code with a count (`httpapi.TestBatchOutageLogsOnce`); a download the store breaks off is logged at ERROR (`httpapi.TestBrokenDownloadIsLogged`); a client that drops inside a JSON body is a 499 in the log (`httpapi.TestJSONBodyEnds`).
+- `probe` accepts normalised headers (`cmd.TestProbeNormalisedHeaders`). Bench Compare refuses an old share of 0.
+- Found on the way: a route timeout on copy, move, access, metadata and multipart calls could answer 500 instead of 503 (`httpapi.TestRouteTimedOut`, `httpapi.TestCopyRouteTimeout`).
+- The carried tests: an HTTP-level sorted page, two faults at once, route timeouts, the real 5 GiB limit, per-key internal errors, and the PatchHeaders HEAD comparison.
 
 **Task 7:** decide `EncodingType=url` (R151) from `LC-URLENC` on all four stores (R225).
 

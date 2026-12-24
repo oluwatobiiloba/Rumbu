@@ -94,6 +94,13 @@ type tally struct {
 // earlier sweeps gave up; it is emptied by a sweep that reaches the end, so
 // they are tried again after that.
 func (o Options) sweep(ctx context.Context, st Store, stuck map[uploadID]struct{}) {
+	defer func() {
+		// Nothing above a goroutine recovers. The value is not logged: it could
+		// hold a key.
+		if p := recover(); p != nil {
+			o.Log.LogAttrs(ctx, slog.LevelError, "multipart sweep panicked", slog.String("store", st.Name), slog.String("panic_type", fmt.Sprintf("%T", p)))
+		}
+	}()
 	cutoff := time.Now().Add(-o.MaxAge)
 	var t tally
 	var next string

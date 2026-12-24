@@ -63,7 +63,12 @@ func (s *server) createObject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	prefix, err := key.ParsePrefix(r.URL.Query().Get("prefix"))
+	q := r.URL.Query()
+	if len(q["prefix"]) > 1 {
+		writeProblem(w, r, CodeInvalidRequest, "A query parameter is repeated.")
+		return
+	}
+	prefix, err := key.ParsePrefix(q.Get("prefix"))
 	if err != nil {
 		writeProblem(w, r, CodeInvalidKey, "The prefix is not valid.")
 		return

@@ -67,6 +67,10 @@ The MAC signs but does not encrypt. The contents are key names under a prefix th
 
 If a validly signed `pt` is refused by the provider (for example an expired token), Rumbu maps a provider 4xx invalid-token error to `400 cursor_invalid` and anything else to the standard backend-failure response. Which errors providers send for this was not tested (S6 did not send an expired token).
 
+**Amended 2026-12-25 (R228).** Two cases at the edges:
+- Only the token the client brought can be `cursor_invalid`. When one request needs several provider calls and the provider refuses a token it gave in that same request, the store has failed: `503 backend_unavailable`.
+- A next cursor over 4 KiB cannot be issued, because it would be refused when it came back. The page is `400 invalid_request` and asks for a shorter prefix or another limit. Only a very long name or provider token reaches the limit.
+
 ### 3. Provider calls, sorted mode and folders
 
 - **Never send `StartAfter` together with a token** (SA+TOK-late: r2 and the others disagree about which wins).

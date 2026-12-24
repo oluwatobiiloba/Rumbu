@@ -449,7 +449,7 @@ The local figures vary between runs by more than the gap between private and mis
 
 Each beta.1 mitigation maps to the tests that prove it, named as in section 13. `browser.*` is the browser test (`cmd/rumbu`, build tag `browser`), which runs a real Chrome against Rumbu on its in-memory store.
 
-> **Not yet proven on a real provider.** The compat cases marked † are written and passed against a stand-in for a store on the developer's machine, which is not in the repository. They have not run against Garage, SeaweedFS, AWS, R2 or B2. What stands for the real providers until then is spike S1, which ran the tampering cases on garage, seaweedfs, aws and r2 in Phase 0. The release waits for these runs (delivery plan, Phase 4 gate).
+> **Proven on two of four stores.** The compat cases marked † passed on Garage and SeaweedFS on 2026-12-24 (commit `8785bc3`, in containers on the developer's machine). They have not run on AWS or R2. What stands for those two until then is spike S1, which ran the tampering cases on all four in Phase 0. The release waits for these runs (delivery plan, Phase 4 gate). B2 is untested in v0.1 (R216).
 
 ### Presigned URLs (B2)
 
@@ -509,3 +509,22 @@ Each beta.1 mitigation maps to the tests that prove it, named as in section 13. 
 ### Open after beta.1
 
 U2 (no limit on the API-key routes), U3 (an uncompleted single PUT), U6, U7, U8, U9, U11 (a repeated `complete` publishes again), U12 (a presigned GET outlives a change to its object) and U14 (two access changes at the same moment). U13 (a presigned PUT works more than once on garage) is closed unless a store sets `allow_reusable_upload_urls` (R213). The owner accepted U11, U12 and U14 for v0.1 (R218), and U2 stays with the reverse proxy (R219).
+
+## 15. The ten v0.1 blockers
+
+The delivery plan names ten blockers that must be closed with tests before v0.1. Test names are as in section 13; † is a compat case that has yet to run on AWS and R2.
+
+| # | Blocker | Test(s) |
+| --- | --- | --- |
+| 1 | One `Key` type required by the backend interface | `backend.TestKeyTypeRequired` (every operation takes a `key.Key`, and nothing outside package `key` can build one), `key.TestParse`, `key.FuzzParse`, `archtest.TestImportBoundaries` |
+| 2 | Visibility, classification and config fail closed | Visibility and class: `backend.TestDecodeMeta`, `backend.TestParseAndLookup`, `transfer.TestPutHeadErrorFailsClosed`, `transfer.TestCopyDestinationHeadErrorFailsClosed`, `transfer.TestDeleteFailsClosedOnHeadError`. Config: `config.TestUnknownKeyRefused`, `config.TestYAMLStrict`, `config.TestRulesYAMLErrors`, `config.TestMissingSecretRefusedOutsideDev`, `config.TestDevValue` |
+| 3 | A private object with no class gets PII-grade handling | `access.TestDecideWriteRules` and `access.TestEffective` (private without a class is `pii`), `access.TestServeHeaders`, `httpapi.TestPresignGetRefusals` |
+| 4 | Unstamped objects are never served publicly | `publicroute.TestIdentical404s`, `httpapi.TestPublicWire404Identical`; compat `HTTP-PUB-404` |
+| 5 | Signed visibility verified per real provider | `s3.TestPresignPutSignsEverything`, `httpapi.TestCompleteTamperedStore`, `cmd.TestProbePresignTampering`; `HTTP-DIRECT` †. **Open until that case has run on AWS and R2** |
+| 6 | Download XSS | `access.TestServeHeaders`, `access.TestPublicHeaders`, `publicroute.TestServePublicNone`, `httpapi.TestRedeemDisposition`, `httpapi.TestObjectHeadersDeclared`; `browser.TestBrowser` |
+| 7 | Intake uploads grant no read access | `httpapi.TestReceiptGrantsNothing`, `token.TestPurposeIsBound`; `browser.TestBrowser`; `HTTP-INTAKE` † |
+| 8 | No request can influence an outbound URL | `s3.TestOutboundAddress` (every call and presigned URL, with hostile keys, tokens and upload IDs), `s3.TestRedirectsNotFollowed`, `cmd.TestCanarySecrets` (hostile `Host` and forwarding headers against a running server), `archtest.TestWhoConnects` (no other code opens a connection) |
+| 9 | Secrets and keyed-HMAC key redaction | `cmd.TestCanarySecrets` (27 operations, a failing store, misplaced secrets), `cmd.TestCanaryStartup`, `httpapi.TestCanaryNeverEscapes`, `config.TestSecretsNeverPrinted`, `config.TestLongValuesNotShown`, `config.TestExpandedValuesNeverShown`, `key.TestRefRedaction`, `key.TestPrefixRedaction` |
+| 10 | Body, header and fan-out limits | Bodies: `httpapi.TestDecodeJSON`, `httpapi.TestStrayBodyTooLarge`, `httpapi.TestUnsentBody`, `transfer.TestFormFieldsLimit`, `transfer.TestPutMaxBytesChunkedAborts`. Headers: `cmd.TestServeHeaderLimit`. Fan-out: `httpapi.TestBatchDelete1001Is413`, `transfer.TestDeleteManyOrderAndConcurrency`, `httpapi.TestListIncludeAccessLimit`, `httpapi.TestListIncludeAccessConcurrency`, `listing.TestSortedCallCap`, `transfer.TestConcurrencyCap` |
+
+The server also gives a client 10 seconds to send its headers (`ReadHeaderTimeout`). That limit has no test of its own.

@@ -132,11 +132,16 @@ func startNodeOn(t *testing.T, fake *memfake.Fake, extra ...string) *node {
 		"RUMBU_API_KEYS__TEST__PREFIXES=*",
 	}, extra...)
 	n := &node{apiKey: apiKey, fake: fake, out: &syncBuf{}, errOut: &syncBuf{}, done: make(chan int, 1)}
+	n.launch(t, env, func(string, config.Store) (backend.Backend, error) { return n.fake, nil })
+	return n
+}
+
+// launch starts the server with env and waits until it is ready. A nil
+// newBackend is the S3 driver, as in production.
+func (n *node) launch(t *testing.T, env []string, newBackend func(string, config.Store) (backend.Backend, error)) {
+	t.Helper()
 	listening := make(chan string, 1)
-	hooks := serveHooks{
-		newBackend: func(string, config.Store) (backend.Backend, error) { return n.fake, nil },
-		listening:  func(a string) { listening <- a },
-	}
+	hooks := serveHooks{newBackend: newBackend, listening: func(a string) { listening <- a }}
 	ctx, cancel := context.WithCancel(context.Background())
 	n.cancel = cancel
 	t.Cleanup(cancel)
@@ -149,7 +154,6 @@ func startNodeOn(t *testing.T, fake *memfake.Fake, extra ...string) *node {
 		t.Fatal("serve did not listen")
 	}
 	eventually(t, "/ready 200", func() bool { return n.status(t, "/ready") == 200 })
-	return n
 }
 
 func (n *node) wait(t *testing.T) int {
@@ -754,5 +758,36 @@ func TestServeDirectTransferSettings(t *testing.T) {
 		if r.StatusCode != want {
 			t.Errorf("allowed %s: %d, want %d", setting, r.StatusCode, want)
 		}
+	}
+}
+
+// TestServeHeaderLimit: a request with more than 64 KiB of headers is refused
+// before any handler sees it.
+func TestServeHeaderLimit(t *testing.T) {
+	n := startNode(t)
+	send := func(size int) int {
+		r, err := http.NewRequest(http.MethodGet, n.url("/version"), http.NoBody)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range 8 {
+			r.Header.Set(fmt.Sprintf("X-Fill-%d", i), strings.Repeat("a", size/8))
+		}
+		resp, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+	if code := send(32 << 10); code != 200 {
+		t.Errorf("32 KiB of headers = %d", code)
+	}
+	// net/http allows 4 KiB on top of the limit.
+	if code := send(72 << 10); code != http.StatusRequestHeaderFieldsTooLarge {
+		t.Errorf("72 KiB of headers = %d, want 431", code)
+	}
+	if n := strings.Count(n.out.String(), `"route":"/version"`); n != 1 {
+		t.Errorf("%d requests reached a handler, want 1", n)
 	}
 }

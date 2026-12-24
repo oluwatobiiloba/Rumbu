@@ -890,8 +890,8 @@ func TestUploadPartPanicBecomesError(t *testing.T) {
 	s, b := newSvc(testLimits(), Hooks{})
 	body, _ := patterned(20*mib + 1)
 	_, err := s.Put(context.Background(), panicBackend{fake}, access.DefaultPolicy(), mustKey(t, "big"), oneReader(body), -1, "application/octet-stream", access.WriteRequest{}, nil)
-	if !errors.Is(err, errWorkerPanic) {
-		t.Fatalf("err = %v, want errWorkerPanic", err)
+	if !errors.Is(err, ErrWorkerPanic) {
+		t.Fatalf("err = %v, want ErrWorkerPanic", err)
 	}
 	if fake.OpenUploads() != 0 || b.InUse() != 0 {
 		t.Errorf("open=%d inuse=%d", fake.OpenUploads(), b.InUse())

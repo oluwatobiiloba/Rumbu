@@ -413,3 +413,34 @@ func TestSweepEveryPage(t *testing.T) {
 		r.want(map[string]int{"files aborted": 1})
 	})
 }
+
+// panicky panics on its first listing.
+type panicky struct {
+	*memfake.Fake
+	done bool
+}
+
+func (p *panicky) ListMultipartUploads(ctx context.Context, o backend.ListUploadsOptions) (backend.UploadPage, error) {
+	if !p.done {
+		p.done = true
+		panic("value with a-secret-name")
+	}
+	return p.Fake.ListMultipartUploads(ctx, o)
+}
+
+// TestSweepPanic: a panic ends one sweep, not the process.
+func TestSweepPanic(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := &panicky{Fake: memfake.New()}
+		open(t, f, "a")
+		time.Sleep(49 * time.Hour)
+		r := run(t, Store{"files", f})
+		time.Sleep(firstWithin)
+		if l := lines(t, &r.log); len(l) != 1 || l[0]["level"] != "ERROR" || l[0]["store"] != "files" || l[0]["panic_type"] != "string" ||
+			strings.Contains(r.log.String(), "secret") {
+			t.Errorf("log = %v", l)
+		}
+		time.Sleep(time.Hour)
+		r.want(map[string]int{"files aborted": 1})
+	})
+}

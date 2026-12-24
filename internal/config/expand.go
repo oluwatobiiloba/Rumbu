@@ -74,14 +74,37 @@ func validVarName(n string) bool {
 // quoted matches a string as %q prints it.
 var quoted = regexp.MustCompile(`"(?:[^"\\]|\\.)*"`)
 
+// gotValue matches the value a refused setting had, as every error names it.
+var gotValue = regexp.MustCompile(`got ` + quoted.String())
+
+// maxShown is the longest value an error repeats, enough to see a typing
+// error. The shortest secret Rumbu takes for itself has 44 characters, an S3
+// secret about 40.
+const maxShown = 16
+
 // hideExpanded returns err with every value that came from a ${NAME} reference
-// shown as the reference. The setting may be the wrong place for a secret, and
-// the error goes to the log.
+// shown as the reference, and a refused value of more than maxShown bytes as
+// its length. The setting may be the wrong place for a secret, and the error
+// goes to the log.
 func hideExpanded(err error, used map[string]string) error {
 	if err == nil {
 		return nil
 	}
-	if msg := hideValues(err.Error(), used); msg != err.Error() {
+	msg := gotValue.ReplaceAllStringFunc(hideValues(err.Error(), used), func(s string) string {
+		v, uerr := strconv.Unquote(strings.TrimPrefix(s, "got "))
+		if uerr != nil {
+			return "got another value"
+		}
+		own := v // without the references
+		for n := range used {
+			own = strings.ReplaceAll(own, "${"+n+"}", "")
+		}
+		if len(own) <= maxShown {
+			return s
+		}
+		return fmt.Sprintf("got a value of %d bytes", len(v))
+	})
+	if msg != err.Error() {
 		return errors.New(msg)
 	}
 	return err

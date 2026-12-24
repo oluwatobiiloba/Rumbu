@@ -540,3 +540,41 @@ func TestExpandedValueInWarning(t *testing.T) {
 		t.Errorf("warnings = %s", all)
 	}
 }
+
+// TestLongValuesNotShown: a refused value long enough to be a secret is not
+// repeated, whatever the setting and wherever it came from. A short one is,
+// so that a typing error can be seen.
+func TestLongValuesNotShown(t *testing.T) {
+	const canary = `canary-7f3a9c2e51d04b"\\-secret`
+	refused := 0
+	for _, f := range fieldList {
+		name := envPrefix + strings.Replace(f.tmpl, "<NAME>", "DOCS", 1)
+		_, warns, err := Load(Sources{Environ: []string{name + "=" + canary}})
+		if err == nil {
+			t.Errorf("%s: no error", name)
+			continue
+		}
+		if out := err.Error() + strings.Join(warns, "\n"); strings.Contains(out, "canary") {
+			t.Errorf("%s: %s", name, out)
+		}
+		if strings.Contains(err.Error(), "bytes") && !strings.Contains(err.Error(), "32 bytes") {
+			refused++
+		}
+	}
+	if refused < 10 {
+		t.Errorf("%d errors give the length", refused)
+	}
+	for _, field := range ruleFields {
+		doc := "stores:\n  docs:\n    rules:\n      - " + field + ": '" + canary + "'\n"
+		if _, _, err := loadYAMLCfg(t, doc); err == nil || strings.Contains(err.Error(), "canary") {
+			t.Errorf("rule %s: %v", field, err)
+		}
+	}
+	if _, _, err := Load(Sources{Environ: []string{"RUMBU_DEV=ture"}}); err == nil || !strings.Contains(err.Error(), `got "ture"`) {
+		t.Errorf("a short value: %v", err)
+	}
+	digits := strings.Repeat("9", 40)
+	if _, _, err := loadYAMLCfg(t, "stores:\n  docs:\n    rules:\n      - max_bytes: "+digits+"\n"); err == nil || strings.Contains(err.Error(), digits) {
+		t.Errorf("a long number: %v", err)
+	}
+}

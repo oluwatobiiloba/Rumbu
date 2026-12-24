@@ -608,3 +608,54 @@ func TestCopyDestinationLimits(t *testing.T) {
 		})
 	}
 }
+
+// sized reports another size than the object has.
+type sized struct {
+	backend.Backend
+	size int64
+}
+
+func (s sized) Head(ctx context.Context, k key.Key, c backend.Conditions) (backend.ObjectInfo, error) {
+	info, err := s.Backend.Head(ctx, k, c)
+	info.Size = s.size
+	return info, err
+}
+
+// TestSingleCopyLimit: the limit S3 sets on one copy, 5 GiB, with the default
+// limits. The object of exactly that size still goes through.
+func TestSingleCopyLimit(t *testing.T) {
+	const limit = 5 << 30
+	for size, want := range map[int64]error{limit: nil, limit + 1: ErrRequiresIndex} {
+		f := memfake.New()
+		src, dst := mustKey(t, "s"), mustKey(t, "d")
+		seed(t, f, src, "x", nil, testHeaders)
+		svc, _ := newSvc(DefaultLimits(), Hooks{})
+		ctx, be, pol := context.Background(), sized{f, size}, access.DefaultPolicy()
+		_, err := svc.Copy(ctx, be, pol, src, dst)
+		_, perr := svc.PatchHeaders(ctx, be, pol, src, HeaderPatch{CacheControl: ptr("no-cache")})
+		if !errors.Is(err, want) || !errors.Is(perr, want) {
+			t.Errorf("%d bytes: copy %v, patch %v, want %v", size, err, perr, want)
+		}
+	}
+}
+
+// TestPatchHeadCompareWithoutConditionalCopy: on a store without conditional
+// copies a HEAD after the copy tells whether the object changed meanwhile.
+func TestPatchHeadCompareWithoutConditionalCopy(t *testing.T) {
+	for changes, want := range []error{nil, nil, ErrCopyConflict} {
+		f := memfake.NewWithCaps(backend.Capabilities{ServerSideCopy: true, CopyReplaceMetadata: true})
+		k := mustKey(t, "p")
+		seed(t, f, k, "v0", nil, testHeaders)
+		h := &hooked{Backend: f}
+		h.afterCopy = func(n int) {
+			if n <= changes {
+				f.PutRaw("p", []byte("v"+strings.Repeat("x", n)), nil)
+			}
+		}
+		svc, _ := newSvc(testLimits(), Hooks{})
+		_, err := svc.PatchHeaders(context.Background(), h, access.DefaultPolicy(), k, HeaderPatch{CacheControl: ptr("no-cache")})
+		if !errors.Is(err, want) || len(h.copies) != min(changes+1, 2) {
+			t.Errorf("%d changes: %v after %d copies, want %v", changes, err, len(h.copies), want)
+		}
+	}
+}

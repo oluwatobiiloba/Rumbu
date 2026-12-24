@@ -26,7 +26,7 @@ Everything in the earlier plans' Global Constraints still holds. Additions:
 - **From Task 2 the contract is frozen.** A change to a golden file needs an owner ruling and a line in the upgrade note.
 - **Each task ends with the full local check:** race tests on all packages, lint, vet with no tag and with `compat`, `gate`, `bench` and `browser`, `govulncheck`, `scripts/check-pinned.sh`, and deliberate breaks of the new code.
 - **Local container runs do not prove the memory limit.** OrbStack boots with `cgroup.memory=nokmem,nosocket` (R79). The 128 MiB gate counts only when it passes on GitHub's runners.
-- **Process:** signed commits on `phase-5`; a push only with the owner's approval; the owner pushes a change under `.github/workflows/`; real credentials are never printed; stop after each task so the owner can check usage.
+- **Process:** signed commits on `phase-5`; a push only with the owner's approval; the owner pushes a change under `.github/workflows/`; real credentials are never printed. The stop after each task was dropped by the owner on 2026-12-24.
 
 ## Task 1: Records and branch
 
@@ -47,10 +47,10 @@ Everything in the earlier plans' Global Constraints still holds. Additions:
 
 **Files:** `docs/security/threat-model.md`, `cmd/rumbu/serve_test.go`, `internal/httpapi`, `internal/transfer`, `internal/listing`, `cmd/rumbu/probe.go`.
 
-- [ ] **Blocker table.** Each v0.1 security blocker of the delivery plan gets a row with the tests that prove it. A row without a test gets one.
-- [ ] **Canary secrets, end to end.** One running server where every secret has its own marker: API key, store access key and secret, signing keys, cursor key, log key, upload and download tokens, presigned signatures. Drive all 27 operations, a failing store and the startup failures. No marker may appear in stdout, stderr, `/metrics`, a header or a body, except where the API returns that secret on purpose.
-- [ ] **Outbound addresses.** A recording transport proves that every backend call of the same run goes to the configured host, with hostile keys, `Host`, `X-Forwarded-Host` and copy sources.
-- [ ] **Carried correctness items**, each with a test that fails first:
+- [x] **Blocker table.** Each v0.1 security blocker of the delivery plan gets a row with the tests that prove it. A row without a test gets one.
+- [x] **Canary secrets, end to end.** One running server where every secret has its own marker: API key, store access key and secret, signing keys, cursor key, log key, upload and download tokens, presigned signatures. Drive all 27 operations, a failing store and the startup failures. No marker may appear in stdout, stderr, `/metrics`, a header or a body, except where the API returns that secret on purpose.
+- [x] **Outbound addresses.** A recording transport proves that every backend call of the same run goes to the configured host, with hostile keys, `Host`, `X-Forwarded-Host` and copy sources.
+- [x] **Carried correctness items**, each with a test that fails first:
   - a panic in a `DeleteMany` worker stops the process; recover it as an internal error for that key;
   - a client reset while a JSON body is read answers 400; record it as 499;
   - a download that the backend breaks off is audited but not logged; log it at ERROR;
@@ -60,7 +60,7 @@ Everything in the earlier plans' Global Constraints still holds. Additions:
   - `bytes=-0` with a stale `If-Range`: check it on both routes, and fix it if it is a 416;
   - `rumbu probe` can report a difference on a store that normalises headers;
   - a batch delete during an outage writes one error line per key; write one per request with a count.
-- [ ] **Carried tests:** an HTTP-level sorted page, check-order interleavings, copy and move route timeouts, the real 5 GiB copy limit, per-key internal errors, and the `PatchHeaders` HEAD comparison.
+- [x] **Carried tests:** an HTTP-level sorted page, check-order interleavings, copy and move route timeouts, the real 5 GiB copy limit, per-key internal errors, and the `PatchHeaders` HEAD comparison.
 
 ## Task 4: Fuzzing
 

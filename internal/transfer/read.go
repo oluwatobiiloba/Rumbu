@@ -8,19 +8,41 @@ import (
 	"github.com/oluwatobiiloba/rumbu/internal/key"
 )
 
-// ReadRequest is a normalised GET. RangeSet is true only for a RangeOK range;
-// the caller answers a RangeUnsatisfiable one itself.
+// ReadRequest is a normalised GET. RangeSet is true for a RangeOK range,
+// Unsatisfiable for a RangeUnsatisfiable one.
 type ReadRequest struct {
-	Conditions backend.Conditions
-	Range      ByteRange
-	RangeSet   bool
-	IfRange    string
+	Conditions    backend.Conditions
+	Range         ByteRange
+	RangeSet      bool
+	Unsatisfiable bool
+	IfRange       string
 }
+
+// RangeError is backend.ErrRangeNotSatisfiable for an object whose size is
+// already known.
+type RangeError struct{ Size int64 }
+
+func (*RangeError) Error() string { return backend.ErrRangeNotSatisfiable.Error() }
+
+// Unwrap makes errors.Is find backend.ErrRangeNotSatisfiable.
+func (*RangeError) Unwrap() error { return backend.ErrRangeNotSatisfiable }
 
 // Get reads an object. With a range and an If-Range validator that does not
 // match the stored object, it refetches the whole object (RFC 9110 13.1.5).
 func (s *Service) Get(ctx context.Context, be backend.Backend, k key.Key, rr ReadRequest) (*backend.Object, error) {
 	opts := backend.GetOptions{Conditions: rr.Conditions}
+	if rr.Unsatisfiable {
+		// No store can be asked for this range. The preconditions and a stale
+		// If-Range still come before the 416 (RFC 9110 13.2.2, 13.1.5).
+		info, err := be.Head(ctx, k, rr.Conditions)
+		if err != nil {
+			return nil, err
+		}
+		if rr.IfRange == "" || IfRangeMatches(rr.IfRange, info.ETag, info.LastModified) {
+			return nil, &RangeError{Size: info.Size}
+		}
+		return be.Get(ctx, k, opts)
+	}
 	if rr.RangeSet {
 		opts.Range = rr.Range.Header()
 	}

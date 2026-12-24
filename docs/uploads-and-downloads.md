@@ -276,8 +276,8 @@ On any failure after `CreateMultipartUpload`, Rumbu sends `AbortMultipartUpload`
 
 Steps 1 to 3 and 5 to 7 of the [upload table](#the-checks-a-request-passes) apply with `objects:read` in step 2. Then:
 
-1. A `Range` header that can never be satisfied (`bytes=-0`) is answered at once with `416`.
-2. Rumbu asks the store for the object, passing the range and the conditions.
+1. Rumbu asks the store for the object, passing the range and the conditions.
+2. For a range that no object can satisfy (`bytes=-0`) it asks for the metadata only. The conditions and `If-Range` count as for any other range; if they leave the range standing, the answer is `416`.
 3. The access decision is read from the stored metadata. Rumbu then sets the headers and streams the body.
 
 A missing object is `404 not_found`.
@@ -361,7 +361,7 @@ sequenceDiagram
     participant S as Store
     C->>R: GET key (Range, If-Range, If-None-Match)
     R->>R: key, scope, store, key grammar, prefix
-    R->>R: parse Range (bytes=-0 is 416 at once)
+    R->>R: parse Range (bytes=-0 needs only a HEAD)
     R->>S: GET key (range and conditions)
     alt 304 or 412
         S-->>R: not modified, or precondition failed

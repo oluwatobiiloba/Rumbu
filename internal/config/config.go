@@ -250,6 +250,13 @@ func Load(s Sources) (_ *Config, warned []string, loadErr error) {
 	}
 	sort.Strings(names)
 
+	used := map[string]string{} // the ${NAME} references of the file
+	defer func() {
+		loadErr = hideExpanded(loadErr, used)
+		for i, w := range warned {
+			warned[i] = hideValues(w, used)
+		}
+	}()
 	var yitems []yamlItem
 	var yrules map[string][]yamlRule
 	if cfgPath != "" {
@@ -257,7 +264,6 @@ func Load(s Sources) (_ *Config, warned []string, loadErr error) {
 		if err != nil {
 			return nil, nil, fmt.Errorf("cannot read the config file: %w", err)
 		}
-		used := map[string]string{}
 		yitems, yrules, err = parseYAML(data, func(n string) (string, bool) {
 			v, ok := all[n]
 			if ok && v != "" {
@@ -265,12 +271,6 @@ func Load(s Sources) (_ *Config, warned []string, loadErr error) {
 			}
 			return v, ok
 		})
-		defer func() {
-			loadErr = hideExpanded(loadErr, used)
-			for i, w := range warned {
-				warned[i] = hideValues(w, used)
-			}
-		}()
 		if err != nil {
 			return nil, nil, err
 		}

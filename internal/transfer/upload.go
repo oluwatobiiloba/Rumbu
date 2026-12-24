@@ -34,9 +34,9 @@ var (
 	// to 499.
 	ErrClientGone = errors.New("client went away mid-body")
 
-	// errWorkerPanic is what a panic in a part-upload goroutine becomes; the
+	// ErrWorkerPanic is what a panic in a goroutine of a request becomes; the
 	// handler maps it to 500 internal.
-	errWorkerPanic = errors.New("part upload worker panicked")
+	ErrWorkerPanic = errors.New("a worker panicked")
 
 	// ErrWriteConflict means a conditional write lost a race (R159): the
 	// object changed between Rumbu's HEAD and its write. Nothing was stored.
@@ -389,7 +389,7 @@ func (u *upload) startHeld(ctx context.Context, n int32, p part) {
 		defer func() { p.free(); <-u.inflight }()
 		defer func() {
 			if recover() != nil {
-				u.setErr(errWorkerPanic)
+				u.setErr(ErrWorkerPanic)
 			}
 		}()
 		etag, err := u.be.UploadPart(ctx, u.k, u.uploadID, n, bytes.NewReader(p.data), int64(len(p.data)))
@@ -588,7 +588,7 @@ func (u *upload) readErr(err error, short bool) error {
 			return ErrBodyBroken
 		}
 		return io.EOF
-	case isGone(err):
+	case IsGone(err):
 		return ErrClientGone
 	}
 	return ErrBodyBroken
@@ -596,9 +596,9 @@ func (u *upload) readErr(err error, short bool) error {
 
 func isTimeout(err error) bool { return errors.Is(err, os.ErrDeadlineExceeded) }
 
-// isGone reports a connection the client ended: net/http gives
+// IsGone reports a connection the client ended: net/http gives
 // io.ErrUnexpectedEOF when a Content-Length body stops early.
-func isGone(err error) bool {
+func IsGone(err error) bool {
 	return errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET) || errors.Is(err, net.ErrClosed)
 }
 

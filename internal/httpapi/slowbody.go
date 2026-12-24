@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"os"
 	"time"
+
+	"github.com/oluwatobiiloba/rumbu/internal/transfer"
 )
 
 const (
@@ -59,6 +61,11 @@ func writeBrokenBody(w http.ResponseWriter, r *http.Request, err error) {
 		w.Header().Set("Connection", "close")
 		writeProblem(w, r, CodeClientTimeout, "The request body did not arrive in time.")
 		return
+	}
+	if transfer.IsGone(err) {
+		// The access log and metrics see 499. A client that closed only its
+		// sending side still reads the answer.
+		markGone(r)
 	}
 	writeProblem(w, r, CodeInvalidRequest, "The request body is malformed or ended early.")
 }

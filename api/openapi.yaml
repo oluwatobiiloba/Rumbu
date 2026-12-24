@@ -347,6 +347,8 @@ paths:
           description: |
             The opaque `next_cursor` of the previous page: `base64url(payload) "." base64url(mac)`, at most 4 KiB.
             A forged, tampered, stale or mismatched cursor is `400 cursor_invalid` with one body whatever the reason.
+            Where the names are so long that the next cursor would pass 4 KiB, the page is `400 invalid_request`;
+            a shorter `prefix` or another `limit` gets past it.
           schema: {type: string, maxLength: 4096}
         - name: limit
           in: query
@@ -423,7 +425,7 @@ paths:
         - name: prefix
           in: query
           required: false
-          description: Prefix-form key (ADR 0008). Empty or absent means the store root.
+          description: Prefix-form key (ADR 0008). Empty or absent means the store root. More than one is `400 invalid_request`.
           schema: {type: string, maxLength: 1024}
         - $ref: '#/components/parameters/VisibilityHeader'
         - $ref: '#/components/parameters/ClassificationHeader'

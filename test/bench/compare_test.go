@@ -64,6 +64,11 @@ func TestCompare(t *testing.T) {
 			t.Fatalf("expected a failing 1MiB put share: %+v", res.Shares)
 		}
 	})
+	t.Run("an old image that moved nothing is an error", func(t *testing.T) {
+		if res, err := Compare(three(80, 0, 50e6), old, 3, limit); err == nil {
+			t.Fatalf("no error: %+v", res)
+		}
+	})
 	t.Run("16 percent RSS growth fails", func(t *testing.T) {
 		res, err := Compare(old, three(80, 80, 50e6*1.16), 3, limit)
 		if err != nil {

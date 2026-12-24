@@ -373,6 +373,26 @@ var probeHeaders = backend.ContentHeaders{
 	Expires:            "Wed, 21 Oct 2037 07:28:00 GMT",
 }
 
+// sameHeaders reports whether a store kept the headers it was sent. It may
+// write them its own way: case and spaces, a charset, or another date format.
+func sameHeaders(got, sent backend.ContentHeaders) bool {
+	same := func(a, b string) bool {
+		return strings.EqualFold(strings.ReplaceAll(a, " ", ""), strings.ReplaceAll(b, " ", ""))
+	}
+	at, err1 := http.ParseTime(got.Expires)
+	bt, err2 := http.ParseTime(sent.Expires)
+	return sameType(got.ContentType, sent.ContentType) && same(got.CacheControl, sent.CacheControl) &&
+		same(got.ContentDisposition, sent.ContentDisposition) && same(got.ContentEncoding, sent.ContentEncoding) &&
+		same(got.ContentLanguage, sent.ContentLanguage) && err1 == nil && err2 == nil && at.Equal(bt)
+}
+
+// sameType compares two media types without their parameters.
+func sameType(a, b string) bool {
+	a, _, _ = strings.Cut(a, ";")
+	b, _, _ = strings.Cut(b, ";")
+	return strings.EqualFold(strings.TrimSpace(a), strings.TrimSpace(b))
+}
+
 func metaIs(m map[string]string, want string) bool {
 	return m[probeMeta] == want
 }
@@ -395,7 +415,7 @@ func checkCopyReplaceMetadata(ctx context.Context, r *probeRun) (verdict, error)
 	if err != nil {
 		return opErr(err, "head_failed")
 	}
-	if first.Headers() != probeHeaders || !metaIs(first.Metadata, "one") {
+	if !sameHeaders(first.Headers(), probeHeaders) || !metaIs(first.Metadata, "one") {
 		return fail("headers_not_set")
 	}
 	if _, err := r.be.Copy(ctx, dst, dst, backend.CopyOptions{Headers: first.Headers(), Metadata: map[string]string{probeMeta: "two"}, Preserve: first.Preserve}); err != nil {
@@ -405,7 +425,7 @@ func checkCopyReplaceMetadata(ctx context.Context, r *probeRun) (verdict, error)
 	if err != nil {
 		return opErr(err, "head_failed")
 	}
-	if second.Headers() != probeHeaders {
+	if !sameHeaders(second.Headers(), probeHeaders) {
 		return fail("headers_lost")
 	}
 	if !metaIs(second.Metadata, "two") {
@@ -571,7 +591,7 @@ func checkPresign(ctx context.Context, r *probeRun) (verdict, error) {
 	if err != nil {
 		return opErr(err, "head_failed")
 	}
-	if got := backend.DecodeMeta(info.Metadata); got.Visibility != backend.Private || got.Class != backend.ClassPII || info.ContentType != "text/plain" {
+	if got := backend.DecodeMeta(info.Metadata); got.Visibility != backend.Private || got.Class != backend.ClassPII || !sameType(info.ContentType, "text/plain") {
 		return fail("metadata_not_stored")
 	}
 	get, err := r.be.PresignGet(ctx, k, backend.PresignGetOptions{}, probePresignTTL)

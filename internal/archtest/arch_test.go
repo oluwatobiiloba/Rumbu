@@ -5,7 +5,9 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -224,4 +226,45 @@ func TestImportBoundaries(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestWhoConnects: the S3 driver is the only code of the server that opens a
+// connection. The two commands connect to the operator's own addresses: the
+// health check to this Rumbu, the probe to URLs the store's driver signed.
+// Webhooks and other caller-named addresses need a guarded dialer first.
+func TestWhoConnects(t *testing.T) {
+	allowed := map[string]bool{
+		"internal/backend/s3/s3.go": true, "internal/netx/netx.go": true, "cmd/rumbu/healthcheck.go": true, "cmd/rumbu/probe.go": true,
+		"internal/backend/backendtest/direct.go": true, // the tests every backend must pass
+	}
+	calls := regexp.MustCompile(`\b(?:http\.(?:Client|Transport|DefaultClient|DefaultTransport|Get|Head|Post|PostForm|NewRequest|NewRequestWithContext)|httputil\.\w+|(?:net|tls)\.(?:Dial\w*))\b`)
+	found := map[string]bool{}
+	for _, root := range []string{"internal", "cmd"} {
+		err := filepath.WalkDir(filepath.Join("..", "..", root), func(p string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
+				return err
+			}
+			src, err := os.ReadFile(p) //nolint:gosec // a source file of this repository.
+			if err != nil {
+				return err
+			}
+			name := strings.TrimPrefix(filepath.ToSlash(p), "../../")
+			for i, line := range strings.Split(string(src), "\n") {
+				code, _, _ := strings.Cut(line, "//")
+				if c := calls.FindString(code); c != "" {
+					found[name] = true
+					if !allowed[name] {
+						t.Errorf("%s:%d uses %s", name, i+1, c)
+					}
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !found["internal/backend/s3/s3.go"] {
+		t.Error("the driver's own client was not found")
+	}
 }

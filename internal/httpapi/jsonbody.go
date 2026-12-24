@@ -6,7 +6,6 @@ import (
 	"io"
 	"mime"
 	"net/http"
-	"os"
 	"time"
 )
 
@@ -25,7 +24,8 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, limit int64, dst any) bo
 	_ = rc.SetReadDeadline(time.Now().Add(jsonBodyWait))
 	// A limit that passes after the body would cancel the request (see boundBody).
 	defer func() { _ = rc.SetReadDeadline(time.Time{}) }()
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
+	body := &trackReader{r: http.MaxBytesReader(w, r.Body, limit)}
+	dec := json.NewDecoder(body)
 	dec.DisallowUnknownFields()
 	err = dec.Decode(dst)
 	if err == nil {
@@ -41,8 +41,10 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, limit int64, dst any) bo
 		writeProblem(w, r, CodePayloadTooLarge, "The request body is too large.")
 		return false
 	}
-	if errors.Is(err, os.ErrDeadlineExceeded) {
-		writeBrokenBody(w, r, err)
+	// The connection's own error, because the decoder reports a document that is
+	// cut short but complete on the wire the way net/http reports a lost client.
+	if body.err != nil {
+		writeBrokenBody(w, r, body.err)
 		return false
 	}
 	writeProblem(w, r, CodeInvalidRequest, "The request body is not valid JSON for this operation.")

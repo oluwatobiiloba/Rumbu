@@ -151,3 +151,18 @@ func TestReadinessDefaults(t *testing.T) {
 		t.Errorf("next = %v, want 15s +-10%%", got)
 	}
 }
+
+func TestReadyCheckThatPanicsIsDegraded(t *testing.T) {
+	r := NewReadiness(map[string]Checker{
+		"bad":  fakeChecker{func(context.Context) error { panic("x") }},
+		"fine": fakeChecker{func(context.Context) error { return nil }},
+	}, nil).WithTiming(Timing{Interval: time.Hour})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { r.Run(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); <-done })
+	eventually(t, "first round", func() bool { s, _ := r.Status(); return s == "ok" })
+	if _, d := r.Status(); len(d) != 1 || d[0] != "bad" {
+		t.Errorf("degraded = %v, want [bad]", d)
+	}
+}

@@ -195,6 +195,9 @@ func Compare(oldRuns, newRuns []Run, per int, limit float64) (Result, error) {
 		for _, op := range ops {
 			k := size + "/" + op
 			os, ns := median(o.share[k]), median(n.share[k])
+			if os <= 0 {
+				return res, fmt.Errorf("the old image moved no bytes: %s %s", op, size)
+			}
 			drop := (os - ns) / os
 			c := ShareCheck{Size: size, Op: op, OldShare: os, NewShare: ns, Drop: drop, Pass: drop <= limit}
 			if !c.Pass {

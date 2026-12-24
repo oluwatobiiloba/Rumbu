@@ -354,7 +354,7 @@ func (s *server) routeTimeout(r *http.Request) {
 
 // logFailure writes one ERROR line for a 5xx answer. A backend error carries
 // driver-sanitised fields; any other error logs its type only.
-func (s *server) logFailure(r *http.Request, code Code, err error) {
+func (s *server) logFailure(r *http.Request, code Code, err error, more ...slog.Attr) {
 	attrs := []slog.Attr{
 		slog.String("request_id", requestIDFrom(r.Context())),
 		slog.String("code", string(code)),
@@ -362,10 +362,12 @@ func (s *server) logFailure(r *http.Request, code Code, err error) {
 	var be *backend.Error
 	if errors.As(err, &be) {
 		attrs = append(attrs, slog.String("op", be.Op), slog.String("kind", be.Kind.Error()), slog.String("cause", be.Cause))
+	} else if errors.Is(err, transfer.ErrWorkerPanic) {
+		attrs = append(attrs, slog.String("cause", "panic"))
 	} else {
 		attrs = append(attrs, slog.String("err_type", fmt.Sprintf("%T", err)))
 	}
-	s.log.LogAttrs(r.Context(), slog.LevelError, "request failed", attrs...)
+	s.log.LogAttrs(r.Context(), slog.LevelError, "request failed", append(attrs, more...)...)
 }
 
 // notModified answers a 304 when err is one, with the ETag the backend gave.
@@ -490,8 +492,7 @@ func (s *server) getObject(w http.ResponseWriter, r *http.Request) {
 	br, res := transfer.ParseRange(r.Header.Get("Range"))
 	switch res {
 	case transfer.RangeUnsatisfiable:
-		s.rangeNotSatisfiable(w, r, o)
-		return
+		rr.Unsatisfiable = true
 	case transfer.RangeOK:
 		rr.Range, rr.RangeSet = br, true
 	case transfer.RangeNone:
@@ -502,7 +503,7 @@ func (s *server) getObject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if errors.Is(err, backend.ErrRangeNotSatisfiable) {
-			s.rangeNotSatisfiable(w, r, o)
+			s.rangeNotSatisfiable(w, r, o, err)
 			return
 		}
 		s.fail(w, r, o, audit.EventObjectRead, err)
@@ -527,6 +528,9 @@ func (s *server) getObject(w http.ResponseWriter, r *http.Request) {
 	s.audit.Emit(rec)
 }
 
+// errShortObject is an object body that ended before the size the store gave.
+var errShortObject = &backend.Error{Op: "Get", Kind: backend.ErrUnavailable, Cause: "the object ended early"}
+
 // sendObject writes the status, the length headers and the body of a 200 or a
 // 206; the caller has set the other headers. It reports whether the backend
 // failed mid-stream. A client that left is marked gone and is not a failure.
@@ -543,25 +547,38 @@ func (s *server) sendObject(w http.ResponseWriter, r *http.Request, obj *backend
 	// cut off after WriteIdle however large the object is (C7).
 	rc := http.NewResponseController(w)
 	src := &trackReader{r: obj.Body}
-	_, err := io.Copy(idleWriter{w: w, rc: rc, idle: s.timeouts.WriteIdle}, src)
+	n, err := io.Copy(idleWriter{w: w, rc: rc, idle: s.timeouts.WriteIdle}, src)
 	_ = rc.SetWriteDeadline(time.Time{})
 	// A copy that failed while the backend body was still readable failed on
 	// the client's side (C30).
-	gone := err != nil && (src.err == nil || r.Context().Err() != nil)
-	if gone {
+	if err != nil && (src.err == nil || r.Context().Err() != nil) {
 		markGone(r)
+		return false
 	}
-	return err != nil && !gone
+	if err == nil && n != length {
+		err = errShortObject
+	}
+	if err != nil {
+		// The status is out, so this line is what tells the operator.
+		s.logFailure(r, CodeBackendUnavailable, err)
+	}
+	return err != nil
 }
 
 // rangeNotSatisfiable answers 416 with Content-Range: bytes */<size>. The size
-// comes from a HEAD; a missing object is a 404 and any other failure is the
-// HEAD's own.
-func (s *server) rangeNotSatisfiable(w http.ResponseWriter, r *http.Request, o *objReq) {
-	size, err := s.transfer.Size(r.Context(), o.be, o.k)
-	if err != nil {
-		s.fail(w, r, o, audit.EventObjectRead, err)
-		return
+// comes from the refusal or a HEAD; a missing object is a 404 and any other
+// failure is the HEAD's own.
+func (s *server) rangeNotSatisfiable(w http.ResponseWriter, r *http.Request, o *objReq, refusal error) {
+	var size int64
+	var known *transfer.RangeError
+	if errors.As(refusal, &known) {
+		size = known.Size
+	} else {
+		var err error
+		if size, err = s.transfer.Size(r.Context(), o.be, o.k); err != nil {
+			s.fail(w, r, o, audit.EventObjectRead, err)
+			return
+		}
 	}
 	w.Header().Set("Content-Range", "bytes */"+strconv.FormatInt(size, 10))
 	writeProblem(w, r, CodeRangeNotSatisfiable, "The range cannot be satisfied.")
