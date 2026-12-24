@@ -22,14 +22,17 @@ type ShareCheck struct {
 	Pass     bool    `json:"pass"`
 }
 
-// RSSCheck compares the peak rumbu_process_max_rss_bytes over each image's runs. The runs of one
-// image share a container and the metric only grows, so the runs are not independent samples: the
-// last value is the peak, and a median would be one noisy mid-series reading (R156).
+// RSSCheck compares the median over each image's containers of the container's peak
+// rumbu_process_max_rss_bytes. The metric only grows within a container, so the runs of one container
+// give one sample, its peak (R156). That peak depends on when the garbage collector runs: fresh
+// containers of one image differ by over a third, so one container per image is not enough (R215).
 type RSSCheck struct {
-	Old    float64 `json:"old_bytes"`
-	New    float64 `json:"new_bytes"`
-	Growth float64 `json:"growth"` // relative: (new-old)/old
-	Pass   bool    `json:"pass"`
+	Old      float64   `json:"old_bytes"`
+	New      float64   `json:"new_bytes"`
+	Growth   float64   `json:"growth"` // relative: (new-old)/old
+	Pass     bool      `json:"pass"`
+	OldPeaks []float64 `json:"old_container_peaks_bytes"`
+	NewPeaks []float64 `json:"new_container_peaks_bytes"`
 }
 
 // P99Report is reported only; it never fails the comparison.
@@ -81,6 +84,15 @@ func peak(v []float64) float64 {
 	return m
 }
 
+// peaks returns the largest value of each group of per values.
+func peaks(v []float64, per int) []float64 {
+	var out []float64
+	for ; len(v) >= per; v = v[per:] {
+		out = append(out, peak(v[:per]))
+	}
+	return out
+}
+
 func median(v []float64) float64 {
 	s := append([]float64(nil), v...)
 	sort.Float64s(s)
@@ -99,9 +111,12 @@ type side struct {
 	sizes []string
 }
 
-func collect(name string, runs []Run) (*side, error) {
+func collect(name string, runs []Run, per int) (*side, error) {
 	if len(runs) == 0 {
 		return nil, fmt.Errorf("no %s runs", name)
+	}
+	if per < 1 || len(runs)%per != 0 {
+		return nil, fmt.Errorf("%d %s runs are not whole containers of %d", len(runs), name, per)
 	}
 	sd := &side{share: map[string][]float64{}, p99: map[string][]float64{}}
 	var first map[string]sizeResult
@@ -144,16 +159,17 @@ func collect(name string, runs []Run) (*side, error) {
 }
 
 // Compare checks new against old. For each size and op the share is Rumbu throughput divided by
-// direct throughput, taken as the median over the runs of each image. It fails when a share drops
-// by more than limit (relative), or when the peak rumbu_process_max_rss_bytes over the runs grows by more than
-// limit. p99 is reported only. A size, or a missing max RSS, on either side is an error.
-func Compare(oldRuns, newRuns []Run, limit float64) (Result, error) {
+// direct throughput, taken as the median over the runs of each image. Every per runs in a row come
+// from one container. It fails when a share drops by more than limit (relative), or when the median
+// of the containers' peak rumbu_process_max_rss_bytes grows by more than limit. p99 is reported only.
+// A size, or a missing max RSS, on either side is an error.
+func Compare(oldRuns, newRuns []Run, per int, limit float64) (Result, error) {
 	res := Result{Max: limit, Runs: [2]int{len(oldRuns), len(newRuns)}, Pass: true}
-	o, err := collect("old", oldRuns)
+	o, err := collect("old", oldRuns, per)
 	if err != nil {
 		return res, err
 	}
-	n, err := collect("new", newRuns)
+	n, err := collect("new", newRuns, per)
 	if err != nil {
 		return res, err
 	}
@@ -189,12 +205,13 @@ func Compare(oldRuns, newRuns []Run, limit float64) (Result, error) {
 			res.P99 = append(res.P99, P99Report{Size: size, Op: op, OldMs: op99, NewMs: np99, DeltaM: np99 - op99})
 		}
 	}
-	or, nr := peak(o.rss), peak(n.rss)
+	op, np := peaks(o.rss, per), peaks(n.rss, per)
+	or, nr := median(op), median(np)
 	if or <= 0 {
 		return res, errors.New("old rumbu_process_max_rss_bytes is not positive")
 	}
 	g := (nr - or) / or
-	c := &RSSCheck{Old: or, New: nr, Growth: g, Pass: g <= limit}
+	c := &RSSCheck{Old: or, New: nr, Growth: g, Pass: g <= limit, OldPeaks: op, NewPeaks: np}
 	if !c.Pass {
 		res.Pass = false
 	}

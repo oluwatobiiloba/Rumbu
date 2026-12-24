@@ -24,12 +24,21 @@ func three(put, get, rss float64) []Run {
 	return []Run{run(put, get, rss), run(put, get, rss), run(put, get, rss)}
 }
 
+// containers builds three runs per container. The metric grows to the given peak (MB) in the last.
+func containers(peaksMB ...float64) []Run {
+	var out []Run
+	for _, p := range peaksMB {
+		out = append(out, run(80, 80, p*1e6*0.7), run(80, 80, p*1e6*0.9), run(80, 80, p*1e6))
+	}
+	return out
+}
+
 func TestCompare(t *testing.T) {
 	const limit = 0.15
 	old := three(80, 80, 50e6)
 
 	t.Run("14 percent drop passes", func(t *testing.T) {
-		res, err := Compare(old, three(80*0.86, 80, 50e6), limit)
+		res, err := Compare(old, three(80*0.86, 80, 50e6), 3, limit)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -38,7 +47,7 @@ func TestCompare(t *testing.T) {
 		}
 	})
 	t.Run("16 percent drop fails", func(t *testing.T) {
-		res, err := Compare(old, three(80*0.84, 80, 50e6), limit)
+		res, err := Compare(old, three(80*0.84, 80, 50e6), 3, limit)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -56,7 +65,7 @@ func TestCompare(t *testing.T) {
 		}
 	})
 	t.Run("16 percent RSS growth fails", func(t *testing.T) {
-		res, err := Compare(old, three(80, 80, 50e6*1.16), limit)
+		res, err := Compare(old, three(80, 80, 50e6*1.16), 3, limit)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -65,7 +74,7 @@ func TestCompare(t *testing.T) {
 		}
 	})
 	t.Run("14 percent RSS growth passes", func(t *testing.T) {
-		res, err := Compare(old, three(80, 80, 50e6*1.14), limit)
+		res, err := Compare(old, three(80, 80, 50e6*1.14), 3, limit)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -73,13 +82,13 @@ func TestCompare(t *testing.T) {
 			t.Fatalf("14%% RSS growth should pass: %+v", res)
 		}
 	})
-	t.Run("RSS compares the peak over the runs, not the median", func(t *testing.T) {
+	t.Run("RSS of one container is its peak, not the median of its runs", func(t *testing.T) {
 		// rumbu_process_max_rss_bytes only grows within one container, so the runs
 		// are not independent samples. Figures from a local gate run on 2026-12-12:
 		// the medians differ by +19.9%, the peaks by +3.5%.
 		od := []Run{run(80, 80, 63991808), run(80, 80, 64086016), run(80, 80, 79495168)}
 		nw := []Run{run(80, 80, 67837952), run(80, 80, 76816384), run(80, 80, 82321408)}
-		res, err := Compare(od, nw, limit)
+		res, err := Compare(od, nw, 3, limit)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -87,9 +96,43 @@ func TestCompare(t *testing.T) {
 			t.Fatalf("peak RSS 79.5 MB -> 82.3 MB should pass: %+v", res.RSS)
 		}
 	})
+	t.Run("RSS is the median over the containers", func(t *testing.T) {
+		// Peaks in MB of five fresh containers each of alpha.2 and beta.1, measured
+		// on 2026-12-24. The third alpha.2 container against the second beta.1 one
+		// is +20.1%, so one container per image can fail by chance.
+		od := containers(95.8, 87.1, 88.6, 101.2, 96.7)
+		nw := containers(95.7, 106.4, 100.6, 91.0, 100.9)
+		res, err := Compare(od, nw, 3, limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !res.Pass || res.RSS.Old != 95.8e6 || res.RSS.New != 100.6e6 || len(res.RSS.OldPeaks) != 5 || len(res.RSS.NewPeaks) != 5 {
+			t.Fatalf("median 95.8 MB -> 100.6 MB should pass: %+v", res.RSS)
+		}
+		if res, err = Compare(od[6:9], nw[3:6], 3, limit); err != nil || res.Pass {
+			t.Fatalf("one container each, 88.6 MB -> 106.4 MB, should fail: %+v %v", res.RSS, err)
+		}
+	})
+	t.Run("RSS growth in most containers fails", func(t *testing.T) {
+		od := containers(90, 90, 90, 90, 90)
+		if res, err := Compare(od, containers(90, 105, 105, 105, 90), 3, limit); err != nil || res.Pass || res.RSS.Pass {
+			t.Fatalf("+16.7%% in three of five should fail: %+v %v", res.RSS, err)
+		}
+		if res, err := Compare(od, containers(90, 105, 90, 105, 90), 3, limit); err != nil || !res.Pass {
+			t.Fatalf("+16.7%% in two of five should pass: %+v %v", res.RSS, err)
+		}
+	})
+	t.Run("a part of a container is an error", func(t *testing.T) {
+		if _, err := Compare(old, old[:2], 3, limit); err == nil || !strings.Contains(err.Error(), "whole containers") {
+			t.Fatalf("two of three runs = %v, want an error", err)
+		}
+		if _, err := Compare(old, old, 0, limit); err == nil {
+			t.Fatal("want an error for 0 runs per container")
+		}
+	})
 	t.Run("RSS growth in the last run alone fails", func(t *testing.T) {
 		nw := []Run{run(80, 80, 50e6), run(80, 80, 50e6), run(80, 80, 50e6*1.16)}
-		res, err := Compare(old, nw, limit)
+		res, err := Compare(old, nw, 3, limit)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -99,7 +142,7 @@ func TestCompare(t *testing.T) {
 	})
 	t.Run("median of 3 ignores one throughput outlier", func(t *testing.T) {
 		nw := []Run{run(80, 80, 50e6), run(10, 80, 50e6), run(80, 80, 50e6)}
-		res, err := Compare(old, nw, limit)
+		res, err := Compare(old, nw, 3, limit)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -108,7 +151,7 @@ func TestCompare(t *testing.T) {
 		}
 		// And the outlier on the old side is ignored the same way.
 		od := []Run{run(80, 80, 50e6), run(400, 80, 50e6), run(80, 80, 50e6)}
-		res, err = Compare(od, three(80, 80, 50e6), limit)
+		res, err = Compare(od, three(80, 80, 50e6), 3, limit)
 		if err != nil || !res.Pass {
 			t.Fatalf("old-side outlier should be ignored: %+v %v", res, err)
 		}
@@ -120,7 +163,7 @@ func TestCompare(t *testing.T) {
 				nw[i].Results[j].Rumbu.Put.P99ms = 1e6
 			}
 		}
-		res, err := Compare(old, nw, limit)
+		res, err := Compare(old, nw, 3, limit)
 		if err != nil || !res.Pass {
 			t.Fatalf("p99 must not fail the compare: %+v %v", res, err)
 		}
@@ -130,27 +173,27 @@ func TestCompare(t *testing.T) {
 		for i := range nw {
 			nw[i].Results = nw[i].Results[:1]
 		}
-		if _, err := Compare(old, nw, limit); err == nil || !strings.Contains(err.Error(), "64MiB") {
+		if _, err := Compare(old, nw, 3, limit); err == nil || !strings.Contains(err.Error(), "64MiB") {
 			t.Fatalf("want an error naming 64MiB, got %v", err)
 		}
-		if _, err := Compare(nw, old, limit); err == nil {
+		if _, err := Compare(nw, old, 3, limit); err == nil {
 			t.Fatal("want an error when the old side lacks a size")
 		}
 	})
 	t.Run("missing RSS on either side is an error", func(t *testing.T) {
 		nw := three(80, 80, 50e6)
 		nw[1].PeakRSSBytes = nil
-		if _, err := Compare(old, nw, limit); err == nil || !strings.Contains(err.Error(), "rumbu_process_max_rss_bytes") {
+		if _, err := Compare(old, nw, 3, limit); err == nil || !strings.Contains(err.Error(), "rumbu_process_max_rss_bytes") {
 			t.Fatalf("want an RSS error for the new side, got %v", err)
 		}
 		od := three(80, 80, 50e6)
 		od[0].PeakRSSBytes = nil
-		if _, err := Compare(od, three(80, 80, 50e6), limit); err == nil || !strings.Contains(err.Error(), "rumbu_process_max_rss_bytes") {
+		if _, err := Compare(od, three(80, 80, 50e6), 3, limit); err == nil || !strings.Contains(err.Error(), "rumbu_process_max_rss_bytes") {
 			t.Fatalf("want an RSS error for the old side, got %v", err)
 		}
 	})
 	t.Run("empty input is an error", func(t *testing.T) {
-		if _, err := Compare(nil, old, limit); err == nil {
+		if _, err := Compare(nil, old, 3, limit); err == nil {
 			t.Fatal("want an error for no old runs")
 		}
 	})

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Memory gate: runs rumbu:ci in a 128 MiB container and streams several GiB through it.
 # Needs the image built as rumbu:ci. Outputs go to ${GATE_OUT:-test/gate/out}.
-# When BASELINE_IMAGE is set (the alpha.2 image), the bench also runs 3 times against fresh
-# containers of each image and `bench -compare` writes $OUT/bench-compare.json (15% limit).
+# When BASELINE_IMAGE is set (the alpha.2 image), the bench also runs 3 times against each of
+# COMPARE_CONTAINERS (5) fresh containers of each image, in turns, and `bench -compare` writes
+# $OUT/bench-compare.json (15% limit; peak RSS is the median over the containers, R215).
 # Both containers get PRESET=garage: alpha.2 and later require a store preset.
 # Secrets are sourced into the environment and never printed; do not add `set -x`.
 set -euo pipefail
@@ -13,6 +14,7 @@ case "$OUT" in /*) ;; *) OUT=$ROOT/$OUT ;; esac
 export GATE_OUT=$OUT
 NAME=rumbu-gate
 PORT=${GATE_PORT:-18080}
+CONTAINERS=${COMPARE_CONTAINERS:-5}
 LIMIT=134217728
 mkdir -p "$OUT"
 rm -rf "$OUT/gate-report.json" "$OUT/gate-cases.json" "$OUT/bench.json" "$OUT/cgroup-max.txt" "$OUT/bench-compare.json" "$OUT/compare"
@@ -110,7 +112,7 @@ BENCH_RC=$?
 set -e
 
 # bench_runs NAME IMAGE PORT PREFIX [EXTRA docker run args]: 3 bench runs against a fresh container,
-# so RSS is not inflated by the gate cases. Writes $OUT/compare/PREFIX-{1,2,3}.json.
+# so RSS is not inflated by the gate cases or by earlier runs. Writes $OUT/compare/PREFIX-{1,2,3}.json.
 bench_runs() {
   local name=$1 image=$2 port=$3 prefix=$4 i rc=0
   shift 4
@@ -128,15 +130,18 @@ bench_runs() {
 COMPARE_RC=0
 if [ -n "${BASELINE_IMAGE:-}" ]; then
   set +e
-  bench_runs "$NAME-new" rumbu:ci "$((PORT + 1))" new -e RUMBU_STORES__FILES__PRESET=garage
-  NEW_RC=$?
-  bench_runs "$NAME-base" "$BASELINE_IMAGE" "$((PORT + 2))" base -e RUMBU_STORES__FILES__PRESET=garage
-  BASE_RC=$?
+  NEW_RC=0; BASE_RC=0; NEW_FILES=; BASE_FILES=
+  for c in $(seq 1 "$CONTAINERS"); do
+    bench_runs "$NAME-new" rumbu:ci "$((PORT + 1))" "new-$c" -e RUMBU_STORES__FILES__PRESET=garage || NEW_RC=1
+    bench_runs "$NAME-base" "$BASELINE_IMAGE" "$((PORT + 2))" "base-$c" -e RUMBU_STORES__FILES__PRESET=garage || BASE_RC=1
+    for i in 1 2 3; do
+      NEW_FILES=$NEW_FILES${NEW_FILES:+,}$OUT/compare/new-$c-$i.json
+      BASE_FILES=$BASE_FILES${BASE_FILES:+,}$OUT/compare/base-$c-$i.json
+    done
+  done
   if [ "$NEW_RC" = 0 ] && [ "$BASE_RC" = 0 ]; then
-    go run -tags bench ./test/bench -compare \
-      "$OUT/compare/base-1.json,$OUT/compare/base-2.json,$OUT/compare/base-3.json" \
-      "$OUT/compare/new-1.json,$OUT/compare/new-2.json,$OUT/compare/new-3.json" \
-      -max 0.15 -out "$OUT/bench-compare.json"
+    go run -tags bench ./test/bench -compare "$BASE_FILES" "$NEW_FILES" \
+      -per 3 -max 0.15 -out "$OUT/bench-compare.json"
     COMPARE_RC=$?
   else
     echo "bench runs for the comparison failed (new=$NEW_RC base=$BASE_RC)" >&2

@@ -96,12 +96,13 @@ func timed(n int, op func(i int) error) ([]time.Duration, time.Duration) {
 	return lat, time.Since(start)
 }
 
-// runCompare is `bench -compare old.json[,old2.json...] new.json[,...] -max 0.15 -out bench-compare.json`.
-// Each side is a comma-separated list of bench.json files (the median of 3 runs per image). It
-// exits 1 when the comparison fails.
+// runCompare is `bench -compare old.json[,old2.json...] new.json[,...] -per 3 -max 0.15 -out bench-compare.json`.
+// Each side is a comma-separated list of bench.json files, the runs of one container next to each
+// other. It exits 1 when the comparison fails.
 func runCompare(args []string) {
 	fs := flag.NewFlagSet("compare", flag.ExitOnError)
 	maxDrop := fs.Float64("max", 0.15, "largest tolerated relative throughput-share drop or RSS growth")
+	per := fs.Int("per", 3, "runs per container")
 	out := fs.String("out", "bench-compare.json", "where to write the result")
 	// The two positional lists come first, so flags after them are parsed from the rest.
 	var pos []string
@@ -110,7 +111,7 @@ func runCompare(args []string) {
 	}
 	must(fs.Parse(args))
 	if len(pos) != 2 {
-		must(errors.New("usage: bench -compare old.json[,...] new.json[,...] [-max 0.15] [-out bench-compare.json]"))
+		must(errors.New("usage: bench -compare old.json[,...] new.json[,...] [-per 3] [-max 0.15] [-out bench-compare.json]"))
 	}
 	load := func(list string) []Run {
 		var runs []Run
@@ -123,7 +124,7 @@ func runCompare(args []string) {
 		}
 		return runs
 	}
-	res, err := Compare(load(pos[0]), load(pos[1]), *maxDrop)
+	res, err := Compare(load(pos[0]), load(pos[1]), *per, *maxDrop)
 	must(err)
 	b, err := json.MarshalIndent(res, "", "  ")
 	must(err)
@@ -131,7 +132,8 @@ func runCompare(args []string) {
 	for _, c := range res.Shares {
 		fmt.Printf("compare %s %s: share %.3f -> %.3f (drop %+.1f%%) pass=%t\n", c.Size, c.Op, c.OldShare, c.NewShare, c.Drop*100, c.Pass)
 	}
-	fmt.Printf("compare rss: %.0f -> %.0f bytes (growth %+.1f%%) pass=%t\n", res.RSS.Old, res.RSS.New, res.RSS.Growth*100, res.RSS.Pass)
+	fmt.Printf("compare rss: %.0f -> %.0f bytes, median of the containers (growth %+.1f%%) pass=%t\n", res.RSS.Old, res.RSS.New, res.RSS.Growth*100, res.RSS.Pass)
+	fmt.Printf("  peak per container: old %.0f, new %.0f\n", res.RSS.OldPeaks, res.RSS.NewPeaks)
 	fmt.Printf("compare pass=%t (max %.2f), written to %s\n", res.Pass, res.Max, *out)
 	if !res.Pass {
 		os.Exit(1)
