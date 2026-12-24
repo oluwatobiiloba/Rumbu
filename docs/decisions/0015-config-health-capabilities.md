@@ -179,5 +179,5 @@ The rule fields are `match` (required), `visibility`, `classification`, `max_vis
 
 ## Open questions
 
-1. ~~Should a per-store `allow_insecure_endpoint` exist for private-network HTTP backends, instead of forcing dev mode?~~ Answered 2026-12-24 (R226): not in v0.1. Over plain HTTP, anyone on that network reads the files, and an upload's content is not protected against changes. An operator puts TLS in front of the store. The setting can be added later without breaking a config.
+1. ~~Should a per-store `allow_insecure_endpoint` exist for private-network HTTP backends, instead of forcing dev mode?~~ Answered 2026-12-24 (R226): not in v0.1. Over plain HTTP, anyone on that network can read the files and change a download on its way. An operator puts TLS in front of the store. The setting can be added later without breaking a config.
 2. `HeadBucket` under minimal provider permissions (not spiked).
