@@ -1,0 +1,123 @@
+# Phase 5: Hardening and release (`0.1.0-rc.1`, then `v0.1.0`) Implementation Plan
+
+> **For agentic workers:** implement this plan task by task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** a stranger can run Rumbu from the public docs alone, and the release is one that later versions can keep compatible with. This phase adds few features. It adds proof, a frozen contract, a signed release and the docs.
+
+**Exit gate** ([delivery plan](../../delivery-plan.md), Phase 5 row; every point must pass in GitHub Actions):
+1. Every spec operation is exercised and no route lacks a spec entry.
+2. The fuzzers are clean for 14 nights, counted from `rc.1` (R221).
+3. A canary secret never reaches a log or an error body.
+4. A fresh machine reaches a first upload in five minutes from the docs alone.
+
+**Owner rulings, approved with the phase plan on 2026-12-24:** R216 (v0.1 ships without B2), R217 (public at `rc.1`; commit addresses stay), R218 (U11, U12 and U14 accepted for v0.1), R219 (API-key rate limits stay the proxy's job), R220 (the problem `type` is permanent), R221 (14 new fuzz nights), R222 (mdBook on GitHub Pages).
+
+## Context
+
+Phase 4 is complete on branch `phase-4` (PR #27) and not merged. GitHub Actions runs nothing until billing is sorted out in January 2027. Branch `phase-5` starts from `phase-4`, so this work does not wait. After PR #27 is merged, `phase-5` is rebased onto `main` only if the merge changed the commits.
+
+Order of releases: `v0.1.0-beta.1` (Phase 4, needs Actions), then `v0.1.0-rc.1`, then `v0.1.0` at least 14 nights later.
+
+## Global Constraints
+
+Everything in the earlier plans' Global Constraints still holds. Additions:
+
+- **No new behaviour without a reason from the gate.** A change to a handler, a header or a code in this phase is a bug fix with a test, or it waits.
+- **From Task 2 the contract is frozen.** A change to a golden file needs an owner ruling and a line in the upgrade note.
+- **Each task ends with the full local check:** race tests on all packages, lint, vet with no tag and with `compat`, `gate`, `bench` and `browser`, `govulncheck`, `scripts/check-pinned.sh`, and deliberate breaks of the new code.
+- **Local container runs do not prove the memory limit.** OrbStack boots with `cgroup.memory=nokmem,nosocket` (R79). The 128 MiB gate counts only when it passes on GitHub's runners.
+- **Process:** signed commits on `phase-5`; a push only with the owner's approval; the owner pushes a change under `.github/workflows/`; real credentials are never printed; stop after each task so the owner can check usage.
+
+## Task 1: Records and branch
+
+- [x] Branch `phase-5` from `phase-4`.
+- [x] Rulings R216 to R222, the amended rows in the delivery plan, ADRs 0001, 0006 and 0017, and the threat model (U2, U11, U12, U14).
+- [x] Triage of "Carried to Phase 5" in [rulings.md](../../decisions/rulings.md) against the code.
+
+## Task 2: Freeze the contract
+
+**Files:** `internal/httpapi/{routes,contract}_test.go`, golden files under each package's `testdata/`, `scripts/spec-diff.sh`, ADRs 0014, 0015 and 0017.
+
+- [ ] **Operation coverage.** `checkContract` records the operation and status of every response it checks. After an unfiltered run the package fails if any of the 27 operations has no 2xx, 3xx or documented success. `TestRoutesMatchSpec` already covers the other direction.
+- [ ] **Golden files**, one test per package, for everything that becomes permanent: problem codes with status and title; config names from `internal/config/fields.go`; `rumbu-*` metadata names and values; token claim names; audit events, fields and outcomes; metric names; CLI commands and exit codes. The failure message says that a change is breaking and needs a ruling.
+- [ ] **Breaking-change check** of `api/openapi.yaml` against the last release tag with oasdiff, pinned by version. Try its OpenAPI 3.1 support first, with a removed field, a new required field and a removed code; if it misses one, say so and choose another tool. It reports only until `rc.1` and fails from then on.
+- [ ] **Open ADR questions.** Each gets an answer and a ruling: an `ordered_listing` flag for r2 (ADR 0014 question 2); an `allow_insecure_endpoint` setting per store (ADR 0015 question 1); `EncodingType=url` (R151), which needs a compat run on all four stores and moves to Task 7 if the code is ready before the credentials.
+
+## Task 3: Close the security blockers
+
+**Files:** `docs/security/threat-model.md`, `cmd/rumbu/serve_test.go`, `internal/httpapi`, `internal/transfer`, `internal/listing`, `cmd/rumbu/probe.go`.
+
+- [ ] **Blocker table.** Each v0.1 security blocker of the delivery plan gets a row with the tests that prove it. A row without a test gets one.
+- [ ] **Canary secrets, end to end.** One running server where every secret has its own marker: API key, store access key and secret, signing keys, cursor key, log key, upload and download tokens, presigned signatures. Drive all 27 operations, a failing store and the startup failures. No marker may appear in stdout, stderr, `/metrics`, a header or a body, except where the API returns that secret on purpose.
+- [ ] **Outbound addresses.** A recording transport proves that every backend call of the same run goes to the configured host, with hostile keys, `Host`, `X-Forwarded-Host` and copy sources.
+- [ ] **Carried correctness items**, each with a test that fails first:
+  - a panic in a `DeleteMany` worker stops the process; recover it as an internal error for that key;
+  - a client reset while a JSON body is read answers 400; record it as 499;
+  - a download that the backend breaks off is audited but not logged; log it at ERROR;
+  - a listing whose next cursor would pass 4,096 bytes answers 500; give it a documented answer;
+  - a continuation token of Rumbu's own that the provider rejects mid-walk answers `cursor_invalid`; it is a backend failure, 503;
+  - `createObject` uses the first of several `prefix` values silently; refuse it;
+  - `bytes=-0` with a stale `If-Range`: check it on both routes, and fix it if it is a 416;
+  - `rumbu probe` can report a difference on a store that normalises headers;
+  - a batch delete during an outage writes one error line per key; write one per request with a count.
+- [ ] **Carried tests:** an HTTP-level sorted page, check-order interleavings, copy and move route timeouts, the real 5 GiB copy limit, per-key internal errors, and the `PatchHeaders` HEAD comparison.
+
+## Task 4: Fuzzing
+
+**Files:** `.github/workflows/nightly.yml`, `Makefile`, `internal/listing`.
+
+- [ ] A matrix job per fuzzer with `fail-fast: false`: `FuzzParse`, `FuzzParseRange`, `FuzzResolve`, `FuzzVerify`, `FuzzOverlap`, and a new `FuzzDecodeCursor`.
+- [ ] A test that fails when a `Fuzz` function in the repository is missing from the nightly matrix.
+- [ ] `make fuzz-short` runs all of them.
+- [ ] Run each for 10 minutes locally once, in parallel.
+
+## Task 5: Release pipeline
+
+**Files:** `.github/workflows/release.yml`, `.goreleaser.yaml`, `scripts/{check-pinned,image-check}.sh`, `docs/verify-a-release.md`.
+
+- [ ] Order: build and push the image, check it, then create the GitHub release. A failed image check leaves no release.
+- [ ] An SBOM for each archive and for the image; build provenance for both, as GitHub attestations; a step that verifies them with `gh attestation verify` and fails the release.
+- [ ] `check-pinned.sh` asks for `@sha256:` and 64 hex characters in compose files and Dockerfiles, with a test of a short digest.
+- [ ] Attestations need a public repository on GitHub's Free, Pro and Team plans, so everything up to signing is tried with a snapshot, and `rc.1` is the first real run.
+
+## Task 6: Docs for a stranger
+
+**Files:** `README.md`, `docs/`, `book.toml`, a generator for the config reference.
+
+- [ ] **Trial first:** build the existing docs with mdBook and count broken links, including those that leave `docs/`. If they cannot be kept working both on GitHub and on the site, stop and ask the owner (R222).
+- [ ] `README.md`: what it is, a first upload, what it does not do, links. No comparison that was not measured.
+- [ ] Config reference generated from `internal/config/fields.go`, with a test that fails when it is stale. API reference built from the spec with the `@redocly/cli` version CI already pins.
+- [ ] Access model ("controls, not compliance") and the compliance skeleton: what exists today, said plainly.
+- [ ] Guides for Garage, SeaweedFS, AWS and R2, each with the smallest permission set that passes `rumbu probe` (U9). One paragraph for B2 and GCS: not tested, features off by default (R216).
+- [ ] The deployment guide states U2, U3, U5, U6, U7, U8, U11, U12 and U14 in one place.
+- [ ] The site leaves rulings, handovers, spikes and plans out of its navigation.
+
+## Task 7: Provider proof
+
+- [ ] The full suite on Garage, SeaweedFS, AWS and R2 at the release commit; the matrix is published from it.
+- [ ] `rumbu probe` and `/ready` under the smallest permission set on AWS and R2 (U9).
+- [ ] CP6 on a versioned AWS bucket (U8). Without it the guide says "unsupported".
+- [ ] `run.sh` exits non-zero after a signal, and a filtered run no longer overwrites a full report.
+- Needs the owner and real credentials.
+
+## Task 8: Stranger test
+
+- [ ] A script starts from a clean Linux machine with only Docker and `curl`, follows `README.md` word for word and fails after five minutes. It runs in CI in place of a marker-based copy of the steps.
+- [ ] One person who has never seen Rumbu follows the docs. Every place they stop is a docs bug.
+
+## Task 9: Public, and `rc.1`
+
+- [ ] gitleaks over the full history, and a read through the internal docs that become visible (handovers, plans, spikes, archive) for private details.
+- [ ] The owner checks trademarks and decides on the name (ADR 0006).
+- [ ] The owner makes the repository and the image public, turns on private vulnerability reporting and branch protection, and tags `v0.1.0-rc.1`.
+- [ ] From the public release: download, verify, run the README.
+
+## Task 10: Soak and release
+
+- [ ] 14 clean nights of every fuzzer from the `rc.1` commit. A fix to code that a fuzzer covers starts its count again.
+- [ ] Whole-branch review, one fix wave.
+- [ ] `docs/upgrade/0.1.0.md`, the delivery plan's status, and the owner's tag `v0.1.0`.
+
+## Not in this phase
+
+`audit-public`, redirect mode, the index, webhooks, a limiter for the API-key routes, SDKs, Helm, a main launch.

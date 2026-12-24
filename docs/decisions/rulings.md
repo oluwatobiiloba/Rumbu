@@ -1,9 +1,9 @@
 # Rulings map
 
-Committed docs cite decisions as R1 to R215 and N1 to N6. N2 has no row: no ruling was recorded under that label, and no document cites it. These labels came from the Phase 0 working ledger, which is not part of the repository. This file maps each one to a one-line decision and to where the substance is recorded.
+Committed docs cite decisions as R1 to R222 and N1 to N6. N2 has no row: no ruling was recorded under that label, and no document cites it. These labels came from the Phase 0 working ledger, which is not part of the repository. This file maps each one to a one-line decision and to where the substance is recorded.
 
 - "Owner" means the project owner decided. "Controller" means the person or agent coordinating the Phase 0 work decided, within the owner's standing instructions. Controller rulings that the owner later accepted wholesale (R35) are still listed as controller rulings.
-- "Task N" labels in the docs refer to the tasks of [the Phase 0 plan](../superpowers/plans/2026-12-07-phase-0-bootstrap-decisions-spikes.md). In rows R43 to R79, "Task N" refers to [the Phase 1 plan](../superpowers/plans/2026-12-11-phase-1-walking-skeleton.md); in rows R80 to R156, to [the Phase 2 plan](../superpowers/plans/2026-12-12-phase-2-object-operations.md); in rows R157 to R177, to [the Phase 3 plan](../superpowers/plans/2026-12-12-phase-3-access-privacy.md); in rows R178 and later, to [the Phase 4 plan](../superpowers/plans/2026-12-22-phase-4-direct-transfers.md).
+- "Task N" labels in the docs refer to the tasks of [the Phase 0 plan](../superpowers/plans/2026-12-07-phase-0-bootstrap-decisions-spikes.md). In rows R43 to R79, "Task N" refers to [the Phase 1 plan](../superpowers/plans/2026-12-11-phase-1-walking-skeleton.md); in rows R80 to R156, to [the Phase 2 plan](../superpowers/plans/2026-12-12-phase-2-object-operations.md); in rows R157 to R177, to [the Phase 3 plan](../superpowers/plans/2026-12-12-phase-3-access-privacy.md); in rows R178 to R215, to [the Phase 4 plan](../superpowers/plans/2026-12-22-phase-4-direct-transfers.md); in rows R216 and later, to [the Phase 5 plan](../superpowers/plans/2026-12-24-phase-5-hardening-release.md).
 - Dates are the day the ruling was made. Where the ledger gave no exact day, the date of the surrounding work is used.
 - Where a ruling is a process or housekeeping choice with no document of its own, the last column says so.
 
@@ -50,7 +50,7 @@ Committed docs cite decisions as R1 to R215 and N1 to N6. N2 has no row: no ruli
 | R37 | 2026-12-09 | Owner | Upload-token minting is intake-only. Direct-upload tokens come only from presign PUT and multipart create. | [ADR 0012](0012-tokens-and-key-ring.md) |
 | R38 | 2026-12-09 | Owner | `/metrics` is unauthenticated and must be network-restricted. | [ADR 0015](0015-config-health-capabilities.md) |
 | R39 | 2026-12-09 | Owner | The owner adopts the ten suggested decisions (U1 to U10) for risks that had no mitigation. | [Threat model](../security/threat-model.md) section 9 |
-| R40 | 2026-12-09 | Owner | Phase 0 closes with Backblaze B2 and Google Cloud Storage not tested and the design unchanged. B2 must still be run before alpha.3. **Amended 2026-12-12 (R157):** B2 runs before beta.1, not alpha.3. | [Delivery plan](../delivery-plan.md); [S1 report](../spikes/S1-presign-signed-headers.md) |
+| R40 | 2026-12-09 | Owner | Phase 0 closes with Backblaze B2 and Google Cloud Storage not tested and the design unchanged. B2 must still be run before alpha.3. **Amended 2026-12-24 (R216):** no longer needed for v0.1.0. **Amended 2026-12-12 (R157):** B2 runs before beta.1, not alpha.3. | [Delivery plan](../delivery-plan.md); [S1 report](../spikes/S1-presign-signed-headers.md) |
 | R41 | 2026-12-11 | Owner | Append `invalid_request` (400, "Invalid request") to the error catalogue, for a malformed header, parameter or body that no more specific code covers. | [ADR 0017](0017-state-rule-and-errors.md); [Phase 1 plan](../superpowers/plans/2026-12-11-phase-1-walking-skeleton.md) |
 | R42 | 2026-12-11 | Owner | In alpha.1, PUT treats `Rumbu-Visibility` absent or `private` as private and `public` as `409 visibility_above_ceiling`, because alpha.1 has no rules and its ceiling is private. A valid `Rumbu-Classification` is stamped explicit and can only be raised (`409 class_cannot_be_lowered`). | [Phase 1 plan](../superpowers/plans/2026-12-11-phase-1-walking-skeleton.md) |
 | R43 | 2026-12-11 | Controller | Plan call C1: Config is loaded by a hand-written, table-driven loader, not koanf v2, because strict unknown keys, strict scalars, `_FILE` and typed secrets are all custom. | [Phase 1 plan](../superpowers/plans/2026-12-11-phase-1-walking-skeleton.md) |
@@ -226,6 +226,13 @@ Committed docs cite decisions as R1 to R215 and N1 to N6. N2 has no row: no ruli
 | R213 | 2026-12-22 | Owner | Closes U13. A store without `conditional_put` (garage; b2, gcs and custom if `presign` is switched on) gives out no presigned PUT: `501 capability_not_supported`, naming multipart as the way to go. `allow_reusable_upload_urls: true` allows it. Presigned GET and multipart are not affected, and the presets do not change. | [ADR 0011](0011-overwrite-and-copy.md) section 5; [threat model](../security/threat-model.md) U13 |
 | R214 | 2026-12-22 | Owner | `token.mint` and `url.mint` carry `token_id`, the `actor.id` of every later use, so an upload or a download can be traced to the API key that allowed it. A new optional field; `v` stays 1. | [ADR 0016](0016-audit-record.md) section 2 |
 | R215 | 2026-12-24 | Controller | Benchmark gate, amends R156: the RSS check compares the median over 5 fresh containers of each image, run in turns; one container still gives one sample, its peak over 3 runs. The limit stays 15%. The first run on this branch failed at +16.8% with one container each, but six fresh containers of alpha.2 alone peaked between 73 and 101 MB. By median beta.1 is about 6.5% above alpha.2 (six containers each). | `test/bench/compare.go`, `TestCompare`; `test/gate/run.sh` |
+| R216 | 2026-12-24 | Owner | v0.1.0 ships without Backblaze B2, which is listed as untested with its features off by default. Amends R40 and R157: B2 is no longer part of the beta.1 gate, and is added in a later release once an account exists. | [Delivery plan](../delivery-plan.md) Phase 4 row; [Phase 5 plan](../superpowers/plans/2026-12-24-phase-5-hardening-release.md) |
+| R217 | 2026-12-24 | Owner | The repository and the image become public at `v0.1.0-rc.1`, after the security work and a scan of the whole history. The author addresses in old commits stay as they are. | [Phase 5 plan](../superpowers/plans/2026-12-24-phase-5-hardening-release.md) Task 9 |
+| R218 | 2026-12-24 | Owner | U11 (a repeated `complete` publishes again), U12 (a presigned GET outlives a change to its object) and U14 (two access changes at the same moment) are accepted for v0.1 and stated in the guide. | [Threat model](../security/threat-model.md) section 9 |
+| R219 | 2026-12-24 | Owner | Confirms U2: rate limits on the API-key routes stay the reverse proxy's job in v0.1. The built-in limiter comes with `0.5.0-beta.1`. | [Threat model](../security/threat-model.md) U2 |
+| R220 | 2026-12-24 | Owner | The problem `type` stays `urn:rumbu:problem:<code>` and is permanent from v0.1. | [ADR 0017](0017-state-rule-and-errors.md) |
+| R221 | 2026-12-24 | Owner | The gate "key fuzzer clean for 14 nightly runs" counts 14 new nights from `rc.1`, with every fuzzer in the repository. The nine scheduled nights from 2026-12-13 to 2026-12-21 were clean, but covered only `FuzzParse` and `FuzzParseRange`. | [Phase 5 plan](../superpowers/plans/2026-12-24-phase-5-hardening-release.md) Tasks 4 and 10 |
+| R222 | 2026-12-24 | Owner | The docs site is built with mdBook and served from GitHub Pages without a custom domain, provided a trial shows that links work both on GitHub and on the site. | [Phase 5 plan](../superpowers/plans/2026-12-24-phase-5-hardening-release.md) Task 6 |
 | N1 | 2026-12-09 | Controller | An absent `vis` claim resolves to the rule default at mint time, with the ADR 0010 section 3 clamping. | [ADR 0012](0012-tokens-and-key-ring.md) |
 | N3 | 2026-12-09 | Controller | `complete` re-evaluates rules. If the requested visibility is now illegal, the object stays private with a matching 409. A failed flip gives `copy_conflict` or `backend_unavailable`, and `complete` is retryable and idempotent. | [ADR 0011](0011-overwrite-and-copy.md); [ADR 0012](0012-tokens-and-key-ring.md) |
 | N4 | 2026-12-09 | Controller | `visibility_above_ceiling` (409) is added for a requested visibility above the rule ceiling. | [ADR 0017](0017-state-rule-and-errors.md) |
@@ -253,45 +260,51 @@ The final whole-branch review triaged every deferred minor. These are the ones m
 
 ## Carried to Phase 5
 
-Findings of the Phase 2 final review that alpha.2 does not fix.
+Findings of the Phase 1 and Phase 2 final reviews that alpha.2 did not fix, checked against the code on 2026-12-24. "Task" means [the Phase 5 plan](../superpowers/plans/2026-12-24-phase-5-hardening-release.md).
 
-- Treat a provider rejecting a token it issued mid-walk, or in sorted mode, as 503 rather than `cursor_invalid` (R149's any-4xx mapping widens this).
+**Already done:**
+
+- Copy and move also require `copy_replace_metadata` (Phase 3; `httpapi.TestCopyNeedsReplaceMetadata`).
+- A move cut short by a client going away is audited (R169; `httpapi.TestMoveFinishesAfterClientGone`).
+- The OpenAPI 304 and 200 header lists, and the `putObject` 409 text (Phase 3; [API contract](../../api/README.md), "alpha.3 contract additions").
+- Tests for a cursor with a 31-byte key, for a batch-delete route timeout (`httpapi.TestBatchDeleteRouteTimeoutAuditsEveryKey`), for 4xx and 5xx answers with `InvalidContinuation`, for the `Aborted` hook, and for unverified PATCH copies (`transfer.TestUnverifiedCopyMovePatchFireHook`).
+- `run.sh` also unsets names that the env file defines with `export`.
+
+**Task 3 (code):**
+
+- A provider that rejects a token it issued, mid-walk or in sorted mode, is a 503 rather than `cursor_invalid` (R149's any-4xx mapping widens this).
 - Cursor Encode over 4,096 bytes for pathological keys gives a 500.
-- Copy and move should also require `copy_replace_metadata`. **Done in Phase 3** (`httpapi.TestCopyNeedsReplaceMetadata`).
-- Audit a move cut short by a client going away. **Done in Phase 3** (R169; `httpapi.TestMoveFinishesAfterClientGone`).
-- Add `recover` in the DeleteMany workers.
+- `recover` in the DeleteMany workers. A panic there stops the process, because the worker is not the request's goroutine.
 - Cap or aggregate the logging for a batch-wide outage.
-- Log at ERROR when a GET's backend read fails mid-stream.
+- Log at ERROR when a GET's backend read fails mid-stream. Today it is only audited.
 - `decodeJSON` maps a client reset to 400 rather than 499.
 - `createObject` takes a repeated `prefix` silently.
 - `bytes=-0` with a stale If-Range.
 - `probe` can exit 3 falsely on stores that normalise headers.
-- Bench Compare NaN guard for an old share of 0.
-- OpenAPI 304 and 200 header lists, and the `putObject` 409 text, for alpha.3. **Done in Phase 3** ([API contract](../../api/README.md), "alpha.3 contract additions").
-- Revisit `EncodingType=url` (R151).
-- Missing tests:
-  - a cursor with a 31-byte key;
-  - an HTTP-level sorted page;
-  - check-order interleavings;
-  - copy and batch route timeouts;
-  - the real 5 GiB default;
-  - per-key internal errors;
-  - client gone reaching the Aborted hook;
-  - PatchHeaders HEAD-compare and unverified paths;
-  - 429 and 404 with `InvalidContinuation`.
-- Compat and real-provider harness tidy-ups:
-  - a `-run`-filtered run overwrites `out/<target>.json`;
-  - `contract.go` prints `e.Reason`, which may echo body values;
-  - the `http_test` config directory comes from the first subtest's `TempDir`;
-  - CPUT-OBS and KEYLIM do not sweep after themselves;
-  - the matrix `raws[target]` collision;
-  - a go test timeout skips `writeReports`;
-  - `run.sh` does not scrub `RUMBU_COMPAT_CHECKSUMS` or `RUMBU_COMPAT_SWEEP` exported by the caller;
-  - the `run.sh` signal trap can exit 0;
-  - the sweep has no `-timeout`;
-  - versioned buckets keep old versions;
-  - there is no `sweepPrefix` guard unit test;
-  - the env-name `sed` misses `export` forms.
+- Bench Compare: an old share of 0 gives NaN.
+- Tests: an HTTP-level sorted page; check-order interleavings; copy and move route timeouts; the real 5 GiB default; per-key internal errors; the PatchHeaders HEAD comparison.
+
+**Task 2:** revisit `EncodingType=url` (R151).
+
+**Task 4:** `FuzzParseRange` is skipped when `FuzzParse` fails.
+
+**Task 5:** the GitHub release is created before the image is pushed; `check-pinned.sh` accepts any `@sha256:` in compose files and Dockerfiles.
+
+**Task 7 (compat and real-provider harness):**
+
+- a `-run`-filtered run overwrites `out/<target>.json`;
+- `contract.go` prints `e.Reason`, which may echo body values;
+- the `http_test` config directory comes from the first subtest's `TempDir`;
+- CPUT-OBS and KEYLIM do not sweep after themselves;
+- the matrix `raws[target]` collision;
+- a go test timeout skips `writeReports`;
+- `run.sh` does not scrub `RUMBU_COMPAT_CHECKSUMS` or `RUMBU_COMPAT_SWEEP` exported by the caller;
+- the `run.sh` signal trap can exit 0;
+- the sweep has no `-timeout`;
+- versioned buckets keep old versions;
+- there is no `sweepPrefix` guard unit test.
+
+**Not planned:** the RSS of the part-buffer pool. The memory gate bounds it.
 
 ## Carried to Phase 4
 

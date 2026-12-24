@@ -99,7 +99,7 @@ For `pii` objects, explicit or derived:
 
 ## Verification (`0.1.0-alpha.3` exit gate, on AWS, R2 and B2)
 
-**Amended 2026-12-13 (R157, owner):** the alpha.3 gate runs on AWS and R2. B2 moves to the beta.1 gate; the b2 preset is unchanged. The cases are `HTTP-ZERO-1` (1), `HTTP-PUB-PII` (2 to 4), `HTTP-PUB-COPY` (5) and `HTTP-PUB-404` (6) in the compat suite.
+**Amended 2026-12-13 (R157, owner):** the alpha.3 gate runs on AWS and R2. B2 moves to the beta.1 gate; the b2 preset is unchanged. (**Amended 2026-12-24, R216:** v0.1.0 ships without a B2 run and lists it as untested.) The cases are `HTTP-ZERO-1` (1), `HTTP-PUB-PII` (2 to 4), `HTTP-PUB-COPY` (5) and `HTTP-PUB-404` (6) in the compat suite.
 
 **Verified 2026-12-13 (alpha.3 compat run):** these four cases, with `HTTP-PUB-SERVE` and `HTTP-CANARY`, pass on AWS and R2 in both checksum modes, and on Garage and SeaweedFS. The results are in the [compat matrix](../compat/matrix.md).
 
