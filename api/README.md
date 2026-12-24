@@ -10,10 +10,20 @@ design call, listed below.
 | --- | --- |
 | Contract tests (parse, error catalogue vs ADR 0017, public route, scopes, paths) | `go test ./api/...` |
 | Lint (0 errors; 4 operator routes are ignored for `operation-4xx-response`, see `.redocly.lint-ignore.yaml`) | `npx --yes @redocly/cli@2.88.0 lint --config .redocly.yaml api/openapi.yaml` |
+| No breaking change since the last release (lists them until `rc.1`, fails from then on) | `go run ./test/specdiff` |
 | Generated TypeScript client compiles | `cd api/ts-check && npm ci && npm run check` |
 
 `TestErrorCodesMatchCatalogue` parses the table in ADR 0017 section 3 and compares codes, statuses and titles with
 `Problem.code` and the `x-rumbu-codes` extension, in both directions.
+
+## What is frozen
+
+From `v0.1.0-rc.1` a client written against this contract keeps working through every 0.1 release (R223).
+
+- **Not breaking:** a new operation, an optional request field, a new response field, a new problem `code`. A client
+  ignores fields it does not know and goes by the HTTP status for a `code` it does not know.
+- **Breaking:** everything `test/specdiff` reports, and a problem code that goes or changes its status or title. oasdiff
+  does not see a removed code; `internal/httpapi/testdata/frozen/problems.txt` holds those.
 
 ## Operations for owner review
 

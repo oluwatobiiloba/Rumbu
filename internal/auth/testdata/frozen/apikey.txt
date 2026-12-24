@@ -1,0 +1,5 @@
+scope access:write
+scope objects:delete
+scope objects:read
+scope objects:write
+stored ljnfuws2ljnf:sha256:d1bd36658de4ce7e9ef7275f1826bddb9e24703097e134347456a74c9e130114

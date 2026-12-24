@@ -322,6 +322,7 @@ func checkContract(t *testing.T, req *http.Request, resp *http.Response, body []
 	if op == nil {
 		t.Fatalf("BLOCKED: no spec operation matches %s %s", req.Method, u.Path)
 	}
+	exercised.add(op.OperationId, resp.StatusCode)
 	if req.Method == http.MethodHead {
 		code := strconv.Itoa(resp.StatusCode)
 		if _, ok := op.Responses.Codes.Get(code); !ok && op.Responses.Default == nil {

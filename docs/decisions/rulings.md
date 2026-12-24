@@ -1,6 +1,6 @@
 # Rulings map
 
-Committed docs cite decisions as R1 to R222 and N1 to N6. N2 has no row: no ruling was recorded under that label, and no document cites it. These labels came from the Phase 0 working ledger, which is not part of the repository. This file maps each one to a one-line decision and to where the substance is recorded.
+Committed docs cite decisions as R1 to R226 and N1 to N6. N2 has no row: no ruling was recorded under that label, and no document cites it. These labels came from the Phase 0 working ledger, which is not part of the repository. This file maps each one to a one-line decision and to where the substance is recorded.
 
 - "Owner" means the project owner decided. "Controller" means the person or agent coordinating the Phase 0 work decided, within the owner's standing instructions. Controller rulings that the owner later accepted wholesale (R35) are still listed as controller rulings.
 - "Task N" labels in the docs refer to the tasks of [the Phase 0 plan](../superpowers/plans/2026-12-07-phase-0-bootstrap-decisions-spikes.md). In rows R43 to R79, "Task N" refers to [the Phase 1 plan](../superpowers/plans/2026-12-11-phase-1-walking-skeleton.md); in rows R80 to R156, to [the Phase 2 plan](../superpowers/plans/2026-12-12-phase-2-object-operations.md); in rows R157 to R177, to [the Phase 3 plan](../superpowers/plans/2026-12-12-phase-3-access-privacy.md); in rows R178 to R215, to [the Phase 4 plan](../superpowers/plans/2026-12-22-phase-4-direct-transfers.md); in rows R216 and later, to [the Phase 5 plan](../superpowers/plans/2026-12-24-phase-5-hardening-release.md).
@@ -233,6 +233,10 @@ Committed docs cite decisions as R1 to R222 and N1 to N6. N2 has no row: no ruli
 | R220 | 2026-12-24 | Owner | The problem `type` stays `urn:rumbu:problem:<code>` and is permanent from v0.1. | [ADR 0017](0017-state-rule-and-errors.md) |
 | R221 | 2026-12-24 | Owner | The gate "key fuzzer clean for 14 nightly runs" counts 14 new nights from `rc.1`, with every fuzzer in the repository. The nine scheduled nights from 2026-12-13 to 2026-12-21 were clean, but covered only `FuzzParse` and `FuzzParseRange`. | [Phase 5 plan](../superpowers/plans/2026-12-24-phase-5-hardening-release.md) Tasks 4 and 10 |
 | R222 | 2026-12-24 | Owner | The docs site is built with mdBook and served from GitHub Pages without a custom domain, provided a trial shows that links work both on GitHub and on the site. | [Phase 5 plan](../superpowers/plans/2026-12-24-phase-5-hardening-release.md) Task 6 |
+| R223 | 2026-12-24 | Controller | What v0.1 makes permanent is held by golden files (`testdata/frozen/`): problem codes, config names, stored metadata, token claims, audit records, metrics, the API key's stored form, key hashes, commands and exit codes. A line that goes or changes needs an owner ruling and an upgrade note; a new line is an addition. `api/openapi.yaml` is compared with the last release (`test/specdiff`), which fails on a breaking change from `rc.1` on. A new problem code is not breaking: a client that does not know a code goes by the HTTP status. | [ADR 0017](0017-state-rule-and-errors.md) section 3; [API contract](../../api/README.md) |
+| R224 | 2026-12-24 | Controller | No `ordered_listing` flag. Rumbu promises no order across pages on any store, so the flag would switch nothing. | [ADR 0014](0014-listing.md) open question 2 |
+| R225 | 2026-12-24 | Controller | `EncodingType=url` (R151) stays off until the new compat case `LC-URLENC` has run on AWS and R2. Garage and SeaweedFS pass it with form decoding. The owner then decides. The contract does not change either way. | [ADR 0014](0014-listing.md) open question 5; [Phase 5 plan](../superpowers/plans/2026-12-24-phase-5-hardening-release.md) Task 7 |
+| R226 | 2026-12-24 | Controller | No `allow_insecure_endpoint` in v0.1. A store on plain HTTP needs TLS in front of it, or dev mode. The setting can be added later. | [ADR 0015](0015-config-health-capabilities.md) open question 1 |
 | N1 | 2026-12-09 | Controller | An absent `vis` claim resolves to the rule default at mint time, with the ADR 0010 section 3 clamping. | [ADR 0012](0012-tokens-and-key-ring.md) |
 | N3 | 2026-12-09 | Controller | `complete` re-evaluates rules. If the requested visibility is now illegal, the object stays private with a matching 409. A failed flip gives `copy_conflict` or `backend_unavailable`, and `complete` is retryable and idempotent. | [ADR 0011](0011-overwrite-and-copy.md); [ADR 0012](0012-tokens-and-key-ring.md) |
 | N4 | 2026-12-09 | Controller | `visibility_above_ceiling` (409) is added for a requested visibility above the rule ceiling. | [ADR 0017](0017-state-rule-and-errors.md) |
@@ -284,7 +288,7 @@ Findings of the Phase 1 and Phase 2 final reviews that alpha.2 did not fix, chec
 - Bench Compare: an old share of 0 gives NaN.
 - Tests: an HTTP-level sorted page; check-order interleavings; copy and move route timeouts; the real 5 GiB default; per-key internal errors; the PatchHeaders HEAD comparison.
 
-**Task 2:** revisit `EncodingType=url` (R151).
+**Task 7:** decide `EncodingType=url` (R151) from `LC-URLENC` on all four stores (R225).
 
 **Task 4:** `FuzzParseRange` is skipped when `FuzzParse` fails.
 

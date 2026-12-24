@@ -36,12 +36,12 @@ Everything in the earlier plans' Global Constraints still holds. Additions:
 
 ## Task 2: Freeze the contract
 
-**Files:** `internal/httpapi/{routes,contract}_test.go`, golden files under each package's `testdata/`, `scripts/spec-diff.sh`, ADRs 0014, 0015 and 0017.
+**Files:** `internal/httpapi/{routes,contract}_test.go`, golden files under each package's `testdata/`, `internal/frozen`, `test/specdiff`, ADRs 0014, 0015 and 0017.
 
-- [ ] **Operation coverage.** `checkContract` records the operation and status of every response it checks. After an unfiltered run the package fails if any of the 27 operations has no 2xx, 3xx or documented success. `TestRoutesMatchSpec` already covers the other direction.
-- [ ] **Golden files**, one test per package, for everything that becomes permanent: problem codes with status and title; config names from `internal/config/fields.go`; `rumbu-*` metadata names and values; token claim names; audit events, fields and outcomes; metric names; CLI commands and exit codes. The failure message says that a change is breaking and needs a ruling.
-- [ ] **Breaking-change check** of `api/openapi.yaml` against the last release tag with oasdiff, pinned by version. Try its OpenAPI 3.1 support first, with a removed field, a new required field and a removed code; if it misses one, say so and choose another tool. It reports only until `rc.1` and fails from then on.
-- [ ] **Open ADR questions.** Each gets an answer and a ruling: an `ordered_listing` flag for r2 (ADR 0014 question 2); an `allow_insecure_endpoint` setting per store (ADR 0015 question 1); `EncodingType=url` (R151), which needs a compat run on all four stores and moves to Task 7 if the code is ready before the credentials.
+- [x] **Operation coverage.** `checkContract` records the operation and status of every response it checks. After an unfiltered run the package fails if any of the 27 operations has no 2xx, 3xx or documented success. `TestRoutesMatchSpec` already covers the other direction.
+- [x] **Golden files**, one test per package, for everything that becomes permanent: problem codes with status and title; config names from `internal/config/fields.go`; `rumbu-*` metadata names and values; token claim names; audit events, fields and outcomes; metric names; CLI commands and exit codes. The failure message says that a change is breaking and needs a ruling.
+- [x] **Breaking-change check** of `api/openapi.yaml` against the last release tag with oasdiff, pinned by version. Try its OpenAPI 3.1 support first, with a removed field, a new required field and a removed code; if it misses one, say so and choose another tool. It reports only until `rc.1` and fails from then on.
+- [x] **Open ADR questions.** Each gets an answer and a ruling: an `ordered_listing` flag for r2 (ADR 0014 question 2); an `allow_insecure_endpoint` setting per store (ADR 0015 question 1); `EncodingType=url` (R151), which needs a compat run on all four stores and moves to Task 7 if the code is ready before the credentials. Answered in R224 and R226; `EncodingType=url` waits for AWS and R2 (R225).
 
 ## Task 3: Close the security blockers
 
@@ -95,6 +95,7 @@ Everything in the earlier plans' Global Constraints still holds. Additions:
 ## Task 7: Provider proof
 
 - [ ] The full suite on Garage, SeaweedFS, AWS and R2 at the release commit; the matrix is published from it.
+- [ ] `LC-URLENC` on AWS and R2; the owner then decides on `EncodingType=url` (R225).
 - [ ] `rumbu probe` and `/ready` under the smallest permission set on AWS and R2 (U9).
 - [ ] CP6 on a versioned AWS bucket (U8). Without it the guide says "unsupported".
 - [ ] `run.sh` exits non-zero after a signal, and a filtered run no longer overwrites a full report.

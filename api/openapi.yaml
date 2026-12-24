@@ -1397,6 +1397,9 @@ components:
         `Cache-Control: no-store`. `instance` is never sent. `Retry-After` accompanies `rate_limited` and
         `budget_exhausted`. The `x-rumbu-codes` extension carries each code's status and fixed title; a contract
         test compares the enum and that map with the table in ADR 0017 section 3.
+
+        A later release can add codes; it never removes one or changes its status. A client that gets a `code` it
+        does not know goes by the HTTP status.
       required: [type, title, status, code, request_id]
       properties:
         type:

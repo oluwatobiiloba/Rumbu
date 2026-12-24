@@ -1,0 +1,10 @@
+command apikey new
+command healthcheck
+command policy --config <path> --generated -- <store> <key>
+command probe --config <path> <store>
+command serve --config <path>
+command version
+exit difference 3
+exit failure 1
+exit ok 0
+exit usage 2

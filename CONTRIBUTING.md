@@ -16,6 +16,16 @@ Allowed types: `feat`, `fix`, `docs`, `test`, `build`, `ci`, `refactor`, `perf`,
 
 Run `make check` and make sure it passes.
 
+## Names and formats that are permanent
+
+Problem codes, config names, stored metadata, token claims, audit fields, metrics, commands and exit codes are listed in
+`testdata/frozen/` next to the code. A test fails when one goes or changes, because that breaks someone's client, config
+or archive. Such a change needs the owner's decision first. For an addition, check the name, then record it:
+
+```sh
+UPDATE_FROZEN=1 go test -run Frozen ./internal/... ./cmd/...
+```
+
 ## Releasing
 
 Only the owner releases. Releases are cut from `main` by pushing a signed tag that starts with `v`,

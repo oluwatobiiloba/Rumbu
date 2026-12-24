@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
 	s3drv "github.com/oluwatobiiloba/rumbu/internal/backend/s3"
@@ -227,6 +229,7 @@ func TestListing(t *testing.T) {
 	}{
 		{"LC-WALK", lcWalk}, {"LC-REPLAY", lcReplay}, {"LC-MUT", lcMut}, {"LC-SORTED", lcSorted},
 		{"LC-TOKPREFIX", lcTokPrefix}, {"LC-BADTOKEN", lcBadToken}, {"LC-CTRLKEY", lcCtrlKey},
+		{"LC-URLENC", lcURLEncoding},
 	}
 	for _, target := range targetList(t) {
 		t.Run(target, func(t *testing.T) {
@@ -548,4 +551,73 @@ func lcCtrlKey(t *testing.T, tr *lcTree) {
 	}
 	observe(t, tr.target, "LC-CTRLKEY", "list_continuation",
 		fmt.Sprintf("ListObjectsV2 lists %d of 2 control-byte keys; rumbu lists %d of 3 keys", listed, len(got)))
+}
+
+// lcURLEncoding is the evidence for open question 5 of ADR 0014 (R225): does
+// EncodingType=url list keys with control bytes, and does one decoding give
+// back every name as it was written? A wrong decoding would turn one key into
+// another, so Rumbu does not send EncodingType before all stores agree.
+func lcURLEncoding(t *testing.T, tr *lcTree) {
+	ctx := opCtx(t)
+	sdk, bucket := sdkClient(t, tr.target), aws.String(env(t, tr.target, "BUCKET"))
+	prefix := tr.base + "enc +/"
+	var want []string
+	for _, n := range []string{"a b", "a+b", "a%20b", "a%2Bb", "x&y=z", "\u00e9", "c\x1fd", "f +/k"} {
+		sweep(t, tr.target, prefix+n)
+		if _, err := sdk.PutObject(ctx, &s3.PutObjectInput{Bucket: bucket, Key: aws.String(prefix + n), Body: strings.NewReader("x")}); err != nil {
+			if n != "c\x1fd" {
+				t.Fatalf("put: %v", errKind(err))
+			}
+			continue
+		}
+		if dir, _, ok := strings.Cut(n, "/"); ok {
+			n = dir + "/"
+		}
+		want = append(want, prefix+n)
+	}
+	slices.Sort(want)
+
+	var names []string
+	echoed := true
+	in := &s3.ListObjectsV2Input{
+		Bucket: bucket, Prefix: aws.String(prefix), Delimiter: aws.String("/"), MaxKeys: aws.Int32(3), EncodingType: types.EncodingTypeUrl,
+	}
+	for page := 0; ; page++ {
+		out, err := sdk.ListObjectsV2(ctx, in)
+		if err != nil {
+			observe(t, tr.target, "LC-URLENC", "list_continuation", "ListObjectsV2 with EncodingType=url fails: "+errKind(err))
+			return
+		}
+		echoed = echoed && out.EncodingType == types.EncodingTypeUrl
+		for _, o := range out.Contents {
+			names = append(names, aws.ToString(o.Key))
+		}
+		for _, p := range out.CommonPrefixes {
+			names = append(names, aws.ToString(p.Prefix))
+		}
+		if !aws.ToBool(out.IsTruncated) {
+			break
+		}
+		if page == 20 {
+			t.Fatal("the listing does not end")
+		}
+		in.ContinuationToken = out.NextContinuationToken
+	}
+	result := func(decode func(string) (string, error)) string {
+		var got []string
+		for _, n := range names {
+			d, err := decode(n)
+			if err != nil {
+				return "undecodable"
+			}
+			got = append(got, d)
+		}
+		if slices.Sort(got); slices.Equal(got, want) {
+			return "exact"
+		}
+		return "wrong names"
+	}
+	observe(t, tr.target, "LC-URLENC", "list_continuation",
+		fmt.Sprintf("%d of %d names listed; EncodingType echoed: %t; form decoding (+ is a space): %s; path decoding: %s; no decoding: %s",
+			len(names), len(want), echoed, result(url.QueryUnescape), result(url.PathUnescape), result(func(n string) (string, error) { return n, nil })))
 }

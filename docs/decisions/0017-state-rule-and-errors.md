@@ -7,6 +7,7 @@
 - **Amended 2026-12-12 (Phase 2, C26):** `Retry-After: 1` is also sent with a throttled `backend_unavailable` (section 2). The catalogue table in section 3 is unchanged.
 - **Amended 2026-12-12 (Phase 2, final review):** the orphan sweeper in the state rule table is not in alpha.2; use a bucket lifecycle rule that aborts incomplete multipart uploads (see [deployment notes](../deployment.md), "Orphaned multipart uploads").
 - **Amended 2026-12-22 (R209, R211):** `client_timeout` also covers a JSON body and a body on a request that takes none; `unsupported_media_type` and `upload_mismatch` at `complete` are worded as built. No code is added.
+- **Amended 2026-12-24 (R223):** a client that gets a code it does not know goes by the HTTP status (section 3).
 - **Related:** [Delivery plan](../delivery-plan.md) (change 9, the state rule, Phase 0 decisions) · [ADR 0001](0001-classification-defaults-and-public-pii.md) (the 409 rules, byte-identical public 404s) · [ADR 0004](0004-compliance-readiness-and-audit-integrity.md) · [ADR 0016](0016-audit-record.md) (audit `reason` uses these codes) · [Architecture overview](../architecture/overview.md) (section 3 flows)
 
 ## Context
@@ -96,7 +97,7 @@ v0.1 has no index (it arrives in v0.3), so every `requires_index` case applies t
 - Rows from `copy_conflict` down were appended in fix round 1 (R29, N4); `presign_not_allowed` was appended by owner ruling R33. Missing signing or cursor keys outside development mode are a startup error, not an HTTP code (the config record).
 
 - **Checks run in a fixed order:** a token's signature before its expiry, so `token_expired` never confirms a forged token; authentication before scope and prefix; scope and prefix before any backend call.
-- **Codes are append-only.** A code never changes its status or meaning. Removing or renaming one is a breaking change. Codes from later releases, such as `audit_sink_unavailable` ([ADR 0004](0004-compliance-readiness-and-audit-integrity.md), v0.7), are added by amending this record.
+- **Codes are append-only.** A code never changes its status or meaning. **Amended 2026-12-24 (R223):** a client that gets a code it does not know goes by the HTTP status, so a new code in a later release is not a breaking change. Removing or renaming one is a breaking change. Codes from later releases, such as `audit_sink_unavailable` ([ADR 0004](0004-compliance-readiness-and-audit-integrity.md), v0.7), are added by amending this record.
 - **The OpenAPI `Problem.code` enum equals this table exactly.** A contract test checks it.
 
 ### 4. The public route
@@ -123,7 +124,7 @@ The public route (fix round 1, R25, design call: the overwrite-and-copy record w
 
 - **Positive:**
   - Every deployment mode behaves predictably, and the docs can state each feature's stateless behaviour.
-  - Clients, SDKs and the contract share one closed list of codes.
+  - Clients, SDKs and the contract share one list of codes, closed within a release (R223).
   - Error bodies cannot leak keys or the existence of private objects.
 - **Negative:**
   - `requires_index` has two statuses, so clients must read `code`.

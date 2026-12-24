@@ -7,6 +7,7 @@
 - **Amended 2026-12-22 (R187):** the `presign` flag is appended to the section 8 presets table (true for garage, seaweedfs, aws and r2; false for b2, gcs and custom).
 - **Amended 2026-12-13 (R174; Phase 3 config names):** client IP as built (section 7); the alpha.3 config names (section 8).
 - **Amended 2026-12-22 (Phase 4; R212 and R213, owner):** the beta.1 config names (section 8).
+- **Amended 2026-12-24 (R226):** open question 1 answered.
 - **Related:** [Delivery plan](../delivery-plan.md) (Phase 0 decisions: config, health, capabilities) · [Architecture overview](../architecture/overview.md) (section 6, configuration) · [ADR 0001](0001-classification-defaults-and-public-pii.md) (`RUMBU_LOG_HMAC_KEY`) · [ADR 0014](0014-listing.md) (`RUMBU_CURSOR_KEY`, hidden `.rumbu/`) · [ADR 0012](0012-tokens-and-key-ring.md) (`RUMBU_SIGNING_KEYS`) · [ADR 0016](0016-audit-record.md) (store names and API key IDs in the audit record) · [ADR 0017](0017-state-rule-and-errors.md) (`unauthenticated`) · [S5 streaming memory](../spikes/S5-streaming-memory.md) · [S3 copy to self](../spikes/S3-copy-to-self.md)
 
 ## Context
@@ -178,5 +179,5 @@ The rule fields are `match` (required), `visibility`, `classification`, `max_vis
 
 ## Open questions
 
-1. Should a per-store `allow_insecure_endpoint` exist for private-network HTTP backends, instead of forcing dev mode?
+1. ~~Should a per-store `allow_insecure_endpoint` exist for private-network HTTP backends, instead of forcing dev mode?~~ Answered 2026-12-24 (R226): not in v0.1. Over plain HTTP, anyone on that network reads the files, and an upload's content is not protected against changes. An operator puts TLS in front of the store. The setting can be added later without breaking a config.
 2. `HeadBucket` under minimal provider permissions (not spiked).

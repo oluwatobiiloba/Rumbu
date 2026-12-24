@@ -1,0 +1,14 @@
+rumbu_backend_requests_total{store,op,result}
+rumbu_http_request_duration_seconds{route,method}
+rumbu_http_requests_total{route,method,status}
+rumbu_list_guard_trips_total{store,guard}
+rumbu_list_omitted_keys_total{store,reason}
+rumbu_process_max_rss_bytes{}
+rumbu_public_negative_cache_hits_total{}
+rumbu_route_timeouts_total{route}
+rumbu_store_degraded{store}
+rumbu_sweeper_uploads_total{store,result}
+rumbu_upload_budget_exhausted_total{}
+rumbu_upload_buffer_bytes_in_use{}
+rumbu_uploads_aborted_total{reason}
+rumbu_uploads_in_flight{}

@@ -206,6 +206,17 @@ func TestImportBoundaries(t *testing.T) {
 		}
 	})
 
+	t.Run("only tests import frozen", func(t *testing.T) {
+		if all["frozen"] == nil {
+			t.Fatal("the walk found no package internal/frozen")
+		}
+		for dir, set := range all {
+			if set[modPath+"frozen"] {
+				t.Errorf("internal/%s imports frozen outside its tests", dir)
+			}
+		}
+	})
+
 	t.Run("nothing imports httpapi", func(t *testing.T) {
 		for dir, set := range all {
 			if !under(dir, "httpapi") && set[modPath+"httpapi"] {
