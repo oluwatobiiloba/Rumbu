@@ -84,13 +84,13 @@ Everything in the earlier plans' Global Constraints still holds. Additions:
 
 **Files:** `README.md`, `docs/`, `book.toml`, a generator for the config reference.
 
-- [ ] **Trial first:** build the existing docs with mdBook and count broken links, including those that leave `docs/`. If they cannot be kept working both on GitHub and on the site, stop and ask the owner (R222).
-- [ ] `README.md`: what it is, a first upload, what it does not do, links. No comparison that was not measured.
-- [ ] Config reference generated from `internal/config/fields.go`, with a test that fails when it is stale. API reference built from the spec with the `@redocly/cli` version CI already pins.
-- [ ] Access model ("controls, not compliance") and the compliance skeleton: what exists today, said plainly.
-- [ ] Guides for Garage, SeaweedFS, AWS and R2, each with the smallest permission set that passes `rumbu probe` (U9). One paragraph for B2 and GCS: not tested, features off by default (R216).
-- [ ] The deployment guide states U2, U3, U5, U6, U7, U8, U11, U12 and U14 in one place.
-- [ ] The site leaves rulings, handovers, spikes and plans out of its navigation.
+- [x] **Trial first:** build the existing docs with mdBook and count broken links, including those that leave `docs/`. If they cannot be kept working both on GitHub and on the site, stop and ask the owner (R222).
+- [x] `README.md`: what it is, a first upload, what it does not do, links. No comparison that was not measured.
+- [x] Config reference generated from `internal/config/fields.go`, with a test that fails when it is stale. API reference built from the spec with the `@redocly/cli` version CI already pins.
+- [x] Access model ("controls, not compliance") and the compliance skeleton: what exists today, said plainly.
+- [x] Guides for Garage, SeaweedFS, AWS and R2, each with the smallest permission set that passes `rumbu probe` (U9). One paragraph for B2 and GCS: not tested, features off by default (R216).
+- [x] The deployment guide states U2, U3, U5, U6, U7, U8, U11, U12 and U14 in one place.
+- [x] The site leaves rulings, handovers, spikes and plans out of its navigation.
 
 ## Task 7: Provider proof
 
@@ -103,7 +103,7 @@ Everything in the earlier plans' Global Constraints still holds. Additions:
 
 ## Task 8: Stranger test
 
-- [ ] A script starts from a clean Linux machine with only Docker and `curl`, follows `README.md` word for word and fails after five minutes. It runs in CI in place of a marker-based copy of the steps.
+- [x] A script starts from a clean Linux machine with only Docker and `curl`, follows `README.md` word for word and fails after five minutes. It runs in CI in place of a marker-based copy of the steps.
 - [ ] One person who has never seen Rumbu follows the docs. Every place they stop is a docs bug.
 
 ## Task 9: Public, and `rc.1`

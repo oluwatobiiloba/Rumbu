@@ -170,6 +170,22 @@ jobs:
         run: docker buildx build --load -t rumbu:ci .
       - name: Run the quickstart against Garage
         run: bash test/quickstart/run.sh
+      - name: Follow the README, within five minutes
+        run: bash test/readme/run.sh
+
+  docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - name: Build the docs site and check its links
+        run: bash scripts/docs-site.sh
 
   release-check:
     runs-on: ubuntu-latest

@@ -1,6 +1,6 @@
 # Compliance and HIPAA readiness
 
-- **Status:** Scoping, 2026-12-07. Decision: [ADR 0004](../decisions/0004-compliance-readiness-and-audit-integrity.md).
+- **Status:** A plan up to v1.0, written on 2026-12-07. What exists today is in [Compliance](../compliance.md). Decision: [ADR 0004](../decisions/0004-compliance-readiness-and-audit-integrity.md).
 - **Lands in:** a docs skeleton in v0.1; the full mapping and guide in v0.7; re-verified for v1.0.
 
 **Rumbu can be HIPAA-ready, never HIPAA compliant or certified.**

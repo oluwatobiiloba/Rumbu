@@ -326,8 +326,7 @@ paths:
 
         The store-root `.rumbu/` is never listed and a `prefix` under it is `403 reserved_prefix`. Keys that break the
         key grammar are omitted. `q` and visibility filters need an index and are `400 requires_index` in v0.1.
-        `include=access` answers `400 invalid_request` until alpha.3, which owns it. From alpha.3 it adds each
-        file's `access` member (ADR 0001 section 2) and needs only `objects:read`.
+        `include=access` adds each file's `access` member (ADR 0001 section 2) and needs only `objects:read`.
       security:
         - apiKey: [objects:read]
       parameters:

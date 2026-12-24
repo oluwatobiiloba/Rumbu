@@ -1,6 +1,6 @@
 # Uploads and downloads
 
-How Rumbu moves object bodies in 0.1.0-beta.1. It is written for two readers: developers writing a client, and operators sizing and running Rumbu. Where it states a value, the value is the one in the code. The decisions behind it are [ADR 0013](decisions/0013-streaming.md) (streaming), [ADR 0011](decisions/0011-overwrite-and-copy.md) (overwrite) and [ADR 0009](decisions/0009-metadata-format.md) (metadata). The wire contract is [`api/openapi.yaml`](../api/openapi.yaml).
+How Rumbu moves object bodies in v0.1. It is written for two readers: developers writing a client, and operators sizing and running Rumbu. Where it states a value, the value is the one in the code. The decisions behind it are [ADR 0013](decisions/0013-streaming.md) (streaming), [ADR 0011](decisions/0011-overwrite-and-copy.md) (overwrite) and [ADR 0009](decisions/0009-metadata-format.md) (metadata). The wire contract is [`api/openapi.yaml`](../api/openapi.yaml).
 
 Rumbu never holds a whole body. An upload is read in parts and each part goes to the store as it fills. A download is copied from the store to the client in small chunks.
 

@@ -293,6 +293,8 @@ Findings of the Phase 1 and Phase 2 final reviews that alpha.2 did not fix, chec
 
 **Task 5, done 2026-12-25:** the GitHub release is created last (R230); `check-pinned.sh` wants 64 hex characters everywhere (`scripts/check-pinned-test.sh`).
 
+**Task 6, done 2026-12-25:** the condition of R222 is met: every link works on GitHub (`TestMarkdownLinks`) and on the site (`scripts/docs-site.sh` fails on a broken one). Links to files that are not on the site go to GitHub. The site is published at `rc.1`, when the repository is public. Task 8's script is `test/readme/run.sh`.
+
 **Task 7 (compat and real-provider harness):**
 
 - a `-run`-filtered run overwrites `out/<target>.json`;

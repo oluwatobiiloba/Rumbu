@@ -1,22 +1,48 @@
 # Deployment notes
 
-For release 0.1.0-beta.1. Rumbu is a single static binary, usually run as a container. See the [quickstart](quickstart.md) for a first run.
+For release 0.1.0-rc.1. Rumbu is a single static binary, usually run as a container. See the [README](../README.md) for a first run, the [store guides](stores/README.md) for your provider, and the [upgrade note](upgrade/0.1.0-rc.1.md) if you run an older release.
 
-## Scope of beta.1
+## Before you go live
 
-- Several stores in one process. Every store names a preset (see [Presets](#presets-and-rumbu-probe)).
-- A PUT over an existing key checks that the object did not change between Rumbu's read and its write, on a store that honours conditional writes (aws, r2, seaweedfs): a lost race is `409 write_conflict` and nothing is stored. On the other stores the last writer wins, as before. There is no locking. See [Conditional writes](#conditional-writes).
-- Public objects are served on `/p/{store}/{key}`. See [The public route](#the-public-route).
-- Clients without an API key can move files through signed links, intake tokens and presigned URLs. See [Tokens and signing keys](#tokens-and-signing-keys) and [Uploads and downloads](uploads-and-downloads.md#without-an-api-key-links-tokens-and-presigned-urls).
-- Rumbu aborts multipart uploads older than 48 hours in every store's bucket. See [Orphaned multipart uploads](#orphaned-multipart-uploads).
-- `Idempotency-Key` has no effect yet (R82). Rumbu accepts the header on the POST routes and ignores it, so a retried request runs again. A retried `createObject` makes a second object under a new generated key. A retried batch delete is safe: a key that is already gone counts as deleted. A move retried after its delete failed is safe. A move retried after it completed answers `404 not_found`, because the source is gone.
-- Upgrading from alpha.3? Read the [upgrade note](upgrade/0.1.0-beta.1.md) before you start beta.1. From an older release, read the [alpha.2](upgrade/0.1.0-alpha.2.md) and [alpha.3](upgrade/0.1.0-alpha.3.md) notes first.
+1. **Three secrets of your own,** the same on every replica ([secrets](#secrets-and-replicas)), and no `RUMBU_DEV`.
+2. **TLS in front** ([TLS](#tls)), with the path passed on unchanged ([reverse proxies](#reverse-proxies)).
+3. **The proxy in `trusted_proxies`,** or all visitors share one rate limit ([client address](#client-address-and-trusted-proxies)).
+4. **A rate limit for the API routes in the proxy,** because Rumbu has none there ([known limits](#known-limits)).
+5. **`/metrics` closed to the outside,** and tokens kept out of the proxy's log ([metrics](#metrics), [access logs](#keep-tokens-out-of-access-logs)).
+6. **A credential for one bucket only,** and `rumbu probe` run with it ([permissions](stores/README.md#the-smallest-permissions)).
+7. **The sweeper checked** if another tool uploads to the same bucket ([warning](#orphaned-multipart-uploads)).
+8. **Enough memory and time to stop** ([memory](#memory), [shutdown](#shutdown-sizing)).
+
+## Known limits
+
+The risks that v0.1 ships with, in one place. The labels are those of the [threat model](security/threat-model.md).
+
+| | What can happen | What to do |
+| --- | --- | --- |
+| U2 | **Nothing limits requests made with an API key.** A faulty or stolen key can keep Rumbu and the store busy | Limit requests in the reverse proxy. A built-in limit comes in v0.5 |
+| U3 | **A presigned upload that is never finished stays in the bucket,** up to 5 GiB each. It is private, and nobody is told | Use [uploads in parts](uploads-and-downloads.md#in-parts), which the sweeper removes. Give upload tokens only to people you know, and look for old files that your app does not know |
+| U5 | **Whoever can write to the bucket can make files public.** Rumbu does not notice | [Give the credential to Rumbu only](#bucket-write-access-equals-access-admin-u5) |
+| U6 | **Changing access copies the file onto itself.** In our tests AWS kept the storage class, encryption, tags and checksum. On the other stores some of these could not be tested | If you depend on them, try it with one file first ([matrix](compat/matrix.md)) |
+| U7 | **The public route can show whether a private file exists,** to someone who guesses its exact key and measures the time of many requests | Use generated keys where a name alone tells something |
+| U8 | **Versioned buckets are not supported.** Old versions keep their old access state, and deleting a file leaves them | Turn versioning off |
+| U11 | **Whoever holds a presigned upload's token can publish the file again** after you made it private, until the token expires. Only if the token was made for a public file | Delete the file, or use a short `ttl_seconds` |
+| U12 | **A presigned download keeps working** until it expires, up to 24 hours, also after the file is replaced or its class is raised | Use [signed links](uploads-and-downloads.md#signed-links), which are checked on every use. Or set `presign_direct: false` for the prefix |
+| U14 | **Two changes of access to one file at the same moment: the last one wins.** A class that was raised in that moment can be lost | After you raise a class while uploads are running, read it back |
+
+Also:
+
+- **`Idempotency-Key` has no effect yet** (R82). Rumbu accepts the header on the POST routes and ignores it, so a repeated request runs again. A repeated `createObject` makes a second object under a new key. A repeated batch delete is safe, and so is a move whose delete failed. A move that had finished answers `404 not_found`, because the source is gone.
+- **There is no locking.** On aws, r2 and seaweedfs a write that lost a race is `409 write_conflict`. On the other stores the last writer wins ([conditional writes](#conditional-writes)).
+- **Files over 5 GiB** can be stored and read, but not copied or moved, and their access and headers cannot be changed afterwards (`501 requires_index`).
+- **Listings:** see [Listing](#listing) for R2 and for keys with control characters.
 
 ## Configuration
 
 Rumbu reads its settings from `RUMBU_*` environment variables, from a YAML file, or both. The file comes from `rumbu serve --config <path>` or from `RUMBU_CONFIG`; the flag wins. Environment variables override the file field by field, and an environment list replaces the file's list. A YAML field name is the environment name lowercased, so `RUMBU_STORES__DOCS__BUCKET` is `stores.docs.bucket`.
 
 The file is strict. It is at most 1 MiB, holds one document, and has no anchors, aliases, merge keys or duplicate keys. An unknown key refuses startup, and the error names the YAML path and line. Secrets accept a `_file` form, and `${VAR}` is expanded in values (not in keys).
+
+Every setting, with its default, is in the [configuration reference](configuration.md).
 
 Example with two stores. The names and values are made up:
 
@@ -185,43 +211,6 @@ public_cache_ttl 10m         rule 2 (applies only while public)
 public          refused      pii needs a generated key
 ```
 
-## New settings in alpha.3
-
-The environment form is shown; the YAML path is the same name lowercased with `.`, for example `public.rate_limit.per_second`.
-
-| Name | Default | Limits |
-| --- | --- | --- |
-| `RUMBU_STORES__<NAME>__DEFAULT_CLASSIFICATION` | `auto` | `auto`, `none`, `internal`, `pii` or `sensitive` |
-| `stores.<name>.rules` | none | YAML only. The environment name `RUMBU_STORES__<NAME>__RULES` refuses startup |
-| `RUMBU_STORES__<NAME>__CAPABILITIES__CONDITIONAL_PUT` | the preset's value | `true` or `false` |
-| `RUMBU_SERVER__TRUSTED_PROXIES` | none | CIDRs, or bare addresses meaning one host. Leave unset for none; an empty value refuses startup |
-| `RUMBU_SERVER__CLIENT_IP_HEADER` | `X-Forwarded-For` | A header name; `Forwarded` is refused |
-| `RUMBU_PUBLIC__RATE_LIMIT__PER_SECOND` | `50` | A decimal above 0 |
-| `RUMBU_PUBLIC__RATE_LIMIT__BURST` | `100` | At least 1 |
-| `RUMBU_PUBLIC__RATE_LIMIT__CLIENTS` | `10000` | At least 1 |
-| `RUMBU_PUBLIC__NEGATIVE_CACHE__TTL` | `5s` | At least 0; `0s` turns the cache off |
-| `RUMBU_PUBLIC__NEGATIVE_CACHE__ENTRIES` | `10000` | At least 1 |
-
-## New settings in beta.1
-
-| Name | Default | Limits |
-| --- | --- | --- |
-| `RUMBU_TOKENS__TTL_CAP__NONE`, `RUMBU_TOKENS__TTL_CAP__INTERNAL` | `24h` | At least `1s`; can only be lowered |
-| `RUMBU_TOKENS__TTL_CAP__PII` | `15m` | Same |
-| `RUMBU_TOKENS__TTL_CAP__SENSITIVE` | `5m` | Same |
-| `RUMBU_TOKENS__INTAKE_DEFAULT_TTL` | `15m` | Same |
-| `RUMBU_TOKENS__RATE_LIMIT__PER_SECOND` | `50` | A decimal above 0. Per client address, on `/v1/d` and `/v1/u` together |
-| `RUMBU_TOKENS__RATE_LIMIT__BURST` | `100` | At least 1 |
-| `RUMBU_TOKENS__RATE_LIMIT__CLIENTS` | `10000` | At least 1 |
-| `RUMBU_TOKENS__UPLOAD_RATE_LIMIT__PER_SECOND` | `5` | A decimal above 0. Per upload token, on `/v1/u` |
-| `RUMBU_TOKENS__UPLOAD_RATE_LIMIT__BURST` | `20` | At least 1 |
-| `RUMBU_TOKENS__UPLOAD_RATE_LIMIT__TOKENS` | `10000` | At least 1 |
-| `RUMBU_TOKENS__CORS_ORIGINS` | none | Origins as a browser sends them, or `*` alone. Leave unset for none; an empty value refuses startup |
-| `RUMBU_SWEEPER__MAX_AGE` | `48h` | At least `25h` |
-| `RUMBU_SWEEPER__INTERVAL` | `1h` | Above 0 |
-| `RUMBU_STORES__<NAME>__SWEEP_MULTIPART` | `true` | `true` or `false` |
-| `RUMBU_STORES__<NAME>__CAPABILITIES__PRESIGN` | the preset's value | `true` or `false` |
-
 ## Checksums and connections
 
 - `checksums` is per store: `when_required` (the default for every preset) or `when_supported`. It sets request checksum calculation and response validation together. Keep `when_required` unless a provider's weekly run shows `when_supported` works.
@@ -297,9 +286,9 @@ An error log can hold a path too, so keep both logs where you keep other secrets
 
 A hard kill (SIGKILL or the out-of-memory killer) or a failed abort can leave incomplete multipart uploads in the bucket. So can a direct upload whose client never calls `complete`. They hold storage and are billed until removed.
 
-From beta.1 Rumbu removes them itself: the sweeper lists the open multipart uploads of every store and aborts those older than 48 hours.
+Rumbu removes them itself: the sweeper lists the open multipart uploads of every store and aborts those older than 48 hours.
 
-> **Warning: the sweeper aborts every old multipart upload in the bucket, also those of other tools.** The listing does not say who started an upload. If a backup job, a sync tool or another service writes to the same bucket and keeps an upload open for more than 48 hours, that upload is lost. Raise the age or turn the sweeper off for that store **before** you start beta.1.
+> **Warning: the sweeper aborts every old multipart upload in the bucket, also those of other tools.** The listing does not say who started an upload. If a backup job, a sync tool or another service writes to the same bucket and keeps an upload open for more than 48 hours, that upload is lost. Raise the age or turn the sweeper off for that store **before** you start Rumbu.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |

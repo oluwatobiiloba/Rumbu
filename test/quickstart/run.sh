@@ -4,8 +4,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 ROOT=$PWD
-IMAGE=ghcr.io/oluwatobiiloba/rumbu:0.1.0-beta.1
 DOC=docs/quickstart.md
+IMAGE=$(grep -oE 'ghcr\.io/oluwatobiiloba/rumbu:[0-9][0-9A-Za-z.-]*' "$DOC" | sort -u)
+[ "$(grep -c . <<<"$IMAGE")" -eq 1 ] || { echo "the guide names several versions: $IMAGE" >&2; exit 1; }
 
 WORK=
 cleanup() {

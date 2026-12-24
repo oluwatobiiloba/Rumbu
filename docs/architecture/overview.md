@@ -1,6 +1,6 @@
 # Rumbu architecture overview
 
-- **Status:** Scoping, 2026-12-07. Nothing is built; Phase 0 starts on the owner's go-ahead.
+- **Status:** The design up to v1.0, written on 2026-12-07 and amended since. v0.1 has the parts marked alpha.1 to beta.1; a part marked with a later release does not exist yet.
 - **Related:**
   - [Delivery plan](../delivery-plan.md): order of work and gates;
   - [ADR 0005](../decisions/0005-implementation-language.md): why Go;
@@ -272,7 +272,7 @@ sequenceDiagram
   participant B as Bucket
   P->>R: GET /p/store/key
   R->>R: client address, rate limit (429), GET only, store, key, reserved prefix, negative cache (404)
-  R->>B: GetObject, or HEAD first for Range and If-Range (no If-* sent; ADR 0011)
+  R->>B: GetObject, or HEAD first for Range and If-Range (no If-* sent, ADR 0011)
   alt backend failure
     R-->>P: identical 503 (before visibility is known)
   else effectively public

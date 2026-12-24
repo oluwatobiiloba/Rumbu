@@ -28,11 +28,18 @@ UPDATE_FROZEN=1 go test -run Frozen ./internal/... ./cmd/...
 
 ## Releasing
 
-Only the owner releases. Releases are cut from `main` by pushing a signed tag that starts with `v`,
-for example `v0.1.0-alpha.1`. The `release` workflow then runs goreleaser (binaries for linux and
-darwin on amd64 and arm64, `checksums.txt`, changelog and the GitHub release, marked pre-release for
-tags such as `-alpha.1`) and pushes the image to `ghcr.io/oluwatobiiloba/rumbu` for `linux/amd64` and
-`linux/arm64`. A pre-release image gets only its full-version tag. `X.Y.Z`, `X.Y` and `X` tags start
-at `v0.1.0`. A final step runs `scripts/image-check.sh` against the pushed tag. The `release-check`
-CI job runs `goreleaser check` and a snapshot build on every push, so a broken release config shows up
-before the tag.
+Only the owner releases. First set the new version in `README.md` and `docs/quickstart.md`. Releases are cut from `main` by pushing a signed tag that starts with `v`,
+for example `v0.1.0-rc.1`. The `release` workflow then builds the binaries (linux and darwin, amd64
+and arm64) with an SBOM each, pushes the image without a tag, checks it, signs and verifies
+everything, and only then tags the image and creates the GitHub release. If a step before that fails,
+nothing with a version name has been published (R230). A pre-release image gets only its full-version
+tag. `X.Y.Z`, `X.Y` and `X` tags start at `v0.1.0`. Signing needs a public repository. The
+`release-check` CI job builds a snapshot on every push, so a broken release config shows up before
+the tag.
+
+## Docs
+
+Write for someone who has never seen Rumbu. `README.md` and `docs/quickstart.md` are run word for word
+in CI. `docs/configuration.md` is generated: change `internal/config/reference_test.go`. A page on the
+docs site needs a line in `docs/SUMMARY.md`. `scripts/docs-site.sh` builds the site and checks every
+link.

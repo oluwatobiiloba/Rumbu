@@ -1,22 +1,39 @@
 # Rumbu docs
 
-Rumbu is an open-source Go file service: a REST file API over S3-compatible buckets, stateless by default, with per-object visibility and classification. Phase 0 decisions are accepted. Phases 1 to 3 (the walking skeleton, object operations, and access, privacy and the public route) are merged and tagged (`v0.1.0-alpha.1` to `v0.1.0-alpha.3`). Phase 4 (0.1.0-beta.1: direct transfers, signed URLs and intake) is complete on its branch and awaits its merge. Phase 5 (hardening and the v0.1.0 release) is in progress. Run the current one with the [quickstart](quickstart.md).
+Rumbu is a file service that you run in front of your own S3-compatible bucket. The [README](../README.md) says what it is, what it does not do, and how to store a first file in a few minutes.
+
+**Status:** v0.1.0 is being prepared. `v0.1.0-alpha.1` to `v0.1.0-alpha.3` are tagged, beta.1 is complete and waits for its merge, and rc.1 is in progress. The [delivery plan](delivery-plan.md) says what comes when.
+
+## Use it
 
 | Document | What it answers |
 | --- | --- |
-| [Delivery plan](delivery-plan.md) | What gets built, in what order, and the gate each release must pass |
-| [Architecture overview](architecture/overview.md) | How the parts fit: components, packages, request flows, deployment, performance and safety design |
-| [PII and visibility](architecture/pii-and-visibility.md) | How classes, visibility and the public route behave, with and without rules |
-| [Compliance and HIPAA readiness](architecture/compliance-and-hipaa.md) | What Rumbu does for HIPAA, GDPR, NDPA and SOC 2, and what the operator owns |
-| [Threat model v1](security/threat-model.md) | Assets, trust boundaries, STRIDE, and the risks accepted or still open |
-| [Quickstart](quickstart.md) | Run Rumbu against a bucket and store, read and delete a file |
-| [Uploads and downloads](uploads-and-downloads.md) | How a PUT, a form upload and a GET move bytes, and how a browser uploads and downloads without an API key |
-| [Deployment notes](deployment.md) | Config, rules and default classification, the public route, trusted proxies, TLS, memory, shutdown sizing and backend limits |
+| [Quickstart](quickstart.md) | How to run Rumbu with your own bucket, then store, share, publish and delete a file |
+| [Uploads and downloads](uploads-and-downloads.md) | Every way to move a file, from a server or a browser, and what happens inside |
+| [Access model](access-model.md) | Who can read a file, what the classes mean, what an API key may do |
+| [API reference](../api/openapi.yaml) | Every operation, as OpenAPI 3.1, with [notes on its design](../api/README.md) |
+
+## Run it
+
+| Document | What it answers |
+| --- | --- |
+| [Deployment](deployment.md) | What to do before you go live, the known limits, and how each part behaves |
+| [Configuration](configuration.md) | Every setting with its default |
+| [Stores](stores/README.md) | AWS S3, Cloudflare R2, Garage and SeaweedFS, with the smallest permissions |
+| [Compatibility suite](compat/README.md) and [matrix](compat/matrix.md) | What was tested on which store, and when |
+| [Compliance: what exists today](compliance.md) | Which controls v0.1 has, which it lacks, and your part |
 | [Verify a release](verify-a-release.md) | How to check the signature, checksum and SBOM of a binary or the image |
-| [Upgrading to 0.1.0-rc.1](upgrade/0.1.0-rc.1.md) | Draft: what changes from beta.1 |
-| [Upgrading to 0.1.0-beta.1](upgrade/0.1.0-beta.1.md) | What changes from alpha.3, what to check first, and the new settings (older: [alpha.3](upgrade/0.1.0-alpha.3.md), [alpha.2](upgrade/0.1.0-alpha.2.md)) |
-| [API contract](../api/README.md) | The v0.1 OpenAPI operations, scopes and design calls |
-| [Rulings map](decisions/rulings.md) | What the R1 to R230 and N1 to N6 labels in the docs refer to, and what Phase 0 carries forward |
+| Upgrading | To [rc.1](upgrade/0.1.0-rc.1.md) (draft), [beta.1](upgrade/0.1.0-beta.1.md), [alpha.3](upgrade/0.1.0-alpha.3.md), [alpha.2](upgrade/0.1.0-alpha.2.md) |
+
+## How it works
+
+| Document | What it answers |
+| --- | --- |
+| [Architecture](architecture/overview.md) | How the parts fit: components, request flows, performance and safety design |
+| [PII and visibility](architecture/pii-and-visibility.md) | How classes, visibility and the public route behave, with and without rules |
+| [Threat model](security/threat-model.md) | What we protect against, and the risks accepted or still open |
+| [Compliance plan](architecture/compliance-and-hipaa.md) | Which release brings what for HIPAA, GDPR, NDPA and SOC 2 |
+| [Rulings map](decisions/rulings.md) | What the labels R1 to R230 and N1 to N6 in the docs refer to |
 
 ## Decision records
 

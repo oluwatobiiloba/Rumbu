@@ -1,6 +1,6 @@
 # PII and visibility: how Rumbu behaves with no rules
 
-- **Status:** Scoping, 2026-12-07. Decisions: [ADR 0001](../decisions/0001-classification-defaults-and-public-pii.md), [ADR 0003](../decisions/0003-write-only-intake-and-redacted-copies.md).
+- **Status:** The design up to v1.0, written on 2026-12-07 and amended since. The short version for v0.1 is the [access model](../access-model.md). Decisions: [ADR 0001](../decisions/0001-classification-defaults-and-public-pii.md), [ADR 0003](../decisions/0003-write-only-intake-and-redacted-copies.md).
 - **Lands in:**
   - classes, defaults and public PII in `0.1.0-alpha.3`;
   - signed download URLs and write-only intake in `0.1.0-beta.1`.
