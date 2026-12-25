@@ -449,7 +449,7 @@ The local figures vary between runs by more than the gap between private and mis
 
 Each beta.1 mitigation maps to the tests that prove it, named as in section 13. `browser.*` is the browser test (`cmd/rumbufs`, build tag `browser`), which runs a real Chrome against RumbuFS on its in-memory store.
 
-> **Proven on two of four stores.** The compat cases marked † passed on Garage and SeaweedFS on 2026-12-24 (commit `8785bc3`, in containers on the developer's machine). They have not run on AWS or R2. What stands for those two until then is spike S1, which ran the tampering cases on all four in Phase 0. The release waits for these runs (delivery plan, Phase 4 gate). B2 is untested in v0.1 (R216).
+> **Proven on all four stores.** The compat cases marked † passed on Garage and SeaweedFS on 2026-12-24 (commit `8785bc3`, in containers on the developer's machine), and on AWS and R2 on 2026-12-25 (commit `eae6efe`, [compat matrix](../compat/matrix.md)). B2 is untested in v0.1 (R216).
 
 ### Presigned URLs (B2)
 
@@ -512,7 +512,7 @@ U2 (no limit on the API-key routes), U3 (an uncompleted single PUT), U6, U7, U8,
 
 ## 15. The ten v0.1 blockers
 
-The delivery plan names ten blockers that must be closed with tests before v0.1. Test names are as in section 13; † is a compat case that has yet to run on AWS and R2.
+The delivery plan names ten blockers that must be closed with tests before v0.1. Test names are as in section 13; † is a compat case, and each one passes on all four stores (section 14).
 
 | # | Blocker | Test(s) |
 | --- | --- | --- |

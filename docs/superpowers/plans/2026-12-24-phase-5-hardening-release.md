@@ -94,7 +94,7 @@ Everything in the earlier plans' Global Constraints still holds. Additions:
 
 ## Task 7: Provider proof
 
-- [ ] The full suite on Garage, SeaweedFS, AWS and R2 at the release commit; the matrix is published from it. AWS and R2 ran on 2026-12-25 without the 6 GiB case; what was new is fixed (R234), and `LC-MUT` on R2 is the known deviation. Still to do: the release commit, with `RUMBUFS_COMPAT_LARGE=1`.
+- [ ] The full suite on Garage, SeaweedFS, AWS and R2 at the release commit; the matrix is published from it. AWS and R2 ran in full on 2026-12-25 at `eae6efe`, with the 6 GiB case, which passes on both. The one failure is `LC-MUT` on R2, the known deviation. Still to do: all four stores at the release commit.
 - [x] `LC-URLENC` on AWS and R2: form decoding is exact on all four stores.
 - [ ] The owner decides on `EncodingType=url` (R225).
 - [ ] `rumbufs probe` and `/ready` under the smallest permission set on AWS and R2 (U9). The suite does it as `MIN-PERM` once `SPIKE_{AWS,R2}_MIN_{ACCESS_KEY,SECRET_KEY}` are set; Garage and SeaweedFS pass.

@@ -1,0 +1,134 @@
+{
+  "target": "aws-when_supported",
+  "preset": "aws",
+  "rumbu_version": "v0.1.0-alpha.3-38-geae6efe",
+  "started": "2026-12-25T16:15:50Z",
+  "cases": [
+    {
+      "id": "HTTP-BATCH",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-CANARY",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-COPY",
+      "capability": "server_side_copy",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-DIRECT",
+      "capability": "presign",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-DISCONNECT",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-FLIP-KEEP",
+      "capability": "copy_replace_metadata",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-FORM",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-INTAKE",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-LIST",
+      "capability": "list_continuation",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-LIST-ACCESS",
+      "capability": "list_continuation",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-MOVE",
+      "capability": "server_side_copy",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-MULTIPART",
+      "capability": "presign",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-PATCH",
+      "capability": "copy_replace_metadata",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-PUB-404",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-PUB-COPY",
+      "capability": "server_side_copy",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-PUB-PII",
+      "capability": "copy_replace_metadata",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-PUB-SERVE",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-SCOPE",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-SIGNED-GET",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-ZERO-1",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "PUB-TIMING",
+      "capability": "",
+      "status": "observed",
+      "detail": "n=40 private_median_ms=236.31 private_p90_ms=311.18 missing_median_ms=258.84 missing_p90_ms=307.53"
+    }
+  ]
+}
