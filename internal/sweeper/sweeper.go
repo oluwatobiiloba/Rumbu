@@ -62,7 +62,7 @@ func Run(ctx context.Context, o Options) {
 	var wg sync.WaitGroup
 	for _, st := range o.Stores {
 		wg.Go(func() {
-			stuck := map[uploadID]struct{}{}
+			stuck := map[uploadRef]struct{}{}
 			wait := rand.N(min(o.Interval, firstWithin)) //nolint:gosec // spreads the load, guards nothing.
 			for {
 				select {
@@ -78,14 +78,20 @@ func Run(ctx context.Context, o Options) {
 	wg.Wait()
 }
 
-// uploadID names one upload in a bucket.
-type uploadID struct{ key, id string }
+// uploadRef recognises an upload in a later sweep. Its ID would not do: R2
+// returns another one in every listing.
+type uploadRef struct {
+	key       string
+	initiated int64
+}
+
+func refOf(u backend.Upload) uploadRef { return uploadRef{u.Key, u.Initiated.UnixNano()} }
 
 // tally is what one sweep did.
 type tally struct {
 	aborted, failed, skipped int
 	// inRow are the uploads whose abort failed since the last one that worked.
-	inRow []uploadID
+	inRow []uploadRef
 	// err is the last failure.
 	err error
 }
@@ -93,7 +99,7 @@ type tally struct {
 // sweep walks the open uploads of st once. stuck holds the uploads at which
 // earlier sweeps gave up; it is emptied by a sweep that reaches the end, so
 // they are tried again after that.
-func (o Options) sweep(ctx context.Context, st Store, stuck map[uploadID]struct{}) {
+func (o Options) sweep(ctx context.Context, st Store, stuck map[uploadRef]struct{}) {
 	defer func() {
 		// Nothing above a goroutine recovers. The value is not logged: it could
 		// hold a key.
@@ -117,7 +123,7 @@ func (o Options) sweep(ctx context.Context, st Store, stuck map[uploadID]struct{
 			if len(t.inRow) == maxFailures || ctx.Err() != nil {
 				break
 			}
-			if _, ok := stuck[uploadID{u.Key, u.ID}]; !ok {
+			if _, ok := stuck[refOf(u)]; !ok {
 				o.one(ctx, st, u, cutoff, &t)
 			}
 		}
@@ -179,7 +185,7 @@ func (o Options) one(ctx context.Context, st Store, u backend.Upload, cutoff tim
 		return
 	default:
 		t.failed++
-		t.inRow = append(t.inRow, uploadID{u.Key, u.ID})
+		t.inRow = append(t.inRow, refOf(u))
 		t.err = err
 		o.Count(st.Name, ResultFailed)
 		rec.Outcome, rec.Reason = audit.OutcomeError, "backend_unavailable"

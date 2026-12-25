@@ -289,7 +289,8 @@ func TestSweepGivesUp(t *testing.T) {
 }
 
 // TestSweepPassesStuckUploads: uploads that RumbuFS may not abort do not hide the
-// ones behind them, and are tried again later.
+// ones behind them, and are tried again later. The store gives an upload another
+// ID in every listing, as R2 does.
 func TestSweepPassesStuckUploads(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := memfake.New()
@@ -300,7 +301,7 @@ func TestSweepPassesStuckUploads(t *testing.T) {
 			open(t, f, fmt.Sprintf("docs/%d", i))
 		}
 		time.Sleep(49 * time.Hour)
-		r := run(t, Store{"files", denied{f, "backups/"}})
+		r := run(t, Store{"files", &newIDs{Backend: denied{f, "backups/"}}})
 		time.Sleep(firstWithin)
 		r.want(map[string]int{"files failed": maxFailures})
 		time.Sleep(2 * time.Hour)
@@ -308,6 +309,26 @@ func TestSweepPassesStuckUploads(t *testing.T) {
 		time.Sleep(time.Hour) // the third sweep reached the end, so it starts over.
 		r.want(map[string]int{"files failed": 12 + maxFailures, "files aborted": 3})
 	})
+}
+
+// newIDs lists every upload under an ID that was never used before.
+type newIDs struct {
+	backend.Backend
+	n int
+}
+
+func (s *newIDs) ListMultipartUploads(ctx context.Context, o backend.ListUploadsOptions) (backend.UploadPage, error) {
+	page, err := s.Backend.ListMultipartUploads(ctx, o)
+	for i := range page.Uploads {
+		s.n++
+		page.Uploads[i].ID += fmt.Sprintf("#%d", s.n)
+	}
+	return page, err
+}
+
+func (s *newIDs) AbortMultipart(ctx context.Context, k key.Key, id string) error {
+	id, _, _ = strings.Cut(id, "#")
+	return s.Backend.AbortMultipart(ctx, k, id)
 }
 
 // denied refuses aborts under a prefix, as a bucket policy does.

@@ -115,7 +115,9 @@ type ListUploadsOptions struct {
 }
 
 // Upload is one open multipart upload. Key is the raw provider text and need
-// not be a valid key.Key.
+// not be a valid key.Key. ID works with AbortMultipart, but it does not identify
+// the upload: R2 returns another one in every listing, and never the one that
+// CreateMultipart returned.
 type Upload struct {
 	Key       string
 	ID        string

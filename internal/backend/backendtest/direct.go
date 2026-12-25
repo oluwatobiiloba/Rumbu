@@ -7,6 +7,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -431,11 +432,11 @@ func testListParts(t *testing.T, e *Env) {
 	}
 }
 
-// uploads walks the bucket's open uploads and counts those under the case's
-// prefix. A shared bucket can hold uploads of others.
-func (e *Env) uploads(t *testing.T, size int32) map[backend.Upload]int {
+// uploads walks the bucket's open uploads and returns the IDs of those under the
+// case's prefix, by key. A shared bucket can hold uploads of others.
+func (e *Env) uploads(t *testing.T, size int32) map[string][]string {
 	t.Helper()
-	found := map[backend.Upload]int{}
+	found := map[string][]string{}
 	token := ""
 	for range 2000 {
 		page, err := e.b.ListMultipartUploads(ctx(t), backend.ListUploadsOptions{Token: token, Max: size})
@@ -450,8 +451,10 @@ func (e *Env) uploads(t *testing.T, size int32) map[backend.Upload]int {
 				if u.Initiated.IsZero() || time.Since(u.Initiated).Abs() > time.Hour {
 					t.Errorf("an upload started just now is dated %s", u.Initiated.Format(time.RFC3339))
 				}
-				u.Initiated = time.Time{}
-				found[u]++
+				if slices.Contains(found[u.Key], u.ID) {
+					t.Errorf("page size %d: one upload is listed twice", size)
+				}
+				found[u.Key] = append(found[u.Key], u.ID)
 			}
 		}
 		if !page.Truncated {
@@ -467,32 +470,50 @@ func (e *Env) uploads(t *testing.T, size int32) map[backend.Upload]int {
 }
 
 func testListUploads(t *testing.T, e *Env) {
-	want := map[backend.Upload]int{}
+	want := map[string]int{}
 	add := func(name string) (key.Key, string) {
 		k := e.key(t, name)
-		id := e.create(t, k, backend.PutOptions{})
-		want[backend.Upload{Key: k.Raw(), ID: id}] = 1
-		return k, id
+		want[k.Raw()]++
+		return k, e.create(t, k, backend.PutOptions{})
 	}
-	for i := range 3 {
-		add(fmt.Sprintf("uploads/%d é+", i))
-	}
-	add("uploads/same") // two uploads of one key: the marker needs the ID too
+	first, firstID := add("uploads/0 é+")
+	add("uploads/1 é+")
+	add("uploads/2 é+")
+	same, _ := add("uploads/same") // three uploads of one key: the marker needs the ID too
 	add("uploads/same")
-	k, id := add("uploads/same")
-	for _, size := range []int32{1, 2, 0} {
-		if got := e.uploads(t, size); !maps.Equal(got, want) {
-			t.Errorf("page size %d: %d uploads listed, want each of %d once", size, len(got), len(want))
+	add("uploads/same")
+	// The IDs are not compared with those from CreateMultipart: R2 returns
+	// others in every listing. What counts is that one of them ends its upload.
+	check := func(when string, got map[string][]string) {
+		t.Helper()
+		counts := map[string]int{}
+		for k, ids := range got {
+			counts[k] = len(ids)
+		}
+		if !maps.Equal(counts, want) {
+			t.Errorf("%s: %d keys listed with %v uploads, want %d with %v", when, len(counts), slices.Sorted(maps.Values(counts)), len(want), slices.Sorted(maps.Values(want)))
 		}
 	}
-	if err := e.b.AbortMultipart(ctx(t), k, id); err != nil {
-		t.Fatalf("AbortMultipart: %v", err)
+	var got map[string][]string
+	for _, size := range []int32{1, 2, 0} {
+		got = e.uploads(t, size)
+		check(fmt.Sprintf("page size %d", size), got)
 	}
-	delete(want, backend.Upload{Key: k.Raw(), ID: id})
-	if got := e.uploads(t, 0); !maps.Equal(got, want) {
-		t.Errorf("after an abort: %d uploads listed, want %d", len(got), len(want))
+	for _, k := range []key.Key{first, same} {
+		if len(got[k.Raw()]) == 0 {
+			t.Fatal("no ID to abort")
+		}
+		if err := e.b.AbortMultipart(ctx(t), k, got[k.Raw()][0]); err != nil {
+			t.Fatalf("AbortMultipart with a listed ID: %v", err)
+		}
+		if want[k.Raw()]--; want[k.Raw()] == 0 {
+			delete(want, k.Raw())
+		}
 	}
-	_, err := e.b.ListMultipartUploads(ctx(t), backend.ListUploadsOptions{Token: "not a token"})
+	check("after two aborts", e.uploads(t, 0))
+	_, err := e.b.ListParts(ctx(t), first, firstID, backend.ListPartsOptions{})
+	wantKind(t, err, backend.ErrNoSuchUpload)
+	_, err = e.b.ListMultipartUploads(ctx(t), backend.ListUploadsOptions{Token: "not a token"})
 	wantKind(t, err, backend.ErrInvalidToken)
 }
 

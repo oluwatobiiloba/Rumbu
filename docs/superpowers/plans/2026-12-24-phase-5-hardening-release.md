@@ -16,7 +16,7 @@
 
 Phase 4 is complete on branch `phase-4` (PR #27) and not merged. No GitHub Actions job runs before January 2027. Branch `phase-5` starts from `phase-4`, so this work does not wait. After PR #27 is merged, `phase-5` is rebased onto `main` only if the merge changed the commits.
 
-Order of releases: `v0.1.0-beta.1` (Phase 4, needs Actions), then `v0.1.0-rc.1`, then `v0.1.0` at least 14 nights later.
+Order of releases: `v0.1.0-rc.1`, which contains Phase 4 (R233), then `v0.1.0` at least 14 nights later.
 
 ## Global Constraints
 
@@ -94,8 +94,9 @@ Everything in the earlier plans' Global Constraints still holds. Additions:
 
 ## Task 7: Provider proof
 
-- [ ] The full suite on Garage, SeaweedFS, AWS and R2 at the release commit; the matrix is published from it.
-- [ ] `LC-URLENC` on AWS and R2; the owner then decides on `EncodingType=url` (R225).
+- [ ] The full suite on Garage, SeaweedFS, AWS and R2 at the release commit; the matrix is published from it. AWS and R2 ran on 2026-12-25 without the 6 GiB case; what was new is fixed (R234), and `LC-MUT` on R2 is the known deviation. Still to do: the release commit, with `RUMBUFS_COMPAT_LARGE=1`.
+- [x] `LC-URLENC` on AWS and R2: form decoding is exact on all four stores.
+- [ ] The owner decides on `EncodingType=url` (R225).
 - [ ] `rumbufs probe` and `/ready` under the smallest permission set on AWS and R2 (U9). The suite does it as `MIN-PERM` once `SPIKE_{AWS,R2}_MIN_{ACCESS_KEY,SECRET_KEY}` are set; Garage and SeaweedFS pass.
 - [ ] CP6 on a versioned AWS bucket (U8). Without it the guide says "unsupported".
 - [x] `run.sh` exits non-zero after a signal, and a filtered run no longer overwrites a full report.
@@ -115,20 +116,19 @@ Everything in the earlier plans' Global Constraints still holds. Additions:
 
 ### Going public, in this order
 
-The repository becomes public first, and `beta.1` and `rc.1` follow (R231). The order matters: signing and the docs site work only in a public repository, and the README pulls the image without a login.
+The repository becomes public first, and `rc.1` follows (R231, R233). The order matters: signing and the docs site work only in a public repository, and the README pulls the image without a login.
 
 1. **Ready:** the trademark registers are searched (ADR 0006), the storage tests on AWS and R2 are done and their results committed, and the two scans at the top of this task are repeated and clean.
-2. **Make the repository public:** Settings, General, Danger Zone. The logs of all past Actions runs become visible with it. Until step 8 visitors see `main` without a README, so go on the same day.
+2. **Make the repository public:** Settings, General, Danger Zone. The logs of all past Actions runs become visible with it. Until step 7 visitors see `main` without a README, so go on the same day.
 3. **Private vulnerability reporting:** Settings, Security. `SECURITY.md` sends people there, so turn it on at once.
 4. **Actions, General:** approval for the workflows of every outside contributor.
-5. **A rule for `main`:** pull request required, no force push, no deletion, and these checks: `lint`, `test`, `vuln`, `browser`, `spec`, `spikes`, `image`, `gate`, `compat`, `quickstart`, `release-check`, `pinned`, `secrets`. Leave `docs` out for now: the branch `phase-4` has no such job, and would wait for it forever.
+5. **A rule for `main`:** pull request required, no force push, no deletion, and these checks: `lint`, `test`, `vuln`, `browser`, `spec`, `spikes`, `image`, `gate`, `compat`, `quickstart`, `docs`, `release-check`, `pinned`, `secrets`.
 6. **A rule for tags `v*`:** only the owner creates them, and nobody moves or deletes them. Release signatures name the tag.
-7. **`beta.1`:** run the checks of pull request 27 again. When they are green, merge it with a merge commit, as before, and tag `v0.1.0-beta.1` on `main`.
-8. **Phase 5:** open the pull request for `phase-5`, and merge it the same way when its checks are green. Then add `docs` to the rule for `main`. `README.md` and `docs/quickstart.md` name `0.1.0-rc.1`, which exists after step 11, and can be pulled after step 12.
-9. **Pages:** source "GitHub Actions". `docs.yml` publishes by itself once the release has succeeded. It runs from `main`, which the `github-pages` environment allows by default.
-10. **Tag:** `git tag -s v0.1.0-rc.1 -m v0.1.0-rc.1`, then `git push origin v0.1.0-rc.1`.
-11. **Watch the `release` workflow.** It is the first real run of the signing. If it fails before "Tag the image", nothing with a version name was published: fix it on `main` and use the next number, `rc.2`.
-12. **The image:** this release creates the package `rumbufs`. Look at its settings and make it public if it is not. GitHub says that a public package cannot be made private again. The package `rumbu` with the alpha images stays private.
+7. **Phases 4 and 5:** open one pull request from `phase-5` to `main`. It contains `phase-4`, so pull request 27 is merged with it. When its checks are green, merge it with a merge commit, as before. `README.md` and `docs/quickstart.md` name `0.1.0-rc.1`, which exists after step 10, and can be pulled after step 11.
+8. **Pages:** source "GitHub Actions". `docs.yml` publishes by itself once the release has succeeded. It runs from `main`, which the `github-pages` environment allows by default.
+9. **Tag:** `git tag -s v0.1.0-rc.1 -m v0.1.0-rc.1`, then `git push origin v0.1.0-rc.1`.
+10. **Watch the `release` workflow.** It is the first real run of the signing. If it fails before "Tag the image", nothing with a version name was published: fix it on `main` and use the next number, `rc.2`.
+11. **The image:** this release creates the package `rumbufs`. Look at its settings and make it public if it is not. GitHub says that a public package cannot be made private again. The package `rumbu` with the alpha images stays private.
 
 ## Task 10: Soak and release
 

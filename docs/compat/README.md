@@ -84,7 +84,7 @@ It prints the run prefix (`rp/<UTC date>-<8 hex>/`, not secret) and then:
 4. The matrix: `go run ./test/compat/matrix -in test/compat/out -out docs/compat`, which also merges the `garage.json` and `seaweedfs.json` reports already in `out/`.
 5. The leak check: the mapped values (`ENDPOINT` and every key of both targets; regions are public words and bucket names are not credentials, so neither is checked) are searched for in `out/` and the matrix directory. It prints `leak check: <VARIABLE> clean` or `FOUND in <n> files`, never the value. The log tails are shown only when the check finds nothing.
 
-On r2, `LC-MUT` failing is the documented listing deviation (ADR 0014 §1), not a regression.
+On r2, `LC-MUT` failing is the documented listing deviation (ADR 0014 §1), not a regression. `BE-ListUploads` failed there on 2026-12-25 because the case expected a listing to repeat the upload IDs, which R2 does not do (R234). The case is corrected, and passes on r2 since.
 
 The exit status is non-zero if run 1, run 2, the sweep, the matrix or the leak check failed. If you stop the script, it still sweeps, writes no matrix and exits with 130 or 143. CP6 is not run: no versioned bucket is configured.
 
