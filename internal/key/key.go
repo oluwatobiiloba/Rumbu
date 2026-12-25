@@ -106,6 +106,9 @@ func validate(s string) error {
 			return invalid("contains a control character")
 		}
 	}
+	if strings.ContainsAny(s, "\ufffe\uffff") { // like most control characters, XML cannot carry them
+		return invalid("contains U+FFFE or U+FFFF")
+	}
 	for seg := range strings.SplitSeq(s, "/") {
 		if seg == "." || seg == ".." {
 			return invalid("contains a dot segment")

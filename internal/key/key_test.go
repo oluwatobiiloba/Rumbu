@@ -3,21 +3,23 @@ package key
 import (
 	"bytes"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func rejectList() []string {
 	return []string{"", "\x00a", "a\x1fb", "a\x7fb", strings.Repeat("a", 1025), "a/./b", "a/..", ".", "..",
-		"./a", "../a", "a/.", "café", "\xff"}
+		"./a", "../a", "a/.", "a\ufffeb", "a\uffff", "\uffff/b", "café", "\xff"}
 }
 
 func acceptList() []string {
 	return []string{"a//b", "/a", "a%2Fb", strings.Repeat("a", 1024), strings.Repeat("é", 512), "café",
-		".rumbufs/x", "a/", "...", ".a", "a..b", ".rumbufs", "%2E"}
+		".rumbufs/x", "a/", "...", ".a", "a..b", ".rumbufs", "%2E", "a\ufffdb", "a\U0001fffeb", "a\U0010ffff"}
 }
 
 func TestParse(t *testing.T) {
@@ -45,6 +47,24 @@ func TestParse(t *testing.T) {
 		}
 		if k.Raw() != s {
 			t.Errorf("Raw() changed the key for %q", s)
+		}
+	}
+}
+
+// TestParseFitsXML: a store's answers are XML, so Parse accepts no character
+// that XML 1.0 cannot carry (ADR 0008 rule 2).
+func TestParseFitsXML(t *testing.T) {
+	var b bytes.Buffer
+	for r := rune(0); r <= utf8.MaxRune; r++ {
+		if _, err := Parse("a" + string(r)); err != nil || !utf8.ValidRune(r) || r == utf8.RuneError {
+			continue
+		}
+		b.Reset()
+		if err := xml.EscapeText(&b, []byte(string(r))); err != nil {
+			t.Fatal(err)
+		}
+		if bytes.ContainsRune(b.Bytes(), utf8.RuneError) { // what EscapeText writes instead
+			t.Errorf("Parse accepts U+%04X, which XML cannot carry", r)
 		}
 	}
 }
@@ -94,7 +114,7 @@ func TestParsePrefix(t *testing.T) {
 			t.Errorf("ParsePrefix(%q) = %q, %v", s, got.Raw(), err)
 		}
 	}
-	for _, s := range []string{"a/../", "a\x00"} {
+	for _, s := range []string{"a/../", "a\x00", "a\uffff/"} {
 		_, err := ParsePrefix(s)
 		if !errors.Is(err, ErrInvalid) {
 			t.Errorf("ParsePrefix(%q) err = %v, want ErrInvalid", s, err)

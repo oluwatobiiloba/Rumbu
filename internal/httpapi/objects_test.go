@@ -302,6 +302,7 @@ func TestCheckOrder(t *testing.T) {
 		{"scope before store", "PUT", unknown, []string{"Authorization", readOnly}, 403, "scope_missing", true},
 		{"store before key", "PUT", "/v1/stores/nostore/objects/..", nil, 404, "not_found", true},
 		{"bad key", "PUT", objBase + "..", nil, 400, "invalid_key", true},
+		{"a name that XML cannot carry", "PUT", objBase + "a%EF%BF%BF", nil, 400, "invalid_key", true},
 		{"reserved", "PUT", objBase + ".rumbufs/x", nil, 403, "reserved_prefix", true},
 		{"reserved before prefix", "PUT", objBase + ".rumbufs/x", []string{"Authorization", docs}, 403, "reserved_prefix", true},
 		{"prefix", "PUT", objBase + "other", []string{"Authorization", docs}, 403, "prefix_not_allowed", true},

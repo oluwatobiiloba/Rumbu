@@ -7,6 +7,7 @@
 - **Amended 2026-12-12 (R170; Phase 3, C11):** `include=access` is served: R95's `400 invalid_request` is replaced (see below). The visibility filter is unchanged and still `requires_index`.
 - **Amended 2026-12-24 (R224, R225):** open question 2 answered; open question 5 gains the `LC-URLENC` evidence.
 - **Amended 2026-12-25 (R235, owner):** listings send `EncodingType=url`, for files and for open uploads (section 5, open question 5 answered).
+- **Amended 2026-12-26 (R236, owner):** the key grammar refuses U+FFFE and U+FFFF, which closes the point that section 5 had left open.
 - **Related:** [Delivery plan](../delivery-plan.md) (Phase 0 decisions, "Listing") · [S6 list cursors](../spikes/S6-list-cursors.md) · [ADR 0017](0017-state-rule-and-errors.md) (`cursor_invalid`, `sort_requires_index`, `requires_index`) · [ADR 0015](0015-config-health-capabilities.md) (the cursor key) · [ADR 0008](0008-key-grammar.md) (key and prefix grammar)
 
 ## Context
@@ -97,12 +98,12 @@ If a validly signed `pt` is refused by the provider (for example an expired toke
 
 **Amended 2026-12-25 (R235, owner).** ListObjectsV2 and ListMultipartUploads send `EncodingType=url`, and the driver decodes the names, the folders and the next key marker. This replaces C14 and ends the known limitation below.
 
-- **Why it could not wait.** RumbuFS's own grammar accepts U+FFFE and U+FFFF, which XML 1.0 excludes. So the limitation did not need another program: a caller with a write scope could break the listing of a folder, and one upload in parts with such a name stopped the sweeper for the whole bucket. Both were reproduced with the old driver on garage, aws and r2 on 2026-12-25.
+- **Why it could not wait.** RumbuFS's own grammar accepted U+FFFE and U+FFFF until R236, which XML 1.0 excludes. So the limitation did not need another program: a caller with a write scope could break the listing of a folder, and one upload in parts with such a name stopped the sweeper for the whole bucket. Both were reproduced with the old driver on garage, aws and r2 on 2026-12-25.
 - **Form decoding:** a space comes as `+` on aws and seaweedfs and as `%20` on garage and r2, and a plus sign always as `%2B`. Only form decoding gives every name back on all four.
 - **Decoded only when the answer says `EncodingType` is `url`.** A store that ignores the request sends names as they are, and decoding those would change them.
 - **A name that cannot be decoded fails the page** (`backend_error`), because a guess would name another object. The error does not hold the name.
 - **Keys that break the grammar** are omitted and counted, as in section 4. The sweeper skips their uploads.
-- **Still open:** starting an upload in parts with U+FFFE or U+FFFF in its name fails on aws, r2 and garage, because the store's answer repeats the name in XML and has no encoded form. The sweeper removes what it leaves behind.
+- **Encoding does not help every call.** Starting an upload in parts with U+FFFE or U+FFFF in its name failed on aws, r2 and garage, because the store's answer repeats the name in XML and has no encoded form. RumbuFS refuses such names since R236 ([ADR 0008](0008-key-grammar.md) rule 2).
 
 What follows is the history.
 

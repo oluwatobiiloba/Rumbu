@@ -1264,9 +1264,9 @@ components:
         percent-encoded as one value (`a/b` as `a%2Fb`), and the server also accepts the literal form. `%2F` is the
         byte `/`, decoded exactly once; there is no path cleaning, slash merging or redirect (ADR 0007 sections 5 to 8).
 
-        A key is valid if it is UTF-8 of 1 to 1,024 bytes, has no C0 control character and no `0x7f`, has no segment
-        that is exactly `.` or `..` (including after the single decode of `%2E`), and is already in Unicode NFC. RumbuFS
-        never normalises. Anything else is `400 invalid_key`. The empty key is `400`, never a listing. A trailing `/` is
+        A key is valid if it is UTF-8 of 1 to 1,024 bytes, has no C0 control character, no `0x7f` and no U+FFFE or
+        U+FFFF, has no segment that is exactly `.` or `..` (including after the single decode of `%2E`), and is already
+        in Unicode NFC. RumbuFS never normalises. Anything else is `400 invalid_key`. The empty key is `400`, never a listing. A trailing `/` is
         allowed only for HEAD, DELETE and list. A key under `.rumbufs/` is `403 reserved_prefix`. A JSON Schema pattern
         cannot express these rules, so none is given (ADR 0008).
       schema: {type: string, minLength: 1}

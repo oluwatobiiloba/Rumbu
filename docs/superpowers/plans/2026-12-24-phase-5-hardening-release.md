@@ -97,6 +97,7 @@ Everything in the earlier plans' Global Constraints still holds. Additions:
 - [ ] The full suite on Garage, SeaweedFS, AWS and R2 at the release commit; the matrix is published from it. AWS and R2 ran in full on 2026-12-25 at `eae6efe`, with the 6 GiB case, which passes on both. The one failure is `LC-MUT` on R2, the known deviation. All four stores ran at `e026826`, after the listing fix, without the 6 GiB case, with the same result. Still to do: all four at the release commit.
 - [x] `LC-URLENC` on AWS and R2: form decoding is exact on all four stores.
 - [x] The owner decides on `EncodingType=url` (R225): adopted, for files and for open uploads (R235).
+- [x] The key grammar refuses U+FFFE and U+FFFF (R236, owner), before it becomes permanent. Garage and SeaweedFS pass in full with it; AWS and R2 run it at the release commit.
 - [ ] `rumbufs probe` and `/ready` under the smallest permission set on AWS and R2 (U9). The suite does it as `MIN-PERM` once `SPIKE_{AWS,R2}_MIN_{ACCESS_KEY,SECRET_KEY}` are set; Garage and SeaweedFS pass.
 - [ ] CP6 on a versioned AWS bucket (U8). Without it the guide says "unsupported".
 - [x] `run.sh` exits non-zero after a signal, and a filtered run no longer overwrites a full report.

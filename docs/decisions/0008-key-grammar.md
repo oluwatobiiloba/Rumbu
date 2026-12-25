@@ -3,6 +3,7 @@
 - **Status:** Accepted, 2026-12-09.
 - **Amended 2026-12-09 (fix round 1):** NFC/NFD evidence hedged and corrected against S6; listing behaviour for reserved and invalid keys now decided in ADR 0014 (R31); `prefix` form added; wire form of the literal `a%2Fb` stated.
 - **Amended 2026-12-12 (R68, owner):** observation only, grammar unchanged: the Phase 1 compat run found lower key limits on the CI backends (see "Backend key limits" below).
+- **Amended 2026-12-26 (R236, owner):** rule 2 also refuses U+FFFE and U+FFFF, before the grammar becomes permanent in v0.1.0.
 - **Related:** [Spike S4](../spikes/S4-key-round-trip.md) · [Spike S6](../spikes/S6-list-cursors.md) · [ADR 0007](0007-url-shape.md) · [ADR 0014](0014-listing.md) (listing of reserved and invalid keys) · [ADR 0017](0017-state-rule-and-errors.md) (`invalid_key`, `reserved_prefix`) · [Delivery plan](../delivery-plan.md)
 
 ## Context
@@ -21,7 +22,7 @@ Keys are caller-chosen, can be arbitrary bytes on some providers, and are what R
 A key is valid if all of these hold:
 
 1. It is valid UTF-8 and 1 to 1,024 bytes (S4: both providers cap at 1,024; the limit covers the whole stored key, so any service-added prefix must fit inside it).
-2. It contains no C0 control character (`0x00` to `0x1f`) and no `0x7f`.
+2. It contains no C0 control character (`0x00` to `0x1f`), no `0x7f`, and no U+FFFE or U+FFFF. The last two are not characters of any text, and XML 1.0 cannot carry them. S3 answers are XML: starting an upload in parts with such a name failed on AWS, R2 and Garage and left an open upload behind (R236). With this rule, every valid key fits in an XML answer (`key.TestParseFitsXML`).
 3. No path segment (split on `/`) is exactly `.` or `..` (owner ruling R23). This is applied on every provider, not only on R2 (design call: portability, and it protects the planned v0.6 local-disk driver).
 4. It is already in Unicode NFC (owner ruling R24). RumbuFS never normalises: a non-NFC key is `400 invalid_key`. The plan proposed leaving non-NFC keys as given; this changes because R2 would silently merge the NFC and NFD spellings into one object (S4-B2).
 
@@ -47,14 +48,14 @@ A trailing `/` is allowed only for HEAD, DELETE and list. For other operations a
 
 ## Existing buckets
 
-A bucket with objects written before RumbuFS may hold keys that break this grammar: dot segments, non-NFC names, control bytes `0x7f` or `0x1f`, or other invalid UTF-8. Those objects become **unaddressable through RumbuFS**: any request for them gets `400 invalid_key`. They stay in the bucket untouched. Listings omit them and count them in a metric (design call, [ADR 0014](0014-listing.md) section 4; S6 has no case for invalid keys). An operator sees them only as `400 invalid_key` when asking for a key directly. S4 did not test how Garage or SeaweedFS handle them.
+A bucket with objects written before RumbuFS may hold keys that break this grammar: dot segments, non-NFC names, control bytes `0x7f` or `0x1f`, U+FFFE or U+FFFF, or invalid UTF-8. Those objects become **unaddressable through RumbuFS**: any request for them gets `400 invalid_key`. They stay in the bucket untouched. Listings omit them and count them in a metric (design call, [ADR 0014](0014-listing.md) section 4; S6 has no case for invalid keys). An operator sees them only as `400 invalid_key` when asking for a key directly. S4 did not test how Garage or SeaweedFS handle them.
 
 ## Consequences
 
 - Keys that AWS accepts and R2 refuses (dot segments) are rejected everywhere, so a bucket can move between providers without a key becoming unwritable.
 - Clients that need NFC must normalise before sending. RumbuFS never does it for them, so no request silently acts on a different spelling.
 - `?key=` is not required (ADR 0007), because the keys it would have rescued (`.`, `..`, empty) are invalid.
-- Test cases for Phase 1: S4-B1 to B3 per provider, plus: rejects of NUL, `0x1f`, `0x7f`, 1,025 bytes, `a/./b`, `a/..`, NFD `café`; accepts of `a//b`, `/a`, and the literal key `a%2Fb` (on the wire `a%252Fb`; `a%2Fb` on the wire is the key `a/b`, ADR 0007); trailing `/` accepted for HEAD, DELETE and list only.
+- Test cases for Phase 1: S4-B1 to B3 per provider, plus: rejects of NUL, `0x1f`, `0x7f`, U+FFFE, U+FFFF, 1,025 bytes, `a/./b`, `a/..`, NFD `café`; accepts of `a//b`, `/a`, and the literal key `a%2Fb` (on the wire `a%252Fb`; `a%2Fb` on the wire is the key `a/b`, ADR 0007); trailing `/` accepted for HEAD, DELETE and list only.
 
 ## Backend key limits (observed in Phase 1)
 

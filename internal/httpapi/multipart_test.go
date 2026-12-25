@@ -214,6 +214,7 @@ func TestCreateMultipartRefusals(t *testing.T) {
 		{"no size", `{"key":"a"}`, "", 400, "invalid_request", false},
 		{"size 0", multiBody("a", 0), "", 400, "invalid_request", false},
 		{"no key", `{"size":5}`, "", 400, "invalid_key", false},
+		{"a name that XML cannot carry", multiBody("a\ufffe", 5), "", 400, "invalid_key", false},
 		{"max_bytes below size", multiBody("a", 5, `"max_bytes":4`), "", 400, "invalid_request", false},
 		{"empty types", multiBody("a", 5, `"types":[]`), "", 400, "invalid_request", false},
 		{"bad type", multiBody("a", 5, `"types":["PNG"]`), "", 400, "invalid_request", false},

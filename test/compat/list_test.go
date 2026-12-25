@@ -496,8 +496,11 @@ func lcBadToken(t *testing.T, tr *lcTree) {
 }
 
 // oddNames are names that an encoded listing must give back unchanged. XML
-// cannot carry 0x1f and U+FFFF at all.
-var oddNames = []string{"a b", "a+b", "a%20b", "a%2Bb", "x&y=z", "\u00e9", "c\x1fd", "c\x7fd", "c\uffffd", "f +/k"}
+// cannot carry 0x1f, U+FFFE and U+FFFF at all.
+var oddNames = []string{"a b", "a+b", "a%20b", "a%2Bb", "x&y=z", "\u00e9", "c\x1fd", "c\x7fd", "c\uffffd", "c\ufffed", "f +/k"}
+
+// unaddressable are the characters in oddNames that RumbuFS refuses (ADR 0008).
+const unaddressable = "\x1f\x7f\ufffe\uffff"
 
 // refused reports whether the store answered with an error status. A store
 // that keeps the name but answers with XML that nobody can read did not refuse.
@@ -518,7 +521,7 @@ func putOdd(t *testing.T, tr *lcTree, prefix string) []string {
 		switch {
 		case err == nil:
 			keys = append(keys, k)
-		case refused(err) && strings.ContainsAny(n, "\x1f\x7f\uffff"):
+		case refused(err) && strings.ContainsAny(n, unaddressable):
 			t.Logf("the store refuses an odd name: %s", errKind(err))
 		default:
 			t.Fatalf("put: %v", errKind(err))
@@ -528,12 +531,12 @@ func putOdd(t *testing.T, tr *lcTree, prefix string) []string {
 }
 
 // lcCtrlKey: a folder with names that XML cannot carry is listed. RumbuFS leaves
-// out those it cannot address, which have a control character.
+// out those it cannot address.
 func lcCtrlKey(t *testing.T, tr *lcTree) {
 	prefix := tr.base + "ctl/"
 	var want []string
 	for _, k := range putOdd(t, tr, prefix) {
-		if !strings.ContainsAny(k, "\x1f\x7f") {
+		if !strings.ContainsAny(k, unaddressable) {
 			want = append(want, k)
 		}
 	}
