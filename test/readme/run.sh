@@ -2,7 +2,8 @@
 # Follows README.md as a stranger would: runs its first-upload block word for
 # word in an empty folder, then checks what it printed and how long it took.
 # Needs Docker, curl and the image built as rumbu:ci, which stands in for the
-# published one. It uses the names and the port that the README uses.
+# published one (PUBLISHED=1 pulls that instead). It uses the names and the port
+# that the README uses.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 LIMIT=${LIMIT:-300} # the release gate: a first upload within five minutes
@@ -26,7 +27,7 @@ cleanup() {
   exit "$rc"
 }
 trap cleanup EXIT
-docker tag rumbu:ci "$IMAGE"
+[ -n "${PUBLISHED:-}" ] || docker tag rumbu:ci "$IMAGE"
 
 cd "$WORK"
 SECONDS=0

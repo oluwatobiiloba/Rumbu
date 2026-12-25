@@ -108,10 +108,25 @@ Everything in the earlier plans' Global Constraints still holds. Additions:
 
 ## Task 9: Public, and `rc.1`
 
-- [ ] (Done once on 2026-12-25, clean; repeat at the release commit.) gitleaks over the full history, and a read through the internal docs that become visible (handovers, plans, spikes, archive) for private details.
+- [ ] gitleaks over the full history, and a scan of everything else that becomes visible: the internal docs, the logs of every past Actions run, and the text of the pull requests and releases. Done once on 2026-12-25 and clean (114 runs, 27 pull requests, 3 releases); repeat at the release commit.
 - [ ] The owner checks trademarks and decides on the name (ADR 0006).
-- [ ] The owner makes the repository and the image public, turns on private vulnerability reporting and branch protection, and tags `v0.1.0-rc.1`.
-- [ ] From the public release: download, verify, run the README.
+- [ ] The owner works through the steps below and tags `v0.1.0-rc.1`.
+- [ ] From the public release, on a machine that never built Rumbu: [verify a binary and the image](../../verify-a-release.md), then `PUBLISHED=1 bash test/readme/run.sh`.
+
+### Going public, in this order
+
+The order matters: signing and the docs site work only in a public repository, and the README pulls the image without a login.
+
+1. **`main` is ready.** Phase 5 is merged, CI is green, and `README.md` and `docs/quickstart.md` name `0.1.0-rc.1`.
+2. **Make the repository public:** Settings, General, Danger Zone. The logs of all past Actions runs become visible with it.
+3. **Private vulnerability reporting:** Settings, Security. `SECURITY.md` sends people there, so turn it on at once.
+4. **A rule for `main`:** pull request required, no force push, no deletion, and these checks: `lint`, `test`, `vuln`, `browser`, `spec`, `spikes`, `image`, `gate`, `compat`, `quickstart`, `docs`, `release-check`, `pinned`, `secrets`.
+5. **A rule for tags `v*`:** only the owner creates them, and nobody moves or deletes them. Release signatures name the tag.
+6. **Actions, General:** approval for the workflows of every outside contributor.
+7. **Pages:** source "GitHub Actions". Then look at Settings, Environments, `github-pages`. If it limits which branches may deploy, add the tag pattern `v*`, or `docs.yml` is refused.
+8. **The image:** in the settings of the package `rumbu`, make it public. It does not follow the repository, and GitHub says that a public package cannot be made private again. The alpha images become visible too.
+9. **Tag:** `git tag -s v0.1.0-rc.1 -m v0.1.0-rc.1`, then `git push origin v0.1.0-rc.1`.
+10. **Watch the `release` workflow.** It is the first real run of the signing. If it fails before "Tag the image", nothing with a version name was published: fix it on `main` and use the next number, `rc.2`.
 
 ## Task 10: Soak and release
 
