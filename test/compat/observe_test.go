@@ -16,7 +16,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/smithy-go"
 
-	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbu/internal/backend"
 )
 
 var codeWord = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)

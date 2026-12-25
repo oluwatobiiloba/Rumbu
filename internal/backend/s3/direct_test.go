@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbu/internal/backend"
 )
 
 func parse(t *testing.T, p backend.PresignedRequest) (*url.URL, []string) {

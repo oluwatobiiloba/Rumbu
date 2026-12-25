@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbufs/internal/backend"
-	"github.com/oluwatobiiloba/rumbufs/internal/key"
+	"github.com/oluwatobiiloba/rumbu/internal/backend"
+	"github.com/oluwatobiiloba/rumbu/internal/key"
 )
 
 func vp(v backend.Visibility) *backend.Visibility { return &v }

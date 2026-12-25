@@ -17,8 +17,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/oluwatobiiloba/rumbufs/internal/auth"
-	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbu/internal/auth"
+	"github.com/oluwatobiiloba/rumbu/internal/backend"
 )
 
 const objBase = "/v1/stores/files/objects/"

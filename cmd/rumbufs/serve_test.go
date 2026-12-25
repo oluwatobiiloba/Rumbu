@@ -21,12 +21,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbufs/internal/auth"
-	"github.com/oluwatobiiloba/rumbufs/internal/backend"
-	"github.com/oluwatobiiloba/rumbufs/internal/backend/memfake"
-	"github.com/oluwatobiiloba/rumbufs/internal/config"
-	"github.com/oluwatobiiloba/rumbufs/internal/key"
-	"github.com/oluwatobiiloba/rumbufs/internal/obs"
+	"github.com/oluwatobiiloba/rumbu/internal/auth"
+	"github.com/oluwatobiiloba/rumbu/internal/backend"
+	"github.com/oluwatobiiloba/rumbu/internal/backend/memfake"
+	"github.com/oluwatobiiloba/rumbu/internal/config"
+	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbu/internal/obs"
 )
 
 type syncBuf struct {

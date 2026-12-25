@@ -10,17 +10,17 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
-	"github.com/oluwatobiiloba/rumbufs/internal/access"
-	"github.com/oluwatobiiloba/rumbufs/internal/audit"
-	"github.com/oluwatobiiloba/rumbufs/internal/auth"
-	"github.com/oluwatobiiloba/rumbufs/internal/backend"
-	"github.com/oluwatobiiloba/rumbufs/internal/clientip"
-	"github.com/oluwatobiiloba/rumbufs/internal/key"
-	"github.com/oluwatobiiloba/rumbufs/internal/listing"
-	"github.com/oluwatobiiloba/rumbufs/internal/obs"
-	"github.com/oluwatobiiloba/rumbufs/internal/publicroute"
-	"github.com/oluwatobiiloba/rumbufs/internal/ratelimit"
-	"github.com/oluwatobiiloba/rumbufs/internal/transfer"
+	"github.com/oluwatobiiloba/rumbu/internal/access"
+	"github.com/oluwatobiiloba/rumbu/internal/audit"
+	"github.com/oluwatobiiloba/rumbu/internal/auth"
+	"github.com/oluwatobiiloba/rumbu/internal/backend"
+	"github.com/oluwatobiiloba/rumbu/internal/clientip"
+	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbu/internal/listing"
+	"github.com/oluwatobiiloba/rumbu/internal/obs"
+	"github.com/oluwatobiiloba/rumbu/internal/publicroute"
+	"github.com/oluwatobiiloba/rumbu/internal/ratelimit"
+	"github.com/oluwatobiiloba/rumbu/internal/transfer"
 )
 
 // Deps are the collaborators of the HTTP layer.

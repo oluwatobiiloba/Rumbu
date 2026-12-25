@@ -15,12 +15,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbufs/internal/auth"
-	"github.com/oluwatobiiloba/rumbufs/internal/backend"
-	"github.com/oluwatobiiloba/rumbufs/internal/clientip"
-	"github.com/oluwatobiiloba/rumbufs/internal/key"
-	"github.com/oluwatobiiloba/rumbufs/internal/publicroute"
-	"github.com/oluwatobiiloba/rumbufs/internal/ratelimit"
+	"github.com/oluwatobiiloba/rumbu/internal/auth"
+	"github.com/oluwatobiiloba/rumbu/internal/backend"
+	"github.com/oluwatobiiloba/rumbu/internal/clientip"
+	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbu/internal/publicroute"
+	"github.com/oluwatobiiloba/rumbu/internal/ratelimit"
 )
 
 const pubBase = "/p/files/"

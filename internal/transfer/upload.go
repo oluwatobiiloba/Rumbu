@@ -18,9 +18,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbufs/internal/access"
-	"github.com/oluwatobiiloba/rumbufs/internal/backend"
-	"github.com/oluwatobiiloba/rumbufs/internal/key"
+	"github.com/oluwatobiiloba/rumbu/internal/access"
+	"github.com/oluwatobiiloba/rumbu/internal/backend"
+	"github.com/oluwatobiiloba/rumbu/internal/key"
 )
 
 var (

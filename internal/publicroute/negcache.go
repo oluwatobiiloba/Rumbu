@@ -3,8 +3,8 @@ package publicroute
 import (
 	"time"
 
-	"github.com/oluwatobiiloba/rumbufs/internal/key"
-	"github.com/oluwatobiiloba/rumbufs/internal/lru"
+	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbu/internal/lru"
 )
 
 // negCache remembers, for a short time, keys the route answered 404 for: a

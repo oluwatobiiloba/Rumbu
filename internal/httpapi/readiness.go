@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbufs/internal/transfer"
+	"github.com/oluwatobiiloba/rumbu/internal/transfer"
 )
 
 // Production defaults (C12). They are not configurable in alpha.1.

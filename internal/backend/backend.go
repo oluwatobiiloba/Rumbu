@@ -8,7 +8,7 @@ import (
 	"io"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbufs/internal/key"
+	"github.com/oluwatobiiloba/rumbu/internal/key"
 )
 
 // Backend is the object-store contract. Every method takes a validated

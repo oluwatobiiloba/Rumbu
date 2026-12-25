@@ -5,7 +5,7 @@ import (
 	"maps"
 	"testing"
 
-	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbu/internal/backend"
 )
 
 const goodID = "0190a5f6-8c3e-7b4a-9d2e-3f1a5c7e9b01"

@@ -7,7 +7,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 
-	"github.com/oluwatobiiloba/rumbufs/internal/frozen"
+	"github.com/oluwatobiiloba/rumbu/internal/frozen"
 )
 
 var descForm = regexp.MustCompile(`fqName: "(rumbufs_[a-z_]+)".*variableLabels: \{([a-z_,]*)\}`)

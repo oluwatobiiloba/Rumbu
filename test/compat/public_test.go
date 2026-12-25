@@ -20,7 +20,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbu/internal/backend"
 )
 
 // The cases in this file are the alpha.3 exit gate (ADR 0001 verification 1 to

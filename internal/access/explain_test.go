@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbu/internal/backend"
 )
 
 var update = flag.Bool("update", false, "rewrite the explain golden files")

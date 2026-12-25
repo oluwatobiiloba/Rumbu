@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/oluwatobiiloba/rumbufs/internal/access"
-	"github.com/oluwatobiiloba/rumbufs/internal/backend/memfake"
+	"github.com/oluwatobiiloba/rumbu/internal/access"
+	"github.com/oluwatobiiloba/rumbu/internal/backend/memfake"
 )
 
 type formPart struct {

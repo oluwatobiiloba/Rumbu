@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/oluwatobiiloba/rumbufs/internal/backend"
-	"github.com/oluwatobiiloba/rumbufs/internal/backend/memfake"
-	"github.com/oluwatobiiloba/rumbufs/internal/config"
-	"github.com/oluwatobiiloba/rumbufs/internal/key"
+	"github.com/oluwatobiiloba/rumbu/internal/backend"
+	"github.com/oluwatobiiloba/rumbu/internal/backend/memfake"
+	"github.com/oluwatobiiloba/rumbu/internal/config"
+	"github.com/oluwatobiiloba/rumbu/internal/key"
 )
 
 func probeEnv(preset string) []string {

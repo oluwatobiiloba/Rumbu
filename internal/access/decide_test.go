@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbu/internal/backend"
 )
 
 func mustPolicy(t testing.TB, def DefaultClass, rules ...Rule) *Policy {

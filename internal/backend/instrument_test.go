@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbufs/internal/backend"
-	"github.com/oluwatobiiloba/rumbufs/internal/backend/memfake"
-	"github.com/oluwatobiiloba/rumbufs/internal/key"
+	"github.com/oluwatobiiloba/rumbu/internal/backend"
+	"github.com/oluwatobiiloba/rumbu/internal/backend/memfake"
+	"github.com/oluwatobiiloba/rumbu/internal/key"
 )
 
 func TestInstrument(t *testing.T) {

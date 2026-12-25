@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbu/internal/backend"
 )
 
 func TestPresets(t *testing.T) {

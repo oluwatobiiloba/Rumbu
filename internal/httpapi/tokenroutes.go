@@ -8,9 +8,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/oluwatobiiloba/rumbufs/internal/audit"
-	"github.com/oluwatobiiloba/rumbufs/internal/ratelimit"
-	"github.com/oluwatobiiloba/rumbufs/internal/token"
+	"github.com/oluwatobiiloba/rumbu/internal/audit"
+	"github.com/oluwatobiiloba/rumbu/internal/ratelimit"
+	"github.com/oluwatobiiloba/rumbu/internal/token"
 )
 
 // TokenSettings are what the signed-token mints and routes work with.

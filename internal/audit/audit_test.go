@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbufs/internal/key"
+	"github.com/oluwatobiiloba/rumbu/internal/key"
 )
 
 func fixed(ts time.Time) func() time.Time { return func() time.Time { return ts } }

@@ -10,7 +10,7 @@ import (
 
 	"golang.org/x/time/rate"
 
-	"github.com/oluwatobiiloba/rumbufs/internal/lru"
+	"github.com/oluwatobiiloba/rumbu/internal/lru"
 )
 
 // Config sets the limiter. PerSecond is the refill rate of one bucket, Burst

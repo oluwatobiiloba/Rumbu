@@ -5,9 +5,9 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/oluwatobiiloba/rumbufs/internal/access"
-	"github.com/oluwatobiiloba/rumbufs/internal/backend"
-	"github.com/oluwatobiiloba/rumbufs/internal/backend/memfake"
+	"github.com/oluwatobiiloba/rumbu/internal/access"
+	"github.com/oluwatobiiloba/rumbu/internal/backend"
+	"github.com/oluwatobiiloba/rumbu/internal/backend/memfake"
 )
 
 const flipID = "01a26acc-5f60-7000-be11-21e9f5053d8d"

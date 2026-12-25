@@ -3,7 +3,7 @@ package transfer
 import (
 	"net/http"
 
-	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbu/internal/backend"
 )
 
 // ReadConditions extracts the four RFC 9110 preconditions from request

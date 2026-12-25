@@ -10,8 +10,8 @@ import (
 
 	"aidanwoods.dev/go-paseto"
 
-	"github.com/oluwatobiiloba/rumbufs/internal/backend"
-	"github.com/oluwatobiiloba/rumbufs/internal/key"
+	"github.com/oluwatobiiloba/rumbu/internal/backend"
+	"github.com/oluwatobiiloba/rumbu/internal/key"
 )
 
 var t0 = time.Date(2026, 12, 22, 10, 0, 0, 500, time.UTC)

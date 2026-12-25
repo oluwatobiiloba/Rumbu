@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbufs/internal/ratelimit"
-	"github.com/oluwatobiiloba/rumbufs/internal/token"
+	"github.com/oluwatobiiloba/rumbu/internal/ratelimit"
+	"github.com/oluwatobiiloba/rumbu/internal/token"
 )
 
 func TestTokenSettings(t *testing.T) {

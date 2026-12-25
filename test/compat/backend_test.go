@@ -16,10 +16,10 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
-	"github.com/oluwatobiiloba/rumbufs/internal/backend"
-	"github.com/oluwatobiiloba/rumbufs/internal/backend/backendtest"
-	s3drv "github.com/oluwatobiiloba/rumbufs/internal/backend/s3"
-	"github.com/oluwatobiiloba/rumbufs/internal/key"
+	"github.com/oluwatobiiloba/rumbu/internal/backend"
+	"github.com/oluwatobiiloba/rumbu/internal/backend/backendtest"
+	s3drv "github.com/oluwatobiiloba/rumbu/internal/backend/s3"
+	"github.com/oluwatobiiloba/rumbu/internal/key"
 )
 
 func newDriver(t *testing.T, target string) *s3drv.Driver {

@@ -19,10 +19,10 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 
-	"github.com/oluwatobiiloba/rumbufs/internal/backend"
-	s3drv "github.com/oluwatobiiloba/rumbufs/internal/backend/s3"
-	"github.com/oluwatobiiloba/rumbufs/internal/key"
-	"github.com/oluwatobiiloba/rumbufs/internal/listing"
+	"github.com/oluwatobiiloba/rumbu/internal/backend"
+	s3drv "github.com/oluwatobiiloba/rumbu/internal/backend/s3"
+	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbu/internal/listing"
 )
 
 const lcLimit = 7

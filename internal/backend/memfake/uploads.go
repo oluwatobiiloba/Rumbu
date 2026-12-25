@@ -7,8 +7,8 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/oluwatobiiloba/rumbufs/internal/backend"
-	"github.com/oluwatobiiloba/rumbufs/internal/key"
+	"github.com/oluwatobiiloba/rumbu/internal/backend"
+	"github.com/oluwatobiiloba/rumbu/internal/key"
 )
 
 const maxPage = 1000 // S3's page size for parts and uploads

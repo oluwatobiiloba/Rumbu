@@ -52,7 +52,7 @@ info:
     public route has its own three fixed answers (`PublicProblem`).
   contact:
     name: RumbuFS
-    url: https://github.com/oluwatobiiloba/rumbufs
+    url: https://github.com/oluwatobiiloba/rumbu
 servers:
   - url: http://127.0.0.1:8080
     description: Local development (`RUMBUFS_DEV=true`).

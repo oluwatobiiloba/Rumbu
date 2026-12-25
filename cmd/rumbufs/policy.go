@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/oluwatobiiloba/rumbufs/internal/key"
+	"github.com/oluwatobiiloba/rumbu/internal/key"
 )
 
 const policyUsage = "usage: rumbufs policy explain [--config <path>] [--generated] [--] <store> <key>\n"

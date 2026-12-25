@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"testing"
 
-	"github.com/oluwatobiiloba/rumbufs/internal/frozen"
+	"github.com/oluwatobiiloba/rumbu/internal/frozen"
 )
 
 // TestFrozenHMAC holds the redacted form of keys: with the same

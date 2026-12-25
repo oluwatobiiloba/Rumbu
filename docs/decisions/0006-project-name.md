@@ -38,7 +38,7 @@ The following are permanent formats from v0.1:
 - Object metadata names start with `rumbufs-` (on S3 they travel as `x-amz-meta-rumbufs-*`).
 - HTTP headers start with `Rumbufs-`, metrics with `rumbufs_`, and a problem `type` with `urn:rumbufs:problem:`.
 - The binary is `rumbufs`.
-- Go module path `github.com/oluwatobiiloba/rumbufs` (ruling R1, lowercase).
+- The GitHub repository stays `oluwatobiiloba/Rumbu` (owner, 2026-12-25), so the Go module path stays `github.com/oluwatobiiloba/rumbu` (ruling R1, lowercase): Go finds a module by the address of its repository.
 
 On 2026-12-25 `rumbufs` was free on npm, PyPI, Docker Hub and as a GitHub account, no GitHub repository had the name, and `rumbufs.com`, `.io` and `.dev` had no name servers.
 

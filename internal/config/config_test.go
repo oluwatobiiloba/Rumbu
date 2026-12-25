@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbufs/internal/auth"
+	"github.com/oluwatobiiloba/rumbu/internal/auth"
 )
 
 func b64(n int, fill byte) string {

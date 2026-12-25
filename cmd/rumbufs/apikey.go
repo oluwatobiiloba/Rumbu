@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/oluwatobiiloba/rumbufs/internal/auth"
+	"github.com/oluwatobiiloba/rumbu/internal/auth"
 )
 
 // apikeyNew prints a fresh API key and the hash to put in config.

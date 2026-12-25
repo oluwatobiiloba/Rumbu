@@ -5,7 +5,7 @@ import (
 	"io"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbufs/internal/key"
+	"github.com/oluwatobiiloba/rumbu/internal/key"
 )
 
 // Observer receives one call per backend method call.

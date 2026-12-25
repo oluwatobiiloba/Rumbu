@@ -13,8 +13,8 @@ VERSION=0.1.0-rc.1
 FILE=rumbufs_${VERSION}_linux_amd64.tar.gz
 
 sha256sum --check --ignore-missing checksums.txt
-gh attestation verify "$FILE" --repo oluwatobiiloba/RumbuFS \
-  --signer-workflow oluwatobiiloba/RumbuFS/.github/workflows/release.yml \
+gh attestation verify "$FILE" --repo oluwatobiiloba/Rumbu \
+  --signer-workflow oluwatobiiloba/Rumbu/.github/workflows/release.yml \
   --source-ref "refs/tags/v$VERSION"
 ```
 
@@ -25,8 +25,8 @@ On macOS, use `shasum -a 256` in place of `sha256sum`. The second command prints
 The only official image is `ghcr.io/oluwatobiiloba/rumbufs`. There is no official image on Docker Hub.
 
 ```sh
-gh attestation verify "oci://ghcr.io/oluwatobiiloba/rumbufs:$VERSION" --repo oluwatobiiloba/RumbuFS \
-  --signer-workflow oluwatobiiloba/RumbuFS/.github/workflows/release.yml \
+gh attestation verify "oci://ghcr.io/oluwatobiiloba/rumbufs:$VERSION" --repo oluwatobiiloba/Rumbu \
+  --signer-workflow oluwatobiiloba/Rumbu/.github/workflows/release.yml \
   --source-ref "refs/tags/v$VERSION"
 ```
 

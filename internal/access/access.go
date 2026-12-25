@@ -6,7 +6,7 @@ package access
 import (
 	"errors"
 
-	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbu/internal/backend"
 )
 
 var (

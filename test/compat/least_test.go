@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/oluwatobiiloba/rumbufs/internal/backend"
-	"github.com/oluwatobiiloba/rumbufs/internal/backend/backendtest"
+	"github.com/oluwatobiiloba/rumbu/internal/backend"
+	"github.com/oluwatobiiloba/rumbu/internal/backend/backendtest"
 )
 
 // TestLeastPrivilege is MIN-PERM (U9): the smallest permissions that the store

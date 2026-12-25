@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/oluwatobiiloba/rumbufs/internal/frozen"
+	"github.com/oluwatobiiloba/rumbu/internal/frozen"
 )
 
 // TestFrozenRecord holds the audit record: archived logs and the v0.7 table

@@ -14,7 +14,7 @@ import (
 	"testing"
 )
 
-const modPath = "github.com/oluwatobiiloba/rumbufs/internal/"
+const modPath = "github.com/oluwatobiiloba/rumbu/internal/"
 
 // imports maps a package directory under internal/ (slash form, for example
 // "backend/s3") to the import paths of its non-test files.

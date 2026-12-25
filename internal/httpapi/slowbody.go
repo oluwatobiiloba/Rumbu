@@ -7,7 +7,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbufs/internal/transfer"
+	"github.com/oluwatobiiloba/rumbu/internal/transfer"
 )
 
 const (

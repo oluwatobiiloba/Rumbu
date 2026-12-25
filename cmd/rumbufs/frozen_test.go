@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/oluwatobiiloba/rumbufs/internal/frozen"
+	"github.com/oluwatobiiloba/rumbu/internal/frozen"
 )
 
 var argForm = regexp.MustCompile(`--[a-z]*|<[a-z]+>`)

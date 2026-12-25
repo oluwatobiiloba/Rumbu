@@ -18,7 +18,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/oluwatobiiloba/rumbufs/internal/auth"
+	"github.com/oluwatobiiloba/rumbu/internal/auth"
 )
 
 // The secrets of a deployment, each with its own marker.

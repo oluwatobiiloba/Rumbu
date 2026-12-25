@@ -117,7 +117,7 @@ Everything in the earlier plans' Global Constraints still holds. Additions:
 
 The repository becomes public first, and `beta.1` and `rc.1` follow (R231). The order matters: signing and the docs site work only in a public repository, and the README pulls the image without a login.
 
-1. **Ready:** the repository is renamed to `RumbuFS` (Settings, General; GitHub redirects the old address), the trademark registers are searched (ADR 0006), the storage tests on AWS and R2 are done and their results committed, and the two scans at the top of this task are repeated and clean.
+1. **Ready:** the trademark registers are searched (ADR 0006), the storage tests on AWS and R2 are done and their results committed, and the two scans at the top of this task are repeated and clean.
 2. **Make the repository public:** Settings, General, Danger Zone. The logs of all past Actions runs become visible with it. Until step 8 visitors see `main` without a README, so go on the same day.
 3. **Private vulnerability reporting:** Settings, Security. `SECURITY.md` sends people there, so turn it on at once.
 4. **Actions, General:** approval for the workflows of every outside contributor.

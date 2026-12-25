@@ -3,7 +3,7 @@ package access
 import (
 	"testing"
 
-	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbu/internal/backend"
 )
 
 func TestSourceString(t *testing.T) {

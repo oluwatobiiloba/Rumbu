@@ -11,8 +11,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
-	"github.com/oluwatobiiloba/rumbufs/internal/clientip"
-	"github.com/oluwatobiiloba/rumbufs/internal/key"
+	"github.com/oluwatobiiloba/rumbu/internal/clientip"
+	"github.com/oluwatobiiloba/rumbu/internal/key"
 )
 
 // stripRequestID removes the request_id member so two bodies can be compared.
