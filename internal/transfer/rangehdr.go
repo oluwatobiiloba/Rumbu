@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
 )
 
 // ByteRange is one normalised byte range. End is -1 for an open end

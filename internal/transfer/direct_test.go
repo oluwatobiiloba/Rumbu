@@ -5,10 +5,10 @@ import (
 	"context"
 	"testing"
 
-	"github.com/oluwatobiiloba/rumbu/internal/access"
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/backend/memfake"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/access"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend/memfake"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
 )
 
 // terseCopy reports only what an S3 CopyObject answer holds.

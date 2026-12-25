@@ -19,13 +19,13 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/oluwatobiiloba/rumbu/internal/access"
-	"github.com/oluwatobiiloba/rumbu/internal/audit"
-	"github.com/oluwatobiiloba/rumbu/internal/auth"
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
-	"github.com/oluwatobiiloba/rumbu/internal/ratelimit"
-	"github.com/oluwatobiiloba/rumbu/internal/token"
+	"github.com/oluwatobiiloba/rumbufs/internal/access"
+	"github.com/oluwatobiiloba/rumbufs/internal/audit"
+	"github.com/oluwatobiiloba/rumbufs/internal/auth"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/ratelimit"
+	"github.com/oluwatobiiloba/rumbufs/internal/token"
 )
 
 const (
@@ -156,8 +156,8 @@ func TestMintUploadTokenRefusals(t *testing.T) {
 		{"wider than the key's prefix", `{"prefix":""}`, docs, 403, "prefix_not_allowed", true},
 		{"start of the key's prefix", `{"prefix":"do"}`, docs, 403, "prefix_not_allowed", true},
 		{"wider, though the next key fits", `{"prefix":"docs/"}`, narrow, 403, "prefix_not_allowed", true},
-		{"reserved", `{"prefix":".rumbu/"}`, "", 403, "reserved_prefix", true},
-		{"reserved, deeper", `{"prefix":".rumbu/x/"}`, "", 403, "reserved_prefix", true},
+		{"reserved", `{"prefix":".rumbufs/"}`, "", 403, "reserved_prefix", true},
+		{"reserved, deeper", `{"prefix":".rumbufs/x/"}`, "", 403, "reserved_prefix", true},
 		{"no prefix", `{}`, "", 400, "invalid_request", false},
 		{"null prefix", `{"prefix":null}`, "", 400, "invalid_request", false},
 		{"bad prefix", `{"prefix":"a/../b/"}`, "", 400, "invalid_key", false},
@@ -290,8 +290,8 @@ func (hn *harness) wantReceipt(r resp, prefix, body, class string) string {
 		hn.t.Fatalf("keys = %q", ks)
 	}
 	data, meta, _ := hn.mem.Object(ks[0])
-	if string(data) != body || meta["rumbu-key"] != "generated" || meta["rumbu-visibility"] == "public" || meta["rumbu-filename"] != "" ||
-		meta["rumbu-id"] != out["object_id"] {
+	if string(data) != body || meta["rumbufs-key"] != "generated" || meta["rumbufs-visibility"] == "public" || meta["rumbufs-filename"] != "" ||
+		meta["rumbufs-id"] != out["object_id"] {
 		hn.t.Errorf("stored %q with %v", data, meta)
 	}
 	if strings.Contains(string(r.Body), strings.TrimPrefix(ks[0], prefix)) {
@@ -307,12 +307,12 @@ func TestIntakeRaw(t *testing.T) {
 	hn.audit.Reset()
 	hn.logs.Reset()
 	r := hn.intake(u, pngBytes, "Content-Type", "image/png; name=passport.png",
-		"Rumbu-Visibility", "public", "Rumbu-Classification", "none", "Content-Disposition", `attachment; filename="passport.png"`)
+		"Rumbufs-Visibility", "public", "Rumbufs-Classification", "none", "Content-Disposition", `attachment; filename="passport.png"`)
 	k := hn.wantReceipt(r, "kyc/", pngBytes, "internal")
 	if ct := hn.headers(k).ContentType; ct != "image/png" {
 		t.Errorf("stored type = %q", ct)
 	}
-	if _, meta, _ := hn.mem.Object(k); meta["rumbu-classification"] != "internal" {
+	if _, meta, _ := hn.mem.Object(k); meta["rumbufs-classification"] != "internal" {
 		t.Errorf("meta = %v", meta)
 	}
 
@@ -595,7 +595,7 @@ func TestIntakeTokenErrors(t *testing.T) {
 		{"removed key", removed, "token_revoked", "intake_token", nil, 0},
 		{"direct token", direct, "token_invalid", "upload_token", accID, 0},
 		{"store gone", up(hn.tokens.Ring, at(func(u *token.Upload) { u.Store = "closed" })), "token_invalid", "intake_token", accID, 0},
-		{"reserved prefix", up(hn.tokens.Ring, at(func(u *token.Upload) { u.Prefix = mustPrefix(t, ".rumbu/") })), "token_invalid", "intake_token", accID, 0},
+		{"reserved prefix", up(hn.tokens.Ring, at(func(u *token.Upload) { u.Prefix = mustPrefix(t, ".rumbufs/") })), "token_invalid", "intake_token", accID, 0},
 		{"prefix with no room", up(hn.tokens.Ring, at(func(u *token.Upload) { u.Prefix = mustPrefix(t, strings.Repeat("a", 1000)) })), "token_invalid", "intake_token", accID, 0},
 		{"expired", good, "token_expired", "intake_token", accID, time.Minute},
 		{"direct and expired", direct, "token_expired", "upload_token", accID, 0},

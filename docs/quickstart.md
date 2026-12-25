@@ -1,6 +1,6 @@
 # Quickstart
 
-This runs Rumbu 0.1.0-rc.1 in front of a bucket of yours, then stores, shares, publishes and deletes a file through it. You need Docker, `curl`, and a bucket with its endpoint and an access key. No bucket at hand? The [README](../README.md#first-upload) starts one for you.
+This runs RumbuFS 0.1.0-rc.1 in front of a bucket of yours, then stores, shares, publishes and deletes a file through it. You need Docker, `curl`, and a bucket with its endpoint and an access key. No bucket at hand? The [README](../README.md#first-upload) starts one for you.
 
 Set these first. They describe your bucket:
 
@@ -12,29 +12,29 @@ export S3_ACCESS_KEY_ID=...
 export S3_SECRET_ACCESS_KEY=...
 ```
 
-## 1. Start Rumbu
+## 1. Start RumbuFS
 
-`rumbu apikey new` prints a key and its stored hash. The key is shown once; Rumbu only ever holds the hash.
+`rumbufs apikey new` prints a key and its stored hash. The key is shown once; RumbuFS only ever holds the hash.
 
-Every store names a preset with `RUMBU_STORES__<NAME>__PRESET` (`aws`, `b2`, `custom`, `garage`, `gcs`, `r2` or `seaweedfs`). A store without one refuses startup. This guide uses `garage`. For another provider, change that line; the [store guides](stores/README.md) say what else differs.
+Every store names a preset with `RUMBUFS_STORES__<NAME>__PRESET` (`aws`, `b2`, `custom`, `garage`, `gcs`, `r2` or `seaweedfs`). A store without one refuses startup. This guide uses `garage`. For another provider, change that line; the [store guides](stores/README.md) say what else differs.
 
 <!-- quickstart:start -->
 ```sh
-eval "$(docker run --rm ghcr.io/oluwatobiiloba/rumbu:0.1.0-rc.1 apikey new)"
+eval "$(docker run --rm ghcr.io/oluwatobiiloba/rumbufs:0.1.0-rc.1 apikey new)"
 
-docker run -d --name rumbu -p 127.0.0.1:8080:8080 \
-  -e RUMBU_DEV=true \
-  -e RUMBU_STORES__FILES__PRESET=garage \
-  -e RUMBU_STORES__FILES__ENDPOINT="$S3_ENDPOINT" \
-  -e RUMBU_STORES__FILES__REGION="$S3_REGION" \
-  -e RUMBU_STORES__FILES__BUCKET="$S3_BUCKET" \
-  -e RUMBU_STORES__FILES__PATH_STYLE=true \
-  -e RUMBU_STORES__FILES__ACCESS_KEY_ID="$S3_ACCESS_KEY_ID" \
-  -e RUMBU_STORES__FILES__SECRET_ACCESS_KEY="$S3_SECRET_ACCESS_KEY" \
-  -e RUMBU_API_KEYS__QUICKSTART__HASH="$API_KEY_HASH" \
-  -e RUMBU_API_KEYS__QUICKSTART__SCOPES=objects:read,objects:write,objects:delete,access:write \
-  -e RUMBU_API_KEYS__QUICKSTART__PREFIXES='*' \
-  ghcr.io/oluwatobiiloba/rumbu:0.1.0-rc.1
+docker run -d --name rumbufs -p 127.0.0.1:8080:8080 \
+  -e RUMBUFS_DEV=true \
+  -e RUMBUFS_STORES__FILES__PRESET=garage \
+  -e RUMBUFS_STORES__FILES__ENDPOINT="$S3_ENDPOINT" \
+  -e RUMBUFS_STORES__FILES__REGION="$S3_REGION" \
+  -e RUMBUFS_STORES__FILES__BUCKET="$S3_BUCKET" \
+  -e RUMBUFS_STORES__FILES__PATH_STYLE=true \
+  -e RUMBUFS_STORES__FILES__ACCESS_KEY_ID="$S3_ACCESS_KEY_ID" \
+  -e RUMBUFS_STORES__FILES__SECRET_ACCESS_KEY="$S3_SECRET_ACCESS_KEY" \
+  -e RUMBUFS_API_KEYS__QUICKSTART__HASH="$API_KEY_HASH" \
+  -e RUMBUFS_API_KEYS__QUICKSTART__SCOPES=objects:read,objects:write,objects:delete,access:write \
+  -e RUMBUFS_API_KEYS__QUICKSTART__PREFIXES='*' \
+  ghcr.io/oluwatobiiloba/rumbufs:0.1.0-rc.1
 ```
 <!-- quickstart:use -->
 
@@ -52,7 +52,7 @@ for _ in $(seq 1 60); do
   sleep 1
 done
 
-printf 'hello from rumbu\n' > hello.txt
+printf 'hello from rumbufs\n' > hello.txt
 URL=http://127.0.0.1:8080/v1/stores/files/objects/hello.txt
 
 curl -fsS -X PUT --data-binary @hello.txt -H 'Content-Type: text/plain' -H "Authorization: Bearer $API_KEY" "$URL"
@@ -78,21 +78,21 @@ curl -fsS -H "Authorization: Bearer $API_KEY" "http://127.0.0.1:8080/v1/stores/f
 ```
 <!-- quickstart:end -->
 
-The uploaded file stays in your bucket under `inbox/`. Clean up with `docker rm -f rumbu`.
+The uploaded file stays in your bucket under `inbox/`. Clean up with `docker rm -f rumbufs`.
 
-To use links and tokens from a web page on another host, set `RUMBU_TOKENS__CORS_ORIGINS` ([deployment notes](deployment.md#browsers-on-another-origin)).
+To use links and tokens from a web page on another host, set `RUMBUFS_TOKENS__CORS_ORIGINS` ([deployment notes](deployment.md#browsers-on-another-origin)).
 
 ## What dev mode is
 
-`RUMBU_DEV=true` is for local testing only. It invents the three secrets (the log HMAC key, the signing keys and the cursor key) at each start, accepts a plain-HTTP bucket endpoint, and prints a warning. Tokens and log hashes do not survive a restart. Never use it in production.
+`RUMBUFS_DEV=true` is for local testing only. It invents the three secrets (the log HMAC key, the signing keys and the cursor key) at each start, accepts a plain-HTTP bucket endpoint, and prints a warning. Tokens and log hashes do not survive a restart. Never use it in production.
 
 ## How production differs
 
-- Set the three secrets yourself: `RUMBU_LOG_HMAC_KEY`, `RUMBU_SIGNING_KEYS` and `RUMBU_CURSOR_KEY`. Each also accepts a `_FILE` form. Every replica must share the same three.
+- Set the three secrets yourself: `RUMBUFS_LOG_HMAC_KEY`, `RUMBUFS_SIGNING_KEYS` and `RUMBUFS_CURSOR_KEY`. Each also accepts a `_FILE` form. Every replica must share the same three.
 - Use an HTTPS bucket endpoint. A plain-HTTP endpoint is refused outside dev mode.
-- Put TLS in front of Rumbu. See [deployment notes](deployment.md). The public route `/p/` goes through the same proxy; list the proxy in `RUMBU_SERVER__TRUSTED_PROXIES` so its rate limit sees each visitor's address ([deployment notes](deployment.md#client-address-and-trusted-proxies)).
-- Do not leave `RUMBU_DEV` set.
+- Put TLS in front of RumbuFS. See [deployment notes](deployment.md). The public route `/p/` goes through the same proxy; list the proxy in `RUMBUFS_SERVER__TRUSTED_PROXIES` so its rate limit sees each visitor's address ([deployment notes](deployment.md#client-address-and-trusted-proxies)).
+- Do not leave `RUMBUFS_DEV` set.
 
 ## Classes and the opt-out
 
-Every object Rumbu writes is private unless you publish it (or a rule you add makes its prefix public), and a private object is classified as PII by default: it is served as a download and its reads are audited. Once you publish an object with no class of its own, it is treated as class `none` and served normally, as `hello.txt` was above. To turn the PII default off for a store, set one line in its config, `default_classification: none` (in the environment, `RUMBU_STORES__FILES__DEFAULT_CLASSIFICATION=none`); then only your own rules classify. Per-prefix rules, ceilings and `rumbu policy explain` are in the [deployment notes](deployment.md#access-rules-and-default-classification).
+Every object RumbuFS writes is private unless you publish it (or a rule you add makes its prefix public), and a private object is classified as PII by default: it is served as a download and its reads are audited. Once you publish an object with no class of its own, it is treated as class `none` and served normally, as `hello.txt` was above. To turn the PII default off for a store, set one line in its config, `default_classification: none` (in the environment, `RUMBUFS_STORES__FILES__DEFAULT_CLASSIFICATION=none`); then only your own rules classify. Per-prefix rules, ceilings and `rumbufs policy explain` are in the [deployment notes](deployment.md#access-rules-and-default-classification).

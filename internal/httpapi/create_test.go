@@ -14,10 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbu/internal/audit"
-	"github.com/oluwatobiiloba/rumbu/internal/auth"
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/audit"
+	"github.com/oluwatobiiloba/rumbufs/internal/auth"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
 )
 
 var generatedKeyRE = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
@@ -92,7 +92,7 @@ func TestCreateRawGeneratesKey(t *testing.T) {
 		t.Fatalf("key = %q", k)
 	}
 	data, meta, ok := hn.mem.Object(k)
-	if !ok || string(data) != "pixels" || meta["rumbu-key"] != "generated" {
+	if !ok || string(data) != "pixels" || meta["rumbufs-key"] != "generated" {
 		t.Errorf("stored = %q %v %v", data, meta, ok)
 	}
 	if ct := hn.headers(k).ContentType; ct != "image/png" {
@@ -105,7 +105,7 @@ func TestCreateRawGeneratesKey(t *testing.T) {
 	if l["event"] != audit.EventObjectWrite || l["outcome"] != "allow" || l["object_id"] == "" || l["key_hmac"] != hmacOf(t, k) {
 		t.Errorf("audit = %v", l)
 	}
-	hn.wantProblem(hn.create("?prefix=avatars/", "x", "Rumbu-Visibility", "public"), 403, "scope_missing")
+	hn.wantProblem(hn.create("?prefix=avatars/", "x", "Rumbufs-Visibility", "public"), 403, "scope_missing")
 }
 
 func TestCreateForm(t *testing.T) {
@@ -114,7 +114,7 @@ func TestCreateForm(t *testing.T) {
 		formPart{name: "classification", value: "none"},
 		formPart{name: "file", filename: "résumé.pdf", ctype: "application/pdf", value: "%PDF"})
 	k := hn.createdKey(hn.create("?prefix=cv/", body, "Content-Type", ct))
-	if _, meta, _ := hn.mem.Object(k); meta["rumbu-filename"] != "r%C3%A9sum%C3%A9.pdf" || meta["rumbu-key"] != "generated" {
+	if _, meta, _ := hn.mem.Object(k); meta["rumbufs-filename"] != "r%C3%A9sum%C3%A9.pdf" || meta["rumbufs-key"] != "generated" {
 		t.Errorf("meta = %v", meta)
 	}
 	g := hn.obj(http.MethodGet, objBase+k, nil)
@@ -128,7 +128,7 @@ func TestCreateForm(t *testing.T) {
 
 	body, ct = formBody(t, formPart{name: "file", filename: "résumé.pdf", ctype: "application/pdf", value: "%PDF"})
 	k = hn.createdKey(hn.create("", body, "Content-Type", ct))
-	if _, meta, _ := hn.mem.Object(k); meta["rumbu-filename"] != "" {
+	if _, meta, _ := hn.mem.Object(k); meta["rumbufs-filename"] != "" {
 		t.Errorf("a pii object kept its filename: %v", meta)
 	}
 	if g := hn.obj(http.MethodGet, objBase+k, nil); g.Header.Get("Content-Disposition") != "attachment" {
@@ -154,8 +154,8 @@ func TestCreateFormErrors(t *testing.T) {
 		{"second file", two, twoCT, nil, 400, "multiple_files"},
 		{"fields too large", big, bigCT, nil, 413, "payload_too_large"},
 		{"no file", none, noneCT, nil, 400, "invalid_request"},
-		{"visibility header", ok, okCT, []string{"Rumbu-Visibility", "private"}, 400, "invalid_request"},
-		{"classification header", ok, okCT, []string{"Rumbu-Classification", "none"}, 400, "invalid_request"},
+		{"visibility header", ok, okCT, []string{"Rumbufs-Visibility", "private"}, 400, "invalid_request"},
+		{"classification header", ok, okCT, []string{"Rumbufs-Classification", "none"}, 400, "invalid_request"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -206,7 +206,7 @@ func TestCreateFormFieldPhaseTimeout408(t *testing.T) {
 func TestCreatePrefixChecks(t *testing.T) {
 	hn := newHarness(t)
 	hn.audit.Reset()
-	hn.wantProblem(hn.create("?prefix=.rumbu/", "x"), 403, "reserved_prefix")
+	hn.wantProblem(hn.create("?prefix=.rumbufs/", "x"), 403, "reserved_prefix")
 	if l := hn.onlyAudit(1)[0]; l["event"] != audit.EventPolicyDeny || l["reason"] != "reserved_prefix" {
 		t.Errorf("audit = %v", l)
 	}
@@ -257,7 +257,7 @@ func TestCreateLogsCarryNoKeyOrFilename(t *testing.T) {
 	if r.Status != 201 {
 		t.Fatal(r.Status, string(r.Body))
 	}
-	hn.create("?prefix=secret/", "x", "Rumbu-Visibility", "public")
+	hn.create("?prefix=secret/", "x", "Rumbufs-Visibility", "public")
 	for _, s := range []string{hn.logs.String(), hn.audit.String()} {
 		if strings.Contains(s, "secret/") || strings.Contains(s, "secret-name") {
 			t.Errorf("a raw prefix or filename leaked:\n%s", s)

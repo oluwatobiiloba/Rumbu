@@ -15,10 +15,10 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbu/internal/auth"
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
-	"github.com/oluwatobiiloba/rumbu/internal/token"
+	"github.com/oluwatobiiloba/rumbufs/internal/auth"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/token"
 )
 
 // pipeListener hands out the server ends of in-memory connections, so that a
@@ -97,7 +97,7 @@ func onWire(t *testing.T, f func(t *testing.T, hn *harness, st *streams, dial fu
 		hn := newHarness(t) // directHarness has a real listener, which a bubble cannot wait for.
 		hn.entries[0].Scopes = append(hn.entries[0].Scopes, auth.AccessWrite)
 		hn.rebuild()
-		hn.mem.PutRaw("pub", make([]byte, 1<<20), map[string]string{"rumbu-v": "1", "rumbu-visibility": "public", "rumbu-id": accID})
+		hn.mem.PutRaw("pub", make([]byte, 1<<20), map[string]string{"rumbufs-v": "1", "rumbufs-visibility": "public", "rumbufs-id": accID})
 		st := &streams{Backend: hn.mem}
 		hn.deps.Stores["files"] = st
 		l := &pipeListener{conns: make(chan net.Conn), done: make(chan struct{})}

@@ -10,13 +10,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbu/internal/access"
-	"github.com/oluwatobiiloba/rumbu/internal/audit"
-	"github.com/oluwatobiiloba/rumbu/internal/auth"
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/backend/memfake"
-	"github.com/oluwatobiiloba/rumbu/internal/token"
-	"github.com/oluwatobiiloba/rumbu/internal/transfer"
+	"github.com/oluwatobiiloba/rumbufs/internal/access"
+	"github.com/oluwatobiiloba/rumbufs/internal/audit"
+	"github.com/oluwatobiiloba/rumbufs/internal/auth"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend/memfake"
+	"github.com/oluwatobiiloba/rumbufs/internal/token"
+	"github.com/oluwatobiiloba/rumbufs/internal/transfer"
 )
 
 // presigned is the answer of presignPut.
@@ -109,8 +109,8 @@ func TestPresignPut(t *testing.T) {
 	c := hn.directClaims(p)
 	want := map[string]string{
 		"content-type": "image/png", "if-none-match": "*",
-		"x-amz-meta-rumbu-v": "1", "x-amz-meta-rumbu-visibility": "private", "x-amz-meta-rumbu-classification": "internal",
-		"x-amz-meta-rumbu-id": c.ObjectID,
+		"x-amz-meta-rumbufs-v": "1", "x-amz-meta-rumbufs-visibility": "private", "x-amz-meta-rumbufs-classification": "internal",
+		"x-amz-meta-rumbufs-id": c.ObjectID,
 	}
 	if p.Method != "PUT" || fmt.Sprint(p.Headers) != fmt.Sprint(want) {
 		t.Errorf("method %s, headers %v, want %v", p.Method, p.Headers, want)
@@ -131,7 +131,7 @@ func TestPresignPut(t *testing.T) {
 	if status := hn.send(p, "hello"); status != 200 {
 		t.Fatalf("the signed PUT = %d", status)
 	}
-	if _, meta, _ := hn.mem.Object("img/a.png"); meta["rumbu-visibility"] != "private" || meta["rumbu-classification"] != "internal" {
+	if _, meta, _ := hn.mem.Object("img/a.png"); meta["rumbufs-visibility"] != "private" || meta["rumbufs-classification"] != "internal" {
 		t.Errorf("stored metadata = %v", meta)
 	}
 }
@@ -143,7 +143,7 @@ func TestPresignPutBare(t *testing.T) {
 	hn.mem.Serve(t)
 	p := hn.direct("a")
 	c := hn.directClaims(p)
-	if p.Headers["content-type"] != "application/octet-stream" || p.Headers["x-amz-meta-rumbu-classification"] != "" {
+	if p.Headers["content-type"] != "application/octet-stream" || p.Headers["x-amz-meta-rumbufs-classification"] != "" {
 		t.Errorf("headers = %v", p.Headers)
 	}
 	if c.Class != backend.ClassUnset || c.Visibility != backend.Private || c.SizeSet || c.Types != nil || c.BoundMeta != "" || c.Lifetime() != 15*time.Minute {
@@ -199,7 +199,7 @@ func TestPresignPutRefusals(t *testing.T) {
 	}{
 		{"scope", `{"key":"a"}`, readOnly, 403, "scope_missing", "policy.deny"},
 		{"outside the prefix", `{"key":"other/a"}`, docs, 403, "prefix_not_allowed", "policy.deny"},
-		{"reserved", `{"key":".rumbu/x"}`, "", 403, "reserved_prefix", "policy.deny"},
+		{"reserved", `{"key":".rumbufs/x"}`, "", 403, "reserved_prefix", "policy.deny"},
 		{"no key", `{}`, "", 400, "invalid_key", ""},
 		{"folder", `{"key":"docs/"}`, "", 400, "invalid_key", ""},
 		{"bad visibility", `{"key":"a","visibility":"Public"}`, "", 400, "invalid_request", ""},
@@ -263,8 +263,8 @@ func TestPresignPutDefaultVisibility(t *testing.T) {
 	)
 	for k, want := range map[string]backend.Visibility{"pub/a": backend.Public, "pub/kyc/a": backend.Private, "a": backend.Private} {
 		p := hn.direct(k)
-		if got := hn.directClaims(p).Visibility; got != want || p.Headers["x-amz-meta-rumbu-visibility"] != "private" {
-			t.Errorf("%s: token says %v, want %v; stamp %q", k, got, want, p.Headers["x-amz-meta-rumbu-visibility"])
+		if got := hn.directClaims(p).Visibility; got != want || p.Headers["x-amz-meta-rumbufs-visibility"] != "private" {
+			t.Errorf("%s: token says %v, want %v; stamp %q", k, got, want, p.Headers["x-amz-meta-rumbufs-visibility"])
 		}
 	}
 	if got := hn.directClaims(hn.direct("pub/a", `"visibility":"private"`)).Visibility; got != backend.Private {
@@ -365,7 +365,7 @@ func TestReusableUploadURLs(t *testing.T) {
 // use, so a file can be traced to the API key that allowed it.
 func TestMintNamesItsToken(t *testing.T) {
 	hn := directHarness(t)
-	if r := hn.put("dl", "x", "Rumbu-Classification", "none"); r.Status != 201 {
+	if r := hn.put("dl", "x", "Rumbufs-Classification", "none"); r.Status != 201 {
 		t.Fatal(r.Status)
 	}
 	for name, run := range map[string]func() resp{
@@ -434,7 +434,7 @@ func TestPresignPutLifetime(t *testing.T) {
 
 func TestPresignBackendFailures(t *testing.T) {
 	hn := newHarness(t)
-	hn.put("pub", "x", "Rumbu-Classification", "none")
+	hn.put("pub", "x", "Rumbufs-Classification", "none")
 	for _, tc := range []struct{ op, route, body, event string }{
 		{"Head", "presign/put", `{"key":"a"}`, audit.EventTokenMint},
 		{"PresignPut", "presign/put", `{"key":"a"}`, audit.EventTokenMint},
@@ -456,8 +456,8 @@ func TestPresignBackendFailures(t *testing.T) {
 func TestPresignGet(t *testing.T) {
 	hn := newHarness(t)
 	hn.mem.Serve(t)
-	hn.put("img/a.png", "0123456789", "Rumbu-Classification", "none", "Content-Type", "image/png")
-	hn.put("a.html", "<html>", "Rumbu-Classification", "none", "Content-Type", "text/html")
+	hn.put("img/a.png", "0123456789", "Rumbufs-Classification", "none", "Content-Type", "image/png")
+	hn.put("a.html", "<html>", "Rumbufs-Classification", "none", "Content-Type", "text/html")
 	hn.audit.Reset()
 	before := time.Now()
 	r := hn.post("presign/get", `{"key":"img/a.png","ttl_seconds":60}`)
@@ -497,7 +497,7 @@ func TestPresignGetRefusals(t *testing.T) {
 		access.Rule{Match: "team/**", Class: backend.ClassInternal},
 	)
 	for _, c := range []string{"none", "internal", "pii", "sensitive"} {
-		hn.put("c/"+c, "x", "Rumbu-Classification", c)
+		hn.put("c/"+c, "x", "Rumbufs-Classification", c)
 	}
 	hn.put("derived", "x")
 	writeOnly := hn.addKey([]auth.Scope{auth.ObjectsWrite})
@@ -511,7 +511,7 @@ func TestPresignGetRefusals(t *testing.T) {
 	}{
 		{"scope", `{"key":"c/none"}`, writeOnly, 403, "scope_missing", 0, true},
 		{"outside the prefix", `{"key":"c/none"}`, docs, 403, "prefix_not_allowed", 0, true},
-		{"reserved", `{"key":".rumbu/x"}`, "", 403, "reserved_prefix", 0, true},
+		{"reserved", `{"key":".rumbufs/x"}`, "", 403, "reserved_prefix", 0, true},
 		{"ttl zero", `{"key":"c/none","ttl_seconds":0}`, "", 400, "invalid_request", 0, false},
 		{"no disposition member", `{"key":"c/none","disposition":"inline"}`, "", 400, "invalid_request", 0, false},
 		{"presign_direct false", `{"key":"nodirect/a"}`, "", 409, "presign_not_allowed", 0, true},
@@ -548,7 +548,7 @@ func TestPresignGetRefusals(t *testing.T) {
 	hn.wantProblem(hn.obj(http.MethodPost, "/v1/stores/files/presign/get", []byte(`{"key":"a"}`), "Content-Type", "text/plain"), 415, "unsupported_media_type")
 	hn.wantProblem(hn.post("presign/get", `{"key":"`+strings.Repeat("a", 17<<10)+`"}`), 413, "payload_too_large")
 	hn.useCaps(func(c *backend.Capabilities) { c.Presign = false })
-	hn.put("c/none", "x", "Rumbu-Classification", "none")
+	hn.put("c/none", "x", "Rumbufs-Classification", "none")
 	hn.audit.Reset()
 	hn.wantProblem(hn.post("presign/get", `{"key":"c/none"}`), 501, "capability_not_supported")
 	if l := hn.onlyAudit(1)[0]; l["event"] != audit.EventURLMint || l["outcome"] != "error" {

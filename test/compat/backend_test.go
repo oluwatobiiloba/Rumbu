@@ -16,10 +16,10 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/backend/backendtest"
-	s3drv "github.com/oluwatobiiloba/rumbu/internal/backend/s3"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend/backendtest"
+	s3drv "github.com/oluwatobiiloba/rumbufs/internal/backend/s3"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
 )
 
 func newDriver(t *testing.T, target string) *s3drv.Driver {
@@ -55,7 +55,7 @@ func TestBackendConformance(t *testing.T) {
 			for _, c := range backendtest.Cases() {
 				t.Run(c.Name, func(t *testing.T) {
 					rec(t, target, c.Name, c.Capability)
-					backendtest.RunCaseIn(t, c, os.Getenv("RUMBU_COMPAT_RUN_PREFIX"), func(t *testing.T) backend.Backend { return newDriver(t, target) })
+					backendtest.RunCaseIn(t, c, os.Getenv("RUMBUFS_COMPAT_RUN_PREFIX"), func(t *testing.T) backend.Backend { return newDriver(t, target) })
 				})
 			}
 		})
@@ -107,7 +107,7 @@ func TestBackendAbortMultipartLeavesNoUpload(t *testing.T) {
 }
 
 // TestBackendEmptyMetadataValue records, without asserting, how each backend
-// treats the empty rumbu-id value that backend.Meta.Encode writes.
+// treats the empty rumbufs-id value that backend.Meta.Encode writes.
 func TestBackendEmptyMetadataValue(t *testing.T) {
 	for _, target := range targetList(t) {
 		t.Run(target, func(t *testing.T) {
@@ -122,11 +122,11 @@ func TestBackendEmptyMetadataValue(t *testing.T) {
 				Metadata: backend.Meta{Visibility: backend.Private}.Encode(),
 			})
 			if err != nil {
-				t.Logf("OBSERVED %s: empty rumbu-id rejected: %v", target, err)
+				t.Logf("OBSERVED %s: empty rumbufs-id rejected: %v", target, err)
 				return
 			}
-			id, present := info.Metadata["rumbu-id"]
-			t.Logf("OBSERVED %s: empty rumbu-id accepted; read back present=%v value=%q", target, present, id)
+			id, present := info.Metadata["rumbufs-id"]
+			t.Logf("OBSERVED %s: empty rumbufs-id accepted; read back present=%v value=%q", target, present, id)
 		})
 	}
 }
@@ -138,7 +138,7 @@ func TestS4BKeyRoundTrip(t *testing.T) {
 	keysFor := func(base string) []string {
 		fill := 1024 - len(base)
 		return []string{"a//b", "/a", "a%2Fb", strings.Repeat("a", fill), strings.Repeat("é", fill/2) + strings.Repeat("a", fill%2), "café",
-			".rumbu/x", "a/", "...", ".a", "a..b", ".rumbu", "%2E"}
+			".rumbufs/x", "a/", "...", ".a", "a..b", ".rumbufs", "%2E"}
 	}
 	// Garage (LMDB, 511-byte keys) and SeaweedFS (255-byte path segments)
 	// refuse the two 1,024-byte keys. Their outcome is recorded, not asserted;
@@ -223,7 +223,7 @@ func TestS4BKeyRoundTrip(t *testing.T) {
 }
 
 // TestS4BNFCvsNFDObservation records, without asserting, whether a backend
-// keeps NFC and NFD "café" as two objects. Rumbu itself refuses NFD. It is
+// keeps NFC and NFD "café" as two objects. RumbuFS itself refuses NFD. It is
 // reported as S4-NFC.
 func TestS4BNFCvsNFDObservation(t *testing.T) {
 	for _, target := range targetList(t) {

@@ -9,8 +9,8 @@ download store string
 header v4.local.
 mode direct
 mode intake
-purpose rumbu/download/v1
-purpose rumbu/upload/v1
+purpose rumbufs/download/v1
+purpose rumbufs/upload/v1
 upload bound_meta string optional
 upload cls *string optional
 upload exp time.Time

@@ -24,7 +24,7 @@ func TestRunDispatch(t *testing.T) {
 		if code := run(ctx, []string{"version"}, nil, &out, &errOut); code != 0 {
 			t.Fatalf("exit %d", code)
 		}
-		if got, want := out.String(), "rumbu dev\n"; got != want {
+		if got, want := out.String(), "rumbufs dev\n"; got != want {
 			t.Fatalf("got %q want %q", got, want)
 		}
 	})
@@ -33,7 +33,7 @@ func TestRunDispatch(t *testing.T) {
 		if code := run(ctx, args, nil, &out, &errOut); code != 2 {
 			t.Fatalf("%v: exit %d, want 2", args, code)
 		}
-		if !strings.Contains(errOut.String(), "usage: rumbu") || out.Len() != 0 {
+		if !strings.Contains(errOut.String(), "usage: rumbufs") || out.Len() != 0 {
 			t.Fatalf("%v: stderr %q stdout %q", args, errOut.String(), out.String())
 		}
 	}

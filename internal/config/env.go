@@ -27,7 +27,7 @@ func NameFromEnv(env string) (string, error) {
 	return n, nil
 }
 
-const envPrefix = "RUMBU_"
+const envPrefix = "RUMBUFS_"
 
 // resolved is one set variable matched to a field.
 type resolved struct {
@@ -39,7 +39,7 @@ type resolved struct {
 	isFile bool
 }
 
-// resolve matches a variable (with the RUMBU_ prefix) to a field.
+// resolve matches a variable (with the RUMBUFS_ prefix) to a field.
 func resolve(env string) (*field, string, bool, bool) {
 	rest := strings.TrimPrefix(env, envPrefix)
 	if f, name, ok := lookup(rest); ok {

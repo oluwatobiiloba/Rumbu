@@ -4,11 +4,11 @@ import (
 	"bytes"
 	"testing"
 
-	"github.com/oluwatobiiloba/rumbu/internal/frozen"
+	"github.com/oluwatobiiloba/rumbufs/internal/frozen"
 )
 
 // TestFrozenHMAC holds the redacted form of keys: with the same
-// RUMBU_LOG_HMAC_KEY, a later version must give an object the same value, or
+// RUMBUFS_LOG_HMAC_KEY, a later version must give an object the same value, or
 // archived audit logs no longer match new ones.
 func TestFrozenHMAC(t *testing.T) {
 	Init(bytes.Repeat([]byte{7}, 32))

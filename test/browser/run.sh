@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Runs the browser tests of cmd/rumbu in a pinned headless Chrome. They need no
-# container and no storage: Rumbu runs on its in-memory store.
+# Runs the browser tests of cmd/rumbufs in a pinned headless Chrome. They need no
+# container and no storage: RumbuFS runs on its in-memory store.
 #
 #   test/browser/run.sh                              fetches the pinned build once
-#   RUMBU_BROWSER=/path/to/chrome test/browser/run.sh   uses that browser
+#   RUMBUFS_BROWSER=/path/to/chrome test/browser/run.sh   uses that browser
 #
 # To move the pin, take a version from
 # https://googlechromelabs.github.io/chrome-for-testing/ and its four checksums.
@@ -19,9 +19,9 @@ case "$(uname -s)-$(uname -m)" in
   *) platform= sum= ;;
 esac
 
-if [ -z "${RUMBU_BROWSER:-}" ]; then
+if [ -z "${RUMBUFS_BROWSER:-}" ]; then
   if [ -z "$platform" ]; then
-    echo "run.sh: no pinned browser for this system; set RUMBU_BROWSER" >&2
+    echo "run.sh: no pinned browser for this system; set RUMBUFS_BROWSER" >&2
     exit 2
   fi
   dir=$PWD/test/browser/.cache/$VERSION
@@ -38,7 +38,7 @@ if [ -z "${RUMBU_BROWSER:-}" ]; then
     unzip -q -o "$dir/$name.zip" -d "$dir"
     rm -f "$dir/$name.zip"
   fi
-  export RUMBU_BROWSER=$dir/$name/chrome-headless-shell
+  export RUMBUFS_BROWSER=$dir/$name/chrome-headless-shell
 fi
 
-go test -tags browser -race -count=1 -v -run '^TestBrowser' ./cmd/rumbu
+go test -tags browser -race -count=1 -v -run '^TestBrowser' ./cmd/rumbufs

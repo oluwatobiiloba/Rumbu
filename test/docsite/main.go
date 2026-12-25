@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	repoURL = "https://github.com/oluwatobiiloba/rumbu"
+	repoURL = "https://github.com/oluwatobiiloba/rumbufs"
 	spec    = "api/openapi.yaml" // shown as apiPage on the site
 	apiPage = "api.html"
 	mermaid = "mermaid.min.js"

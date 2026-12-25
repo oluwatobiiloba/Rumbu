@@ -32,44 +32,44 @@ func NewMetrics() *Metrics {
 	m := &Metrics{
 		Registry: prometheus.NewRegistry(),
 		HTTPRequests: prometheus.NewCounterVec(prometheus.CounterOpts{
-			Name: "rumbu_http_requests_total", Help: "HTTP requests by route, method and status.",
+			Name: "rumbufs_http_requests_total", Help: "HTTP requests by route, method and status.",
 		}, []string{"route", "method", "status"}),
 		HTTPDuration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
-			Name: "rumbu_http_request_duration_seconds", Help: "HTTP request duration by route and method.",
+			Name: "rumbufs_http_request_duration_seconds", Help: "HTTP request duration by route and method.",
 			Buckets: prometheus.DefBuckets,
 		}, []string{"route", "method"}),
 		BackendRequests: prometheus.NewCounterVec(prometheus.CounterOpts{
-			Name: "rumbu_backend_requests_total", Help: "Backend requests by store, operation and result.",
+			Name: "rumbufs_backend_requests_total", Help: "Backend requests by store, operation and result.",
 		}, []string{"store", "op", "result"}),
 		StoreDegraded: prometheus.NewGaugeVec(prometheus.GaugeOpts{
-			Name: "rumbu_store_degraded", Help: "1 when a store is degraded, else 0.",
+			Name: "rumbufs_store_degraded", Help: "1 when a store is degraded, else 0.",
 		}, []string{"store"}),
 		BufferInUse: prometheus.NewGauge(prometheus.GaugeOpts{
-			Name: "rumbu_upload_buffer_bytes_in_use", Help: "Upload buffer bytes currently in use.",
+			Name: "rumbufs_upload_buffer_bytes_in_use", Help: "Upload buffer bytes currently in use.",
 		}),
 		BudgetExhausted: prometheus.NewCounter(prometheus.CounterOpts{
-			Name: "rumbu_upload_budget_exhausted_total", Help: "Uploads refused because the buffer budget was exhausted.",
+			Name: "rumbufs_upload_budget_exhausted_total", Help: "Uploads refused because the buffer budget was exhausted.",
 		}),
 		UploadsInFlight: prometheus.NewGauge(prometheus.GaugeOpts{
-			Name: "rumbu_uploads_in_flight", Help: "Uploads currently in flight.",
+			Name: "rumbufs_uploads_in_flight", Help: "Uploads currently in flight.",
 		}),
 		UploadsAborted: prometheus.NewCounterVec(prometheus.CounterOpts{
-			Name: "rumbu_uploads_aborted_total", Help: "Uploads aborted, by reason.",
+			Name: "rumbufs_uploads_aborted_total", Help: "Uploads aborted, by reason.",
 		}, []string{"reason"}),
 		RouteTimeouts: prometheus.NewCounterVec(prometheus.CounterOpts{
-			Name: "rumbu_route_timeouts_total", Help: "Requests ended by their route timeout, by OpenAPI operationId.",
+			Name: "rumbufs_route_timeouts_total", Help: "Requests ended by their route timeout, by OpenAPI operationId.",
 		}, []string{"route"}),
 		ListGuardTrips: prometheus.NewCounterVec(prometheus.CounterOpts{
-			Name: "rumbu_list_guard_trips_total", Help: "Provider list walks stopped by a guard, by store and guard.",
+			Name: "rumbufs_list_guard_trips_total", Help: "Provider list walks stopped by a guard, by store and guard.",
 		}, []string{"store", "guard"}),
 		ListOmittedKeys: prometheus.NewCounterVec(prometheus.CounterOpts{
-			Name: "rumbu_list_omitted_keys_total", Help: "Listed keys and folders left out, by store and reason.",
+			Name: "rumbufs_list_omitted_keys_total", Help: "Listed keys and folders left out, by store and reason.",
 		}, []string{"store", "reason"}),
 		PublicNegativeHits: prometheus.NewCounter(prometheus.CounterOpts{
-			Name: "rumbu_public_negative_cache_hits_total", Help: "Public requests answered 404 from the negative cache.",
+			Name: "rumbufs_public_negative_cache_hits_total", Help: "Public requests answered 404 from the negative cache.",
 		}),
 		SweptUploads: prometheus.NewCounterVec(prometheus.CounterOpts{
-			Name: "rumbu_sweeper_uploads_total", Help: "Old multipart uploads the sweeper met, by store and result (aborted, failed, skipped).",
+			Name: "rumbufs_sweeper_uploads_total", Help: "Old multipart uploads the sweeper met, by store and result (aborted, failed, skipped).",
 		}, []string{"store", "result"}),
 	}
 	m.Registry.MustRegister(
@@ -79,7 +79,7 @@ func NewMetrics() *Metrics {
 		m.BufferInUse, m.BudgetExhausted, m.UploadsInFlight, m.UploadsAborted,
 		m.RouteTimeouts, m.ListGuardTrips, m.ListOmittedKeys, m.PublicNegativeHits, m.SweptUploads,
 		prometheus.NewGaugeFunc(prometheus.GaugeOpts{
-			Name: "rumbu_process_max_rss_bytes", Help: "Peak resident set size of the process in bytes.",
+			Name: "rumbufs_process_max_rss_bytes", Help: "Peak resident set size of the process in bytes.",
 		}, func() float64 { return float64(MaxRSSBytes()) }),
 	)
 	return m

@@ -14,11 +14,11 @@ import (
 	"testing/iotest"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbu/internal/audit"
-	"github.com/oluwatobiiloba/rumbu/internal/auth"
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/backend/memfake"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/audit"
+	"github.com/oluwatobiiloba/rumbufs/internal/auth"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend/memfake"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
 )
 
 // store swaps the backend of the store "files".
@@ -298,7 +298,7 @@ func TestCheckOrderOfTwoFaults(t *testing.T) {
 		{"store, body", http.MethodPost, "/v1/stores/none/copy", "{", docs, 404, "not_found"},
 		{"body, prefix", http.MethodPost, v1 + "copy", `{"source_key":"kyc/a","destination_key":"kyc/b"`, docs, 400, "invalid_request"},
 		{"key, prefix", http.MethodGet, v1 + "objects/kyc/%00", "", docs, 400, "invalid_key"},
-		{"reserved, prefix", http.MethodGet, v1 + "objects/.rumbu/a", "", docs, 403, "reserved_prefix"},
+		{"reserved, prefix", http.MethodGet, v1 + "objects/.rumbufs/a", "", docs, 403, "reserved_prefix"},
 		{"prefix, store down", http.MethodGet, v1 + "objects/kyc/a", "", docs, 403, "prefix_not_allowed"},
 		{"prefix, parameter", http.MethodGet, v1 + "objects?prefix=kyc/&limit=0", "", docs, 403, "prefix_not_allowed"},
 		{"parameter, cursor", http.MethodGet, v1 + "objects?prefix=docs/&limit=0&cursor=x", "", docs, 400, "invalid_request"},
@@ -358,7 +358,7 @@ func TestCopyRouteTimeout(t *testing.T) {
 				t.Errorf("audit = %v", l)
 			}
 			_, mb := hn.serve(http.MethodGet, "/metrics", "", "192.0.2.10:4000")
-			if !strings.Contains(string(mb), `rumbu_route_timeouts_total{route="`+op+`Object"} 1`) {
+			if !strings.Contains(string(mb), `rumbufs_route_timeouts_total{route="`+op+`Object"} 1`) {
 				t.Errorf("metric missing: %s", grepLines(string(mb), "route_timeouts"))
 			}
 			if _, _, ok := hn.mem.Object("a"); !ok {

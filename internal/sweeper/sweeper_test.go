@@ -13,10 +13,10 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbu/internal/audit"
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/backend/memfake"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/audit"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend/memfake"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
 )
 
 func TestMain(m *testing.M) {
@@ -288,7 +288,7 @@ func TestSweepGivesUp(t *testing.T) {
 	})
 }
 
-// TestSweepPassesStuckUploads: uploads that Rumbu may not abort do not hide the
+// TestSweepPassesStuckUploads: uploads that RumbuFS may not abort do not hide the
 // ones behind them, and are tried again later.
 func TestSweepPassesStuckUploads(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -365,7 +365,7 @@ func (l *listed) ListMultipartUploads(context.Context, backend.ListUploadsOption
 	return l.page, nil
 }
 
-// TestSweepSkips: an upload with no date is not old, and one whose key Rumbu
+// TestSweepSkips: an upload with no date is not old, and one whose key RumbuFS
 // cannot name is left to its owner.
 func TestSweepSkips(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

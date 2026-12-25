@@ -23,7 +23,7 @@ What S4 showed:
 
    The `/access/*` route behaved identically to `/objects/*` over the corpus (S4, "Other facts"; case S4-K10). Only GET was exercised there. The access path also takes `GET`, which returns one object's access state (R36).
 
-   **Generated-key create (design call, fix round 1):** `POST /v1/stores/{store}/objects` with the target prefix in the `prefix` query parameter (for example `?prefix=avatars/`; empty or absent means the store root). Rumbu stores the body under `<prefix><UUIDv7>` and returns the key ([ADR 0001](0001-classification-defaults-and-public-pii.md) section 6). The route has no key portion, so there is no trailing-slash key; `prefix` is a prefix-form value ([ADR 0008](0008-key-grammar.md)), and a `prefix` under `.rumbu/` is `403 reserved_prefix`.
+   **Generated-key create (design call, fix round 1):** `POST /v1/stores/{store}/objects` with the target prefix in the `prefix` query parameter (for example `?prefix=avatars/`; empty or absent means the store root). RumbuFS stores the body under `<prefix><UUIDv7>` and returns the key ([ADR 0001](0001-classification-defaults-and-public-pii.md) section 6). The route has no key portion, so there is no trailing-slash key; `prefix` is a prefix-form value ([ADR 0008](0008-key-grammar.md)), and a `prefix` under `.rumbufs/` is `403 reserved_prefix`.
 2. **The key travels in the path.** `?key=` is **not** part of the v1 API (design call). S4 recommended `?key=` only for the exact keys `.` and `..` (S4, conclusion 5). Under [ADR 0008](0008-key-grammar.md) those keys, and the empty key, are invalid on every provider, so the only damage S4 found outside nginx variant B no longer has a valid key to carry. Dropping `?key=` leaves one way to address an object. If a later client or proxy is found to mangle a valid key, add `?key=` then. S4 shows the query form survived every target for the whole corpus (S4, TS client table), which is why it is a cheap fallback.
 3. **Public route is `/p/{store}/{key}`** (design call). It uses the same key rules as the API.
 4. **Signed download is `/v1/d/{token}`** (design call). The key never appears in the URL; the token is the encrypted token specified in the signed-URL work (Task 14).
@@ -61,7 +61,7 @@ S4's cells labelled "404 (left route)" and "400 (nginx)" are relabels of raw ERR
 ## Consequences
 
 - One addressing form keeps the OpenAPI document and generated clients simple. The client always sends E2, which the server accepts.
-- Rumbu cannot protect a deployment that puts a path-rewriting proxy in front of it. The docs must carry the nginx rule, and a deployment test should fail on any rewriting proxy.
+- RumbuFS cannot protect a deployment that puts a path-rewriting proxy in front of it. The docs must carry the nginx rule, and a deployment test should fail on any rewriting proxy.
 - `/p/` and `/v1/d/` are new permanent routes. Issues with the signed token format belong to Task 14's records, not here.
 
 ## Alternatives

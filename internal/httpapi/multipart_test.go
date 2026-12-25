@@ -11,13 +11,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbu/internal/access"
-	"github.com/oluwatobiiloba/rumbu/internal/audit"
-	"github.com/oluwatobiiloba/rumbu/internal/auth"
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
-	"github.com/oluwatobiiloba/rumbu/internal/token"
-	"github.com/oluwatobiiloba/rumbu/internal/transfer"
+	"github.com/oluwatobiiloba/rumbufs/internal/access"
+	"github.com/oluwatobiiloba/rumbufs/internal/audit"
+	"github.com/oluwatobiiloba/rumbufs/internal/auth"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/token"
+	"github.com/oluwatobiiloba/rumbufs/internal/transfer"
 )
 
 const mib = 1 << 20
@@ -470,7 +470,7 @@ func TestCompleteMultipart(t *testing.T) {
 			if out["key"] != "v/a" || out["size"] != float64(len(twoParts)) || out["object_id"] != c.ObjectID || out["content_type"] != "text/plain" {
 				t.Errorf("answer = %s", r.Body)
 			}
-			if data, meta, ok := hn.mem.Object("v/a"); !ok || string(data) != twoParts || meta["rumbu-visibility"] != visibility {
+			if data, meta, ok := hn.mem.Object("v/a"); !ok || string(data) != twoParts || meta["rumbufs-visibility"] != visibility {
 				t.Errorf("stored %v, %d bytes, %v", ok, len(data), meta)
 			}
 			hn.wantOpen(0)
@@ -590,7 +590,7 @@ func TestCompleteMultipartWrongParts(t *testing.T) {
 	}
 }
 
-// TestCompleteMultipartForeignObject: Rumbu joins the parts itself, so it can
+// TestCompleteMultipartForeignObject: RumbuFS joins the parts itself, so it can
 // see another writer's object first, on any store.
 func TestCompleteMultipartForeignObject(t *testing.T) {
 	for _, conditional := range []bool{true, false} {
@@ -644,7 +644,7 @@ func TestCompleteMultipartLostRace(t *testing.T) {
 	}
 }
 
-// TestCompleteMultipartAnswerLost: the parts were joined and Rumbu did not see
+// TestCompleteMultipartAnswerLost: the parts were joined and RumbuFS did not see
 // it. The object at the key tells.
 func TestCompleteMultipartAnswerLost(t *testing.T) {
 	for _, kind := range []error{backend.ErrNoSuchUpload, backend.ErrPreconditionFailed, backend.ErrUnverified} {
@@ -869,7 +869,7 @@ func TestMultipartNeverLogged(t *testing.T) {
 	}
 }
 
-// TestVanishedUpload: the store dropped an upload that Rumbu was writing. The
+// TestVanishedUpload: the store dropped an upload that RumbuFS was writing. The
 // client may try again, so it is not an internal error.
 func TestVanishedUpload(t *testing.T) {
 	hn := newHarness(t)

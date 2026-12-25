@@ -6,10 +6,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
 )
 
-const policyUsage = "usage: rumbu policy explain [--config <path>] [--generated] [--] <store> <key>\n"
+const policyUsage = "usage: rumbufs policy explain [--config <path>] [--generated] [--] <store> <key>\n"
 
 // parsePolicyExplainArgs accepts --config <path> or --config=<path>,
 // --generated, and exactly two names (store, key), in any order. After "--"
@@ -52,7 +52,7 @@ func parsePolicyExplainArgs(args []string) (cfgPath, store, rawKey string, gener
 	return cfgPath, names[0], names[1], generated, false, true
 }
 
-// policyCmd runs `rumbu policy`. Only `explain` exists.
+// policyCmd runs `rumbufs policy`. Only `explain` exists.
 func policyCmd(args, environ []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 || args[0] != "explain" {
 		_, _ = fmt.Fprint(stderr, policyUsage)
@@ -70,21 +70,21 @@ func policyCmd(args, environ []string, stdout, stderr io.Writer) int {
 	// The messages never carry the key: it may be a secret path.
 	k, err := key.Parse(rawKey)
 	if err != nil {
-		_, _ = fmt.Fprintln(stderr, "rumbu: invalid key")
+		_, _ = fmt.Fprintln(stderr, "rumbufs: invalid key")
 		return exitUsage
 	}
 	if k.IsReserved() {
-		_, _ = fmt.Fprintln(stderr, "rumbu: reserved key")
+		_, _ = fmt.Fprintln(stderr, "rumbufs: reserved key")
 		return exitUsage
 	}
 	cfg, err := loadConfig(cfgPath, environ)
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "rumbu: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "rumbufs: %v\n", err)
 		return exitFailure
 	}
 	sc, found := cfg.Stores[store]
 	if !found {
-		_, _ = fmt.Fprintln(stderr, "rumbu: unknown store")
+		_, _ = fmt.Fprintln(stderr, "rumbufs: unknown store")
 		return exitUsage
 	}
 	_, _ = fmt.Fprint(stdout, sc.Policy.Explain(k, generated))

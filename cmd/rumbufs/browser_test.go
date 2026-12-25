@@ -40,7 +40,7 @@ type site struct {
 	results  chan []browserCheck
 	done     chan struct{} // closed when the test ends, so no handler waits on.
 	// Beacons that a stored page sent because its script ran.
-	ranHere, ranOnRumbu atomic.Int64
+	ranHere, ranOnRumbuFS atomic.Int64
 }
 
 // storedPage is a web page that reports to s when its script runs.
@@ -66,7 +66,7 @@ func newSite(t *testing.T) *site {
 		if r.URL.Query().Get("from") == "here" {
 			s.ranHere.Add(1)
 		} else {
-			s.ranOnRumbu.Add(1)
+			s.ranOnRumbuFS.Add(1)
 		}
 	})
 	mux.HandleFunc("POST /uploaded", func(w http.ResponseWriter, r *http.Request) {
@@ -101,13 +101,13 @@ func newSite(t *testing.T) *site {
 func (s *site) visit(t *testing.T, job any, uploaded func(receipt map[string]any) any) {
 	t.Helper()
 	s.job <- job
-	bin := os.Getenv("RUMBU_BROWSER")
+	bin := os.Getenv("RUMBUFS_BROWSER")
 	if bin == "" {
-		t.Fatal("RUMBU_BROWSER must name a Chrome or Chromium binary. test/browser/run.sh fetches a pinned one")
+		t.Fatal("RUMBUFS_BROWSER must name a Chrome or Chromium binary. test/browser/run.sh fetches a pinned one")
 	}
 	// Not t.TempDir: a helper process of the browser can still write to its
 	// profile for a moment after the browser has exited.
-	profile, err := os.MkdirTemp("", "rumbu-browser-")
+	profile, err := os.MkdirTemp("", "rumbufs-browser-")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,8 +219,8 @@ func (n *node) inbox(t *testing.T) (files []map[string]any) {
 // changes the visibility or the class.
 func TestBrowser(t *testing.T) {
 	app := newSite(t)
-	n := startNode(t, "RUMBU_TOKENS__CORS_ORIGINS="+app.origin)
-	n.api(t, http.MethodPut, "/v1/stores/files/objects/page.html", "text/html", app.storedPage("rumbu"), http.StatusCreated)
+	n := startNode(t, "RUMBUFS_TOKENS__CORS_ORIGINS="+app.origin)
+	n.api(t, http.MethodPut, "/v1/stores/files/objects/page.html", "text/html", app.storedPage("rumbufs"), http.StatusCreated)
 	upload := n.uploadURL(t)
 	var opens map[string]string
 	app.visit(t, map[string]any{"upload": upload, "stored_page": n.downloadURL(t, "page.html")}, func(receipt map[string]any) any {
@@ -251,7 +251,7 @@ func TestBrowser(t *testing.T) {
 
 	eventually(t, "the frame on the page's own origin to run", func() bool { return app.ranHere.Load() == 1 })
 	time.Sleep(500 * time.Millisecond) // the other frame was opened first.
-	if app.ranOnRumbu.Load() != 0 {
+	if app.ranOnRumbuFS.Load() != 0 {
 		t.Error("a stored page ran in the browser")
 	}
 	files := n.inbox(t)
@@ -282,7 +282,7 @@ func TestBrowser(t *testing.T) {
 // TestBrowserOtherOrigin: a page whose origin is not on the list gets nothing.
 func TestBrowserOtherOrigin(t *testing.T) {
 	app, stranger := newSite(t), newSite(t)
-	n := startNode(t, "RUMBU_TOKENS__CORS_ORIGINS="+app.origin)
+	n := startNode(t, "RUMBUFS_TOKENS__CORS_ORIGINS="+app.origin)
 	n.api(t, http.MethodPut, "/v1/stores/files/objects/a.txt", "text/plain", "private", http.StatusCreated)
 	stranger.visit(t, map[string]any{"stranger": true, "upload": n.uploadURL(t), "download": n.downloadURL(t, "a.txt")}, nil)
 	if files := n.inbox(t); len(files) != 0 {

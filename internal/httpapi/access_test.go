@@ -8,12 +8,12 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/oluwatobiiloba/rumbu/internal/access"
-	"github.com/oluwatobiiloba/rumbu/internal/audit"
-	"github.com/oluwatobiiloba/rumbu/internal/auth"
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/backend/memfake"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/access"
+	"github.com/oluwatobiiloba/rumbufs/internal/audit"
+	"github.com/oluwatobiiloba/rumbufs/internal/auth"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend/memfake"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
 )
 
 const accessBase = "/v1/stores/files/access/"
@@ -37,7 +37,7 @@ func (hn *harness) accPatch(k, body string, hdr ...string) resp {
 }
 
 // seedAccess stores an object with foreign metadata, the six headers and the
-// given Rumbu names (nil for an unstamped one).
+// given RumbuFS names (nil for an unstamped one).
 func (hn *harness) seedAccess(k string, m *backend.Meta) {
 	hn.t.Helper()
 	md := map[string]string{"x-team": "a"}
@@ -105,10 +105,10 @@ func TestAccessPatchFlip(t *testing.T) {
 		t.Fatalf("PATCH = %d %s", r.Status, r.Body)
 	}
 	_, after, _ := hn.mem.Object("docs/a")
-	if after["rumbu-visibility"] != "public" || after["x-team"] != "a" {
+	if after["rumbufs-visibility"] != "public" || after["x-team"] != "a" {
 		t.Errorf("metadata = %v", after)
 	}
-	for _, n := range []string{"rumbu-id", "rumbu-key", "rumbu-v"} {
+	for _, n := range []string{"rumbufs-id", "rumbufs-key", "rumbufs-v"} {
 		if after[n] != before[n] || after[n] == "" {
 			t.Errorf("%s = %q, was %q", n, after[n], before[n])
 		}
@@ -153,7 +153,7 @@ func TestAccessPatch409s(t *testing.T) {
 			hn.audit.Reset()
 			hn.wantProblem(hn.accPatch("a", tc.body, "Authorization", authz), 409, tc.code)
 			hn.wantDeny(tc.code)
-			if _, after, _ := hn.mem.Object("a"); len(after) != len(before) || after["rumbu-visibility"] != before["rumbu-visibility"] {
+			if _, after, _ := hn.mem.Object("a"); len(after) != len(before) || after["rumbufs-visibility"] != before["rumbufs-visibility"] {
 				t.Errorf("metadata changed: %v", after)
 			}
 		})
@@ -334,7 +334,7 @@ func TestFlipFinishesAfterClientGone(t *testing.T) {
 	hn.seedAccess("a", &backend.Meta{Class: backend.ClassNone, ID: accID})
 	hn.audit.Reset()
 	hn.goneRequest(http.MethodPatch, accessBase+"a", `{"visibility":"public"}`, authz)
-	if _, meta, _ := hn.mem.Object("a"); meta["rumbu-visibility"] != "public" {
+	if _, meta, _ := hn.mem.Object("a"); meta["rumbufs-visibility"] != "public" {
 		t.Errorf("metadata = %v, want the flip to finish", meta)
 	}
 	hn.wantAccessLine("allow", "", "public", "none")

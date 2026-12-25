@@ -31,7 +31,7 @@ func (t Timeouts) withDefaults() Timeouts {
 var errRouteTimeout = errors.New("route timeout")
 
 // withTimeout bounds a route to d. route is the OpenAPI operationId: it labels
-// rumbu_route_timeouts_total, so it must never be a path.
+// rumbufs_route_timeouts_total, so it must never be a path.
 func (s *server) withTimeout(route string, d time.Duration) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -8,13 +8,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbu/internal/access"
-	"github.com/oluwatobiiloba/rumbu/internal/audit"
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/backend/memfake"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
-	"github.com/oluwatobiiloba/rumbu/internal/ratelimit"
-	"github.com/oluwatobiiloba/rumbu/internal/token"
+	"github.com/oluwatobiiloba/rumbufs/internal/access"
+	"github.com/oluwatobiiloba/rumbufs/internal/audit"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend/memfake"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/ratelimit"
+	"github.com/oluwatobiiloba/rumbufs/internal/token"
 )
 
 // redeem fetches a signed URL with no API key.
@@ -24,7 +24,7 @@ func (hn *harness) redeem(u string, hdr ...string) resp {
 }
 
 // wantAuthFail checks that the only audit line is auth.fail with reason, and
-// that the actor has an ID only when the token was Rumbu's own.
+// that the actor has an ID only when the token was RumbuFS's own.
 func (hn *harness) wantAuthFail(reason string, named bool) map[string]any {
 	hn.t.Helper()
 	l := hn.onlyAudit(1)[0]
@@ -71,7 +71,7 @@ func TestRedeemDownload(t *testing.T) {
 
 func TestRedeemRanges(t *testing.T) {
 	hn := newHarness(t)
-	hn.put("r", "0123456789", "Rumbu-Classification", "none")
+	hn.put("r", "0123456789", "Rumbufs-Classification", "none")
 	u, _ := hn.mintOK("r")
 	etag := hn.redeem(u).Header.Get("ETag")
 	for _, tc := range []struct {
@@ -118,7 +118,7 @@ func TestRedeemDisposition(t *testing.T) {
 		{"f", "text/html", "none", "inline", `attachment; filename="download"`},
 		{"g", "application/pdf", "none", "inline", `attachment; filename="download"`},
 	} {
-		hn.put(tc.name, "x", "Content-Type", tc.ct, "Rumbu-Classification", tc.class)
+		hn.put(tc.name, "x", "Content-Type", tc.ct, "Rumbufs-Classification", tc.class)
 		var m []string
 		if tc.disp != "" {
 			m = append(m, `"disposition":"`+tc.disp+`"`)
@@ -159,7 +159,7 @@ func TestRedeemEmptyObject(t *testing.T) {
 func TestRedeemAfterClassRaised(t *testing.T) {
 	hn := newHarness(t)
 	authz := hn.publicKey()
-	hn.put("a", "secret-body", "Rumbu-Classification", "none")
+	hn.put("a", "secret-body", "Rumbufs-Classification", "none")
 	long, _ := hn.mintOK("a", `"ttl_seconds":3600`)
 	short, _ := hn.mintOK("a", `"ttl_seconds":60`)
 	if r := hn.accPatch("a", `{"classification":"pii"}`, "Authorization", authz); r.Status != 200 {
@@ -183,7 +183,7 @@ func TestRedeemAfterClassRaised(t *testing.T) {
 
 func TestRedeemAfterRuleTightened(t *testing.T) {
 	hn := newHarness(t)
-	hn.put("a", "x", "Rumbu-Classification", "none")
+	hn.put("a", "x", "Rumbufs-Classification", "none")
 	u, _ := hn.mintOK("a", `"ttl_seconds":3600`)
 	hn.setRules(access.Rule{Match: "a", SignedURLMaxTTL: time.Hour})
 	if r := hn.redeem(u); r.Status != 200 {
@@ -296,12 +296,12 @@ func TestRedeemBackendFailures(t *testing.T) {
 }
 
 // TestTokenErrorsHTTP: each bad token gets its code before any backend call,
-// and a token Rumbu did not make is never told more than token_invalid or, for
+// and a token RumbuFS did not make is never told more than token_invalid or, for
 // an unknown key ID, token_revoked.
 func TestTokenErrorsHTTP(t *testing.T) {
 	hn := newHarness(t)
 	move := hn.fixClock()
-	hn.put("a", "x", "Rumbu-Classification", "none")
+	hn.put("a", "x", "Rumbufs-Classification", "none")
 	good, _ := hn.mintOK("a", `"ttl_seconds":60`)
 	dl := func(r *token.Ring, store, k string) string {
 		s, _, err := r.MintDownload(token.Download{Store: store, Key: mustKey(t, k), Class: backend.ClassNone}, time.Minute)
@@ -316,7 +316,7 @@ func TestTokenErrorsHTTP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reserved, folder, unknown := dl(hn.tokens.Ring, "files", ".rumbu/x"), dl(hn.tokens.Ring, "files", "docs/"), dl(hn.tokens.Ring, "closed", "a")
+	reserved, folder, unknown := dl(hn.tokens.Ring, "files", ".rumbufs/x"), dl(hn.tokens.Ring, "files", "docs/"), dl(hn.tokens.Ring, "closed", "a")
 	forged, removed := dl(otherSecret, "files", "a"), dl(otherID, "files", "a")
 	body := strings.TrimPrefix(good, "/v1/d/v4.local.")
 	for _, tc := range []struct {
@@ -355,7 +355,7 @@ func TestTokenErrorsHTTP(t *testing.T) {
 // refuse get the same body.
 func TestTokenInvalidIsOneAnswer(t *testing.T) {
 	hn := newHarness(t)
-	hn.put("a", "x", "Rumbu-Classification", "none")
+	hn.put("a", "x", "Rumbufs-Classification", "none")
 	u, _ := hn.mintOK("a", `"ttl_seconds":3600`)
 	hn.setRules(access.Rule{Match: "a", Class: backend.ClassSensitive})
 	refused, forged := hn.redeem(u), hn.redeem("/v1/d/garbage")
@@ -386,7 +386,7 @@ func TestTokenNeverLogged(t *testing.T) {
 	hn := newHarness(t)
 	move := hn.fixClock()
 	k := "kyc/" + canary + ".pdf"
-	hn.put(k, "0123456789", "Rumbu-Classification", "none")
+	hn.put(k, "0123456789", "Rumbufs-Classification", "none")
 	u, _ := hn.mintOK(k, `"ttl_seconds":3600`)
 	secret := strings.Split(strings.TrimPrefix(u, "/v1/d/v4.local."), ".")[0]
 	var seen []resp

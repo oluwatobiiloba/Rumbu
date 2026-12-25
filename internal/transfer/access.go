@@ -4,9 +4,9 @@ import (
 	"context"
 	"maps"
 
-	"github.com/oluwatobiiloba/rumbu/internal/access"
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/access"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
 )
 
 // AccessResult is what SetAccess returns. Meta and Eff are the object's
@@ -22,8 +22,8 @@ type AccessResult struct {
 
 // SetAccess changes the visibility or class of k (ADR 0011 section 2): a
 // server-side copy onto itself with REPLACE, which resends the six content
-// headers and the foreign metadata beside the new rumbu-* names. It keeps
-// rumbu-id, rumbu-key and rumbu-v, and stamps an id only when the object had
+// headers and the foreign metadata beside the new rumbufs-* names. It keeps
+// rumbufs-id, rumbufs-key and rumbufs-v, and stamps an id only when the object had
 // none. A state that does not change makes no copy.
 func (s *Service) SetAccess(ctx context.Context, be backend.Backend, pol *access.Policy, k key.Key, c access.AccessChange) (AccessResult, error) {
 	var res, seen AccessResult

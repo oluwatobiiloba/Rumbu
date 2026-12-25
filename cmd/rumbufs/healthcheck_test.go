@@ -19,7 +19,7 @@ func TestHealthcheck(t *testing.T) {
 		w.WriteHeader(status)
 	}))
 	defer srv.Close()
-	env := []string{"RUMBU_SERVER__ADDR=" + srv.Listener.Addr().String()}
+	env := []string{"RUMBUFS_SERVER__ADDR=" + srv.Listener.Addr().String()}
 	check := func(env []string) int {
 		var out, errOut bytes.Buffer
 		return run(context.Background(), []string{"healthcheck"}, env, &out, &errOut)
@@ -34,10 +34,10 @@ func TestHealthcheck(t *testing.T) {
 	// A wildcard host is probed on loopback.
 	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
 	status = http.StatusOK
-	if code := check([]string{"RUMBU_SERVER__ADDR=0.0.0.0:" + port}); code != 0 {
+	if code := check([]string{"RUMBUFS_SERVER__ADDR=0.0.0.0:" + port}); code != 0 {
 		t.Fatalf("0.0.0.0: exit %d", code)
 	}
-	if code := check([]string{"RUMBU_SERVER__ADDR=:" + port}); code != 0 {
+	if code := check([]string{"RUMBUFS_SERVER__ADDR=:" + port}); code != 0 {
 		t.Fatalf("empty host: exit %d", code)
 	}
 	// A closed port.
@@ -47,7 +47,7 @@ func TestHealthcheck(t *testing.T) {
 	}
 	addr := l.Addr().String()
 	_ = l.Close()
-	if code := check([]string{"RUMBU_SERVER__ADDR=" + addr}); code != 1 {
+	if code := check([]string{"RUMBUFS_SERVER__ADDR=" + addr}); code != 1 {
 		t.Fatalf("closed port: exit %d", code)
 	}
 }

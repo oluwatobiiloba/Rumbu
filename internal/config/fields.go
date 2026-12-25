@@ -14,14 +14,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbu/internal/access"
-	"github.com/oluwatobiiloba/rumbu/internal/auth"
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
-	"github.com/oluwatobiiloba/rumbu/internal/token"
+	"github.com/oluwatobiiloba/rumbufs/internal/access"
+	"github.com/oluwatobiiloba/rumbufs/internal/auth"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/token"
 )
 
-// field is one settable config variable. tmpl is the name without the RUMBU_
+// field is one settable config variable. tmpl is the name without the RUMBUFS_
 // prefix, with <NAME> standing for a store or API key name. Levels are
 // joined by "__"; field names use single underscores only.
 type field struct {
@@ -303,7 +303,7 @@ var baseFields = []*field{
 
 	scalar("API_KEYS__<NAME>__HASH", func(l *loader, n, v string) error {
 		if strings.HasPrefix(v, "rmb_") {
-			return errors.New("store the hash from `rumbu apikey new`, not the key")
+			return errors.New("store the hash from `rumbufs apikey new`, not the key")
 		}
 		id, hash, err := auth.ParseStored(v)
 		if err != nil {
@@ -348,8 +348,8 @@ var baseFields = []*field{
 				return fmt.Errorf("element %d is empty", i+1)
 			case p == "*":
 				return errors.New("* must be the only value")
-			case strings.HasPrefix(p, ".rumbu/") || strings.HasPrefix(".rumbu/", p):
-				return fmt.Errorf("element %d is under the reserved .rumbu/ prefix", i+1)
+			case strings.HasPrefix(p, ".rumbufs/") || strings.HasPrefix(".rumbufs/", p):
+				return fmt.Errorf("element %d is under the reserved .rumbufs/ prefix", i+1)
 			}
 			if _, err := key.ParsePrefix(p); err != nil {
 				return fmt.Errorf("element %d is not a valid prefix: %w", i+1, err)

@@ -6,12 +6,12 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbu/internal/access"
-	"github.com/oluwatobiiloba/rumbu/internal/audit"
-	"github.com/oluwatobiiloba/rumbu/internal/auth"
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
-	"github.com/oluwatobiiloba/rumbu/internal/transfer"
+	"github.com/oluwatobiiloba/rumbufs/internal/access"
+	"github.com/oluwatobiiloba/rumbufs/internal/audit"
+	"github.com/oluwatobiiloba/rumbufs/internal/auth"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/transfer"
 )
 
 // generatedID makes the id inside a generated key. A test replaces it to know
@@ -91,7 +91,7 @@ func (s *server) createObject(w http.ResponseWriter, r *http.Request) {
 
 	var req access.WriteRequest
 	if form != nil {
-		if len(r.Header.Values("Rumbu-Visibility")) > 0 || len(r.Header.Values("Rumbu-Classification")) > 0 {
+		if len(r.Header.Values("Rumbufs-Visibility")) > 0 || len(r.Header.Values("Rumbufs-Classification")) > 0 {
 			writeProblem(w, r, CodeInvalidRequest, "A form upload sends visibility and classification as form fields, not headers.")
 			return
 		}

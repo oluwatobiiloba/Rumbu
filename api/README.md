@@ -1,4 +1,4 @@
-# Rumbu API contract (v0.1)
+# RumbuFS API contract (v0.1)
 
 `openapi.yaml` is the single OpenAPI 3.1 contract. Every handler and integration test is validated against it.
 It describes what ADRs 0007 to 0015 and 0017 decide and nothing they do not; every detail the ADRs leave open is a
@@ -14,7 +14,7 @@ design call, listed below.
 | Generated TypeScript client compiles | `cd api/ts-check && npm ci && npm run check` |
 
 `TestErrorCodesMatchCatalogue` parses the table in ADR 0017 section 3 and compares codes, statuses and titles with
-`Problem.code` and the `x-rumbu-codes` extension, in both directions.
+`Problem.code` and the `x-rumbufs-codes` extension, in both directions.
 
 ## What is frozen
 
@@ -82,7 +82,7 @@ Where the ADRs are silent, the simplest option was chosen. These are the choices
    covers PUT, POST, copy and move destination, metadata PATCH, presign PUT, multipart create and intake upload-token mint;
    delete covers DELETE, batch delete and move source. Copy and move need `objects:read` on the source (owner decision,
    2026-12-09), so a write-only key cannot copy a private object it cannot read into a public prefix.
-2. **Greedy key parameter.** `{key}` carries `x-rumbu-greedy: true` and the `Key` parameter description gives the
+2. **Greedy key parameter.** `{key}` carries `x-rumbufs-greedy: true` and the `Key` parameter description gives the
    grammar of ADR 0008 (a JSON Schema pattern cannot express it). `openapi-fetch` sends `a/b` as `a%2Fb`, which ADR
    0007 section 5 accepts.
 3. **Paths the ADRs do not give.** ADR 0007 gives only the object, access, generated-key, public and signed-download
@@ -99,7 +99,7 @@ Where the ADRs are silent, the simplest option was chosen. These are the choices
    mints `intake` tokens only (owner ruling R37, 2026-12-09), redeemed on `POST /v1/u/{token}`. Direct-upload tokens
    come only from `presignPut` and `createMultipart`; the mint has no `mode`, `key` or `visibility`.
 6. **Refused presign (owner ruling R33).** A rule or class that refuses a provider presign (`sensitive`, `presign_direct: false`, or a presign GET of any class but `none`, R199) is `409 presign_not_allowed`, a new code appended to ADR 0017 section 3. `501 capability_not_supported` stays for a store that lacks presign, and for a `public` direct upload on a store that lacks the conditional copy `complete` needs (R201). The owner decided this; it is not an implementer's design call.
-7. **Metadata PATCH.** ADR 0009 says Rumbu does not forward client metadata in v0.1, so `PATCH
+7. **Metadata PATCH.** ADR 0009 says RumbuFS does not forward client metadata in v0.1, so `PATCH
    /v1/stores/{store}/objects/{key}` rewrites only the six content headers, as a merge patch (`null` clears). A rewrite
    over the 2 KB metadata limit is `413 payload_too_large`.
 8. **Request and response bodies.** The ADRs give field lists only for the intake receipt, the problem, the token
@@ -120,11 +120,11 @@ Where the ADRs are silent, the simplest option was chosen. These are the choices
 15. **Operator routes** have no 4xx response, and the Go test and a Redocly ignore entry exempt them. `/health` is
     `{"status":"ok"}`, `/ready` is `{"status":"ok|starting|draining","degraded":[...]}`, `/version` is `{"version":...}`.
 16. **Bodies.** `bound_meta` is a string of at most 1 KB; `ttl_seconds` is the requested lifetime in seconds.
-17. **Problem examples** are illustrative; the contract is the schema and the `x-rumbu-codes` map.
+17. **Problem examples** are illustrative; the contract is the schema and the `x-rumbufs-codes` map.
 18. **`BatchDeleteResult.errors[].code`** is limited to the codes a single-key delete can give (`ProblemCode`).
 
-19. **Request-side visibility and class (owner ruling R34).** On `putObject` and the generated-key `createObject` they travel as the headers `Rumbu-Visibility` and `Rumbu-Classification`, not query parameters, so they stay out of URLs and access logs. A form upload keeps form fields named `visibility` and `classification`. In the JSON bodies of the mints, presigns, multipart create and access PATCH the members keep the names `visibility` and `classification` (design call), with `ttl_seconds`, `types`, `max_bytes`, `disposition` and `bound_meta` also chosen here.
-20. **`Idempotency-Key`.** An optional request header, best effort, in memory, per replica in v0.1 (ADR 0017 section 1), durable with an index. **In alpha.2 it has no effect (R82):** Rumbu accepts the header on these routes and ignores it, so a retried request runs again. A later phase owns the cache. Accepted on the API-key POSTs: `createObject`, `copyObject`, `moveObject`, `batchDeleteObjects`, `presignPut`, `presignGet`, `createMultipart`, `mintUploadToken`, `mintDownloadUrl`. The ADRs do not say which routes accept it.
+19. **Request-side visibility and class (owner ruling R34).** On `putObject` and the generated-key `createObject` they travel as the headers `Rumbufs-Visibility` and `Rumbufs-Classification`, not query parameters, so they stay out of URLs and access logs. A form upload keeps form fields named `visibility` and `classification`. In the JSON bodies of the mints, presigns, multipart create and access PATCH the members keep the names `visibility` and `classification` (design call), with `ttl_seconds`, `types`, `max_bytes`, `disposition` and `bound_meta` also chosen here.
+20. **`Idempotency-Key`.** An optional request header, best effort, in memory, per replica in v0.1 (ADR 0017 section 1), durable with an index. **In alpha.2 it has no effect (R82):** RumbuFS accepts the header on these routes and ignores it, so a retried request runs again. A later phase owns the cache. Accepted on the API-key POSTs: `createObject`, `copyObject`, `moveObject`, `batchDeleteObjects`, `presignPut`, `presignGet`, `createMultipart`, `mintUploadToken`, `mintDownloadUrl`. The ADRs do not say which routes accept it.
 21. **One object's access state (owner ruling R36).** `GET /v1/stores/{store}/access/{key}` (`getObjectAccess`) needs `objects:read` and returns the same `access` object as `include=access`, without listing the folder. It obeys the key grammar and prefix limits of `getObject`. This decides what was an open item.
 22. **Other points the owner settled or left:** `/metrics` has no authentication (owner decision R38, 2026-12-09; call 14); abort, parts and `complete` share one upload token where ADR 0012 may mean separate part and `complete` tokens (call 4); `mintUploadToken` issues intake tokens only (R37; call 5). The overview names the presign scope "presign"; the contract maps it to `objects:write`.
 23. **Problem responses** declare `Cache-Control: no-store` (ADR 0017 section 2); `getObject` declares `Content-Type` and `Content-Length`.

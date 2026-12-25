@@ -10,13 +10,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbu/internal/access"
-	"github.com/oluwatobiiloba/rumbu/internal/audit"
-	"github.com/oluwatobiiloba/rumbu/internal/auth"
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
-	"github.com/oluwatobiiloba/rumbu/internal/ratelimit"
-	"github.com/oluwatobiiloba/rumbu/internal/token"
+	"github.com/oluwatobiiloba/rumbufs/internal/access"
+	"github.com/oluwatobiiloba/rumbufs/internal/audit"
+	"github.com/oluwatobiiloba/rumbufs/internal/auth"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/ratelimit"
+	"github.com/oluwatobiiloba/rumbufs/internal/token"
 )
 
 // directHarness is a harness whose store takes presigned requests and whose
@@ -49,7 +49,7 @@ func (hn *harness) uploaded(k, body string, members ...string) presigned {
 func (hn *harness) wantStored(k, body, visibility string) {
 	hn.t.Helper()
 	data, meta, ok := hn.mem.Object(k)
-	if !ok || string(data) != body || meta["rumbu-visibility"] != visibility {
+	if !ok || string(data) != body || meta["rumbufs-visibility"] != visibility {
 		hn.t.Errorf("stored %v %q with %v, want %q, %s", ok, data, meta, body, visibility)
 	}
 }
@@ -231,7 +231,7 @@ func TestCompleteForeignObjectUntouched(t *testing.T) {
 			t.Errorf("%s: audit = %v", name, l)
 		}
 	}
-	// An object with no Rumbu metadata is foreign too.
+	// An object with no RumbuFS metadata is foreign too.
 	p := hn.uploaded("b", "abc")
 	hn.mem.PutRaw("b", []byte("raw"), nil)
 	hn.wantProblem(hn.finish(p), 422, "upload_mismatch")
@@ -253,13 +253,13 @@ func TestCompleteTamperedStore(t *testing.T) {
 		}
 		return p
 	}
-	p := send("lowered", []string{`"classification":"pii"`}, "x-amz-meta-rumbu-classification", "none")
+	p := send("lowered", []string{`"classification":"pii"`}, "x-amz-meta-rumbufs-classification", "none")
 	hn.wantProblem(hn.finish(p), 422, "upload_mismatch")
 	hn.wantGone("lowered")
-	p = send("generated", []string{`"classification":"pii"`}, "x-amz-meta-rumbu-key", "generated")
+	p = send("generated", []string{`"classification":"pii"`}, "x-amz-meta-rumbufs-key", "generated")
 	hn.wantProblem(hn.finish(p), 422, "upload_mismatch")
 	hn.wantGone("generated")
-	p = send("public", nil, "x-amz-meta-rumbu-visibility", "public")
+	p = send("public", nil, "x-amz-meta-rumbufs-visibility", "public")
 	if r := hn.finish(p); r.Status != 200 {
 		t.Fatalf("complete = %d %s", r.Status, r.Body)
 	}
@@ -421,7 +421,7 @@ func TestCompleteTokenErrors(t *testing.T) {
 		{"download token", presigned{Token: strings.TrimPrefix(dl, "/v1/d/")}, "token_invalid", "upload_token", false, 0},
 		{"intake token", intake, "token_invalid", "intake_token", true, 0},
 		{"store gone", at(func(u *token.Upload) { u.Store = "closed" }), "token_invalid", "upload_token", true, 0},
-		{"reserved key", at(func(u *token.Upload) { u.Key = mustKey(t, ".rumbu/x") }), "token_invalid", "upload_token", true, 0},
+		{"reserved key", at(func(u *token.Upload) { u.Key = mustKey(t, ".rumbufs/x") }), "token_invalid", "upload_token", true, 0},
 		{"folder key", at(func(u *token.Upload) { u.Key = mustKey(t, "a/") }), "token_invalid", "upload_token", true, 0},
 		{"multipart token", at(func(u *token.Upload) { u.UploadID = "u1" }), "token_invalid", "upload_token", true, 0},
 		{"expired", good, "token_expired", "upload_token", true, time.Minute},
@@ -668,7 +668,7 @@ func TestCompleteKeepsChanging(t *testing.T) {
 	swap(10, func(left int) { hn.send(p, fmt.Sprint(left)) })
 	hn.audit.Reset()
 	hn.wantProblem(hn.finish(p), 409, "copy_conflict")
-	if _, meta, ok := hn.mem.Object("a"); !ok || meta["rumbu-visibility"] != "private" {
+	if _, meta, ok := hn.mem.Object("a"); !ok || meta["rumbufs-visibility"] != "private" {
 		t.Errorf("stored %v %v", ok, meta)
 	}
 	if l := hn.onlyAudit(1)[0]; l["event"] != audit.EventObjectWrite || l["outcome"] != "error" || l["reason"] != "copy_conflict" {
@@ -747,7 +747,7 @@ func TestCompleteSeesChangeDuringRead(t *testing.T) {
 			t.Errorf("complete = %d %s", r.Status, r.Body)
 		}
 		hn.wantStored("a", pngBytes, "private")
-		if _, m, _ := hn.mem.Object("a"); m["rumbu-classification"] != "sensitive" {
+		if _, m, _ := hn.mem.Object("a"); m["rumbufs-classification"] != "sensitive" {
 			t.Errorf("the raised class is gone: %v", m)
 		}
 	})

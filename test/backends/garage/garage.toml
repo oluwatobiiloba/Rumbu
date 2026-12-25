@@ -16,4 +16,4 @@ api_bind_addr = "0.0.0.0:3900"
 [admin]
 api_bind_addr = "0.0.0.0:3903"
 # CI-ONLY dummy token.
-admin_token = "rumbu-ci-admin-token-not-real"
+admin_token = "rumbufs-ci-admin-token-not-real"

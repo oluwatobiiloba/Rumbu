@@ -17,11 +17,11 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/oluwatobiiloba/rumbu/internal/audit"
-	"github.com/oluwatobiiloba/rumbu/internal/auth"
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/backend/memfake"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/audit"
+	"github.com/oluwatobiiloba/rumbufs/internal/auth"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend/memfake"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
 )
 
 // logLines returns the parsed log lines whose msg is msg.
@@ -120,7 +120,7 @@ func TestRouteTimeoutIs503(t *testing.T) {
 		t.Error("empty body")
 	}
 	_, mb := hn.serve(http.MethodGet, "/metrics", "", "192.0.2.10:4000")
-	if !strings.Contains(string(mb), `rumbu_route_timeouts_total{route="deleteObject"} 1`) {
+	if !strings.Contains(string(mb), `rumbufs_route_timeouts_total{route="deleteObject"} 1`) {
 		t.Errorf("metric missing:\n%s", grepLines(string(mb), "route_timeouts"))
 	}
 	lines := hn.logLines("route timeout")
@@ -169,7 +169,7 @@ func TestClientCancelStill499(t *testing.T) {
 	}
 	hn.onlyAudit(0)
 	_, mb := hn.serve(http.MethodGet, "/metrics", "", "192.0.2.10:4000")
-	if strings.Contains(string(mb), `rumbu_route_timeouts_total{`) {
+	if strings.Contains(string(mb), `rumbufs_route_timeouts_total{`) {
 		t.Errorf("a client cancel counted as a timeout:\n%s", grepLines(string(mb), "route_timeouts"))
 	}
 }

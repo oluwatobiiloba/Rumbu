@@ -7,20 +7,20 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/backend/memfake"
-	"github.com/oluwatobiiloba/rumbu/internal/config"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend/memfake"
+	"github.com/oluwatobiiloba/rumbufs/internal/config"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
 )
 
 func probeEnv(preset string) []string {
 	return []string{
-		"RUMBU_DEV=true",
-		"RUMBU_STORES__FILES__PRESET=" + preset,
-		"RUMBU_STORES__FILES__BUCKET=bkt",
-		"RUMBU_STORES__FILES__REGION=eu-west-1",
-		"RUMBU_STORES__FILES__ACCESS_KEY_ID=AKIDEXAMPLEVALUE",
-		"RUMBU_STORES__FILES__SECRET_ACCESS_KEY=SECRETEXAMPLEVALUE",
+		"RUMBUFS_DEV=true",
+		"RUMBUFS_STORES__FILES__PRESET=" + preset,
+		"RUMBUFS_STORES__FILES__BUCKET=bkt",
+		"RUMBUFS_STORES__FILES__REGION=eu-west-1",
+		"RUMBUFS_STORES__FILES__ACCESS_KEY_ID=AKIDEXAMPLEVALUE",
+		"RUMBUFS_STORES__FILES__SECRET_ACCESS_KEY=SECRETEXAMPLEVALUE",
 	}
 }
 
@@ -152,7 +152,7 @@ func TestProbeCopySource(t *testing.T) {
 // verdict, and the message names no host.
 func TestProbePresignUnreachable(t *testing.T) {
 	code, out, errOut := runProbeCmd(t, memfake.New(), "aws", "files")
-	if code != exitFailure || out != "" || errOut != "rumbu: probe: unavailable\n" {
+	if code != exitFailure || out != "" || errOut != "rumbufs: probe: unavailable\n" {
 		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, errOut)
 	}
 }
@@ -201,7 +201,7 @@ func TestProbeCleansUpAfterBackendFailure(t *testing.T) {
 	if code != exitFailure || out != "" {
 		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, errOut)
 	}
-	if errOut != "rumbu: probe: unavailable\n" {
+	if errOut != "rumbufs: probe: unavailable\n" {
 		t.Fatalf("stderr %q", errOut)
 	}
 	if left := stored(t, f); len(left) != 0 {
@@ -256,7 +256,7 @@ func TestProbeWritesOnlyUnderProbePrefix(t *testing.T) {
 		t.Fatal("no writes recorded")
 	}
 	for _, k := range rec.keys {
-		if !strings.HasPrefix(k, ".rumbu/probe/") {
+		if !strings.HasPrefix(k, ".rumbufs/probe/") {
 			t.Fatalf("write outside the probe prefix: %q", k)
 		}
 	}
@@ -271,7 +271,7 @@ func TestProbeUsage(t *testing.T) {
 		{"--config"},
 	} {
 		code, out, errOut := runProbeCmd(t, memfake.New().Serve(t), "aws", args...)
-		if code != exitUsage || out != "" || !strings.HasPrefix(errOut, "usage: rumbu probe") {
+		if code != exitUsage || out != "" || !strings.HasPrefix(errOut, "usage: rumbufs probe") {
 			t.Fatalf("%v: exit %d, stdout %q, stderr %q", args, code, out, errOut)
 		}
 	}
@@ -279,7 +279,7 @@ func TestProbeUsage(t *testing.T) {
 
 func TestProbeConfigError(t *testing.T) {
 	var out, errOut syncBuf
-	code := dispatch(context.Background(), []string{"probe", "files"}, []string{"RUMBU_DEV=true"}, &out, &errOut, serveHooks{})
+	code := dispatch(context.Background(), []string{"probe", "files"}, []string{"RUMBUFS_DEV=true"}, &out, &errOut, serveHooks{})
 	if code != exitFailure || errOut.String() == "" {
 		t.Fatalf("exit %d, stderr %q", code, errOut.String())
 	}
@@ -289,7 +289,7 @@ func TestProbeOutputHasNoSecrets(t *testing.T) {
 	f := memfake.New().Serve(t)
 	f.Fail("Copy", errors.New("https://secret.example/AKIDEXAMPLEVALUE"))
 	_, out, errOut := runProbeCmd(t, f, "aws", "files")
-	for _, s := range []string{"secret.example", "AKIDEXAMPLEVALUE", "SECRETEXAMPLEVALUE", ".rumbu"} {
+	for _, s := range []string{"secret.example", "AKIDEXAMPLEVALUE", "SECRETEXAMPLEVALUE", ".rumbufs"} {
 		if strings.Contains(out+errOut, s) {
 			t.Fatalf("output contains %q: %q %q", s, out, errOut)
 		}

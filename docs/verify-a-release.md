@@ -10,11 +10,11 @@ Download the archive for your platform and `checksums.txt` from the release page
 
 ```sh
 VERSION=0.1.0-rc.1
-FILE=rumbu_${VERSION}_linux_amd64.tar.gz
+FILE=rumbufs_${VERSION}_linux_amd64.tar.gz
 
 sha256sum --check --ignore-missing checksums.txt
-gh attestation verify "$FILE" --repo oluwatobiiloba/Rumbu \
-  --signer-workflow oluwatobiiloba/Rumbu/.github/workflows/release.yml \
+gh attestation verify "$FILE" --repo oluwatobiiloba/RumbuFS \
+  --signer-workflow oluwatobiiloba/RumbuFS/.github/workflows/release.yml \
   --source-ref "refs/tags/v$VERSION"
 ```
 
@@ -22,19 +22,19 @@ On macOS, use `shasum -a 256` in place of `sha256sum`. The second command prints
 
 ## The image
 
-The only official image is `ghcr.io/oluwatobiiloba/rumbu`. The Docker Hub account `rumbu` is not ours.
+The only official image is `ghcr.io/oluwatobiiloba/rumbufs`. There is no official image on Docker Hub.
 
 ```sh
-gh attestation verify "oci://ghcr.io/oluwatobiiloba/rumbu:$VERSION" --repo oluwatobiiloba/Rumbu \
-  --signer-workflow oluwatobiiloba/Rumbu/.github/workflows/release.yml \
+gh attestation verify "oci://ghcr.io/oluwatobiiloba/rumbufs:$VERSION" --repo oluwatobiiloba/RumbuFS \
+  --signer-workflow oluwatobiiloba/RumbuFS/.github/workflows/release.yml \
   --source-ref "refs/tags/v$VERSION"
 ```
 
 A tag can be moved later, a digest cannot. In production, run the digest you verified:
 
 ```sh
-docker buildx imagetools inspect "ghcr.io/oluwatobiiloba/rumbu:$VERSION" --format '{{.Manifest.Digest}}'
-# then: ghcr.io/oluwatobiiloba/rumbu@sha256:...
+docker buildx imagetools inspect "ghcr.io/oluwatobiiloba/rumbufs:$VERSION" --format '{{.Manifest.Digest}}'
+# then: ghcr.io/oluwatobiiloba/rumbufs@sha256:...
 ```
 
 ## What is inside (SBOM)
@@ -42,7 +42,7 @@ docker buildx imagetools inspect "ghcr.io/oluwatobiiloba/rumbu:$VERSION" --forma
 Each archive has a `.sbom.json` next to it on the release page: an SPDX 2.3 list of the Go modules in the binary, with versions. It is signed like the archive. The image carries one per platform:
 
 ```sh
-docker buildx imagetools inspect "ghcr.io/oluwatobiiloba/rumbu:$VERSION" \
+docker buildx imagetools inspect "ghcr.io/oluwatobiiloba/rumbufs:$VERSION" \
   --format '{{json (index .SBOM "linux/amd64").SPDX}}'
 ```
 

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/oluwatobiiloba/rumbu/internal/frozen"
+	"github.com/oluwatobiiloba/rumbufs/internal/frozen"
 )
 
 // TestFrozenKeyForms holds the two forms of an API key and the scope names.

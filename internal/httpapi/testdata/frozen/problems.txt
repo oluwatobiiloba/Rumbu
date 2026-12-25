@@ -1,35 +1,35 @@
-backend_unavailable 503 "Backend unavailable" urn:rumbu:problem:backend_unavailable
-bound_meta_too_large 400 "Bound metadata too large" urn:rumbu:problem:bound_meta_too_large
-budget_exhausted 503 "Upload buffer budget exhausted" urn:rumbu:problem:budget_exhausted
-capability_not_supported 501 "Capability not supported" urn:rumbu:problem:capability_not_supported
-class_cannot_be_lowered 409 "Class cannot be lowered" urn:rumbu:problem:class_cannot_be_lowered
-client_timeout 408 "Client too slow" urn:rumbu:problem:client_timeout
-copy_conflict 409 "Copy conflict" urn:rumbu:problem:copy_conflict
-cursor_invalid 400 "Invalid cursor" urn:rumbu:problem:cursor_invalid
-form_field_after_file 400 "Form field after file" urn:rumbu:problem:form_field_after_file
-internal 500 "Internal error" urn:rumbu:problem:internal
-invalid_key 400 "Invalid key" urn:rumbu:problem:invalid_key
-invalid_request 400 "Invalid request" urn:rumbu:problem:invalid_request
-multiple_files 400 "Multiple files" urn:rumbu:problem:multiple_files
-not_found 404 "Not found" urn:rumbu:problem:not_found
-object_exists 409 "Object already exists" urn:rumbu:problem:object_exists
-payload_too_large 413 "Payload too large" urn:rumbu:problem:payload_too_large
-precondition_failed 412 "Precondition failed" urn:rumbu:problem:precondition_failed
-prefix_not_allowed 403 "Prefix not allowed" urn:rumbu:problem:prefix_not_allowed
-presign_not_allowed 409 "Presign not allowed" urn:rumbu:problem:presign_not_allowed
-public_pii_needs_opaque_key 409 "Public PII needs an opaque key" urn:rumbu:problem:public_pii_needs_opaque_key
-range_not_satisfiable 416 "Range not satisfiable" urn:rumbu:problem:range_not_satisfiable
-rate_limited 429 "Too many requests" urn:rumbu:problem:rate_limited
-requires_index 400 "Requires an index" urn:rumbu:problem:requires_index
-reserved_prefix 403 "Reserved prefix" urn:rumbu:problem:reserved_prefix
-scope_missing 403 "Scope missing" urn:rumbu:problem:scope_missing
-sensitive_cannot_be_public 409 "Sensitive objects cannot be public" urn:rumbu:problem:sensitive_cannot_be_public
-sort_requires_index 400 "Sorting requires an index" urn:rumbu:problem:sort_requires_index
-token_expired 401 "Token expired" urn:rumbu:problem:token_expired
-token_invalid 401 "Invalid token" urn:rumbu:problem:token_invalid
-token_revoked 401 "Token revoked" urn:rumbu:problem:token_revoked
-unauthenticated 401 "Unauthenticated" urn:rumbu:problem:unauthenticated
-unsupported_media_type 415 "Unsupported media type" urn:rumbu:problem:unsupported_media_type
-upload_mismatch 422 "Upload does not match its token" urn:rumbu:problem:upload_mismatch
-visibility_above_ceiling 409 "Visibility above ceiling" urn:rumbu:problem:visibility_above_ceiling
-write_conflict 409 "Write conflict" urn:rumbu:problem:write_conflict
+backend_unavailable 503 "Backend unavailable" urn:rumbufs:problem:backend_unavailable
+bound_meta_too_large 400 "Bound metadata too large" urn:rumbufs:problem:bound_meta_too_large
+budget_exhausted 503 "Upload buffer budget exhausted" urn:rumbufs:problem:budget_exhausted
+capability_not_supported 501 "Capability not supported" urn:rumbufs:problem:capability_not_supported
+class_cannot_be_lowered 409 "Class cannot be lowered" urn:rumbufs:problem:class_cannot_be_lowered
+client_timeout 408 "Client too slow" urn:rumbufs:problem:client_timeout
+copy_conflict 409 "Copy conflict" urn:rumbufs:problem:copy_conflict
+cursor_invalid 400 "Invalid cursor" urn:rumbufs:problem:cursor_invalid
+form_field_after_file 400 "Form field after file" urn:rumbufs:problem:form_field_after_file
+internal 500 "Internal error" urn:rumbufs:problem:internal
+invalid_key 400 "Invalid key" urn:rumbufs:problem:invalid_key
+invalid_request 400 "Invalid request" urn:rumbufs:problem:invalid_request
+multiple_files 400 "Multiple files" urn:rumbufs:problem:multiple_files
+not_found 404 "Not found" urn:rumbufs:problem:not_found
+object_exists 409 "Object already exists" urn:rumbufs:problem:object_exists
+payload_too_large 413 "Payload too large" urn:rumbufs:problem:payload_too_large
+precondition_failed 412 "Precondition failed" urn:rumbufs:problem:precondition_failed
+prefix_not_allowed 403 "Prefix not allowed" urn:rumbufs:problem:prefix_not_allowed
+presign_not_allowed 409 "Presign not allowed" urn:rumbufs:problem:presign_not_allowed
+public_pii_needs_opaque_key 409 "Public PII needs an opaque key" urn:rumbufs:problem:public_pii_needs_opaque_key
+range_not_satisfiable 416 "Range not satisfiable" urn:rumbufs:problem:range_not_satisfiable
+rate_limited 429 "Too many requests" urn:rumbufs:problem:rate_limited
+requires_index 400 "Requires an index" urn:rumbufs:problem:requires_index
+reserved_prefix 403 "Reserved prefix" urn:rumbufs:problem:reserved_prefix
+scope_missing 403 "Scope missing" urn:rumbufs:problem:scope_missing
+sensitive_cannot_be_public 409 "Sensitive objects cannot be public" urn:rumbufs:problem:sensitive_cannot_be_public
+sort_requires_index 400 "Sorting requires an index" urn:rumbufs:problem:sort_requires_index
+token_expired 401 "Token expired" urn:rumbufs:problem:token_expired
+token_invalid 401 "Invalid token" urn:rumbufs:problem:token_invalid
+token_revoked 401 "Token revoked" urn:rumbufs:problem:token_revoked
+unauthenticated 401 "Unauthenticated" urn:rumbufs:problem:unauthenticated
+unsupported_media_type 415 "Unsupported media type" urn:rumbufs:problem:unsupported_media_type
+upload_mismatch 422 "Upload does not match its token" urn:rumbufs:problem:upload_mismatch
+visibility_above_ceiling 409 "Visibility above ceiling" urn:rumbufs:problem:visibility_above_ceiling
+write_conflict 409 "Write conflict" urn:rumbufs:problem:write_conflict

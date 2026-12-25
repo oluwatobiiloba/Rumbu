@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: Rumbu API
+  title: RumbuFS API
   version: 0.1.0
   summary: Stateless REST file API in front of S3-compatible buckets.
   license:
@@ -35,7 +35,7 @@ info:
     ## Keys in paths
 
     A key contains `/`, which an OpenAPI path template cannot match. Every `{key}` path parameter in this file
-    carries `x-rumbu-greedy: true`: it matches the rest of the path, slashes included (ADR 0007). A client
+    carries `x-rumbufs-greedy: true`: it matches the rest of the path, slashes included (ADR 0007). A client
     percent-encodes the key as one value, so `a/b` is sent as `a%2Fb`; the server also accepts the literal-slash
     form. `%2F` is the byte `/`, never a separator. See the `Key` parameter for the grammar (ADR 0008).
 
@@ -51,11 +51,11 @@ info:
     of the `Problem` schema and `Cache-Control: no-store`. Clients branch on `code`, never on status. The
     public route has its own three fixed answers (`PublicProblem`).
   contact:
-    name: Rumbu
-    url: https://github.com/oluwatobiiloba/rumbu
+    name: RumbuFS
+    url: https://github.com/oluwatobiiloba/rumbufs
 servers:
   - url: http://127.0.0.1:8080
-    description: Local development (`RUMBU_DEV=true`).
+    description: Local development (`RUMBUFS_DEV=true`).
 tags:
   - name: objects
     description: Read, write and delete objects through the proxy.
@@ -82,10 +82,10 @@ paths:
       summary: Store an object under a caller-chosen key
       description: |
         Streams the body to the bucket. An unknown length (`Transfer-Encoding: chunked`) is allowed and goes through
-        Rumbu's own multipart (ADR 0013): 8 MiB parts, at most 78 GiB when the length is unknown, up to about 156 GiB
+        RumbuFS's own multipart (ADR 0013): 8 MiB parts, at most 78 GiB when the length is unknown, up to about 156 GiB
         when `Content-Length` is sent. Larger objects must use presigned multipart.
 
-        The visibility is the `Rumbu-Visibility` header if given, else the rule default, else `private`. It is never inherited from
+        The visibility is the `Rumbufs-Visibility` header if given, else the rule default, else `private`. It is never inherited from
         an object being replaced (ADR 0011 section 1). Asking `public` where the rule default is not `public` also
         needs `access:write` (R26). The class is inherited from an existing explicit class and can only be raised.
         A `pii` object cannot be public under a caller-chosen key (`409 public_pii_needs_opaque_key`), a `sensitive`
@@ -104,7 +104,7 @@ paths:
         A part that does not arrive within the per-part read deadline is `408 client_timeout`. A full upload buffer
         budget is `503 budget_exhausted` with `Retry-After: 1`.
 
-        Where the store honours conditional writes (`conditional_put`, R159), the write is conditional on what Rumbu
+        Where the store honours conditional writes (`conditional_put`, R159), the write is conditional on what RumbuFS
         read first: `If-Match` the ETag it saw, or `If-None-Match: *` when the key was absent. If the object changed
         in between, nothing is stored and the answer is `409 write_conflict` (audited as an `error` on
         `object.write`, not as `policy.deny`). Where the store does not honour them, the last writer wins.
@@ -277,8 +277,8 @@ paths:
         Rewrites the six content headers (`Content-Type`, `Cache-Control`, `Content-Disposition`,
         `Content-Encoding`, `Content-Language`, `Expires`) by copy-to-self with `REPLACE`, conditioned on the ETag
         read just before (ADR 0011 section 2). A member that is absent is left as it is; `null` clears it.
-        Rumbu's own `rumbu-*` names, including `rumbu-id`, `rumbu-key` and `rumbu-v`, are preserved, and every other
-        metadata name already on the object is written back unchanged (ADR 0009 section 6). Rumbu does not accept
+        RumbuFS's own `rumbufs-*` names, including `rumbufs-id`, `rumbufs-key` and `rumbufs-v`, are preserved, and every other
+        metadata name already on the object is written back unchanged (ADR 0009 section 6). RumbuFS does not accept
         client-supplied user metadata in v0.1. A rewrite that would take the metadata over 2 KB fails and leaves the
         object unchanged (`413 payload_too_large`). A `content_type` that the key's rules do not allow is
         `415 unsupported_media_type`, audited as `policy.deny`. A changed object that the retry cannot resolve is
@@ -322,9 +322,9 @@ paths:
         Order is the provider's, with files and folders merged and sorted by UTF-8 bytes within one page. Global byte
         order is promised only by `sort=name`, which lists the whole folder and is capped at 10,000 entries per folder
         level (`400 sort_requires_index` above it). Follow `next_cursor` until it is absent: a page can be shorter than
-        `limit` and still be truncated. Rumbu never returns an empty page that carries a cursor.
+        `limit` and still be truncated. RumbuFS never returns an empty page that carries a cursor.
 
-        The store-root `.rumbu/` is never listed and a `prefix` under it is `403 reserved_prefix`. Keys that break the
+        The store-root `.rumbufs/` is never listed and a `prefix` under it is `403 reserved_prefix`. Keys that break the
         key grammar are omitted. `q` and visibility filters need an index and are `400 requires_index` in v0.1.
         `include=access` adds each file's `access` member (ADR 0001 section 2) and needs only `objects:read`.
       security:
@@ -398,9 +398,9 @@ paths:
       tags: [objects]
       summary: Store an object under a generated key, or upload a form
       description: |
-        Stores the body under `<prefix><UUIDv7>` (lowercase 8-4-4-4-12) with `rumbu-key: generated`, and returns the
+        Stores the body under `<prefix><UUIDv7>` (lowercase 8-4-4-4-12) with `rumbufs-key: generated`, and returns the
         key (ADR 0007 section 1, ADR 0001 section 6). The route has no key portion, so there is no trailing-slash key.
-        `prefix` is a prefix-form value; a `prefix` under `.rumbu/` is `403 reserved_prefix`.
+        `prefix` is a prefix-form value; a `prefix` under `.rumbufs/` is `403 reserved_prefix`.
 
         Two body forms:
 
@@ -410,8 +410,8 @@ paths:
           are capped at 64 KiB in total (`413 payload_too_large`). The file part's filename is stored only while the
           effective class is `none` or `internal` (ADR 0009 section 4).
 
-        A generated key allows public `pii` (ADR 0001 section 4). Visibility rules are those of `putObject`, and the request values travel in the same `Rumbu-Visibility` and
-        `Rumbu-Classification` headers. A form upload instead sends the form fields `visibility` and `classification`.
+        A generated key allows public `pii` (ADR 0001 section 4). Visibility rules are those of `putObject`, and the request values travel in the same `Rumbufs-Visibility` and
+        `Rumbufs-Classification` headers. A form upload instead sends the form fields `visibility` and `classification`.
         The store's rules apply as for `putObject`: `403 scope_missing` for `public` without `access:write`,
         `409 visibility_above_ceiling`, `409 sensitive_cannot_be_public`, `413 payload_too_large` and
         `415 unsupported_media_type` (for a form, from the file part's own `Content-Type`), each audited as
@@ -461,7 +461,7 @@ paths:
       tags: [objects]
       summary: Copy an object within a store
       description: |
-        Same-store server-side copy. The destination gets a new `rumbu-id` and no `rumbu-key` (ADR 0009 section 5).
+        Same-store server-side copy. The destination gets a new `rumbufs-id` and no `rumbufs-key` (ADR 0009 section 5).
         Its explicit class is the higher of the source's and the destination rule's, never lower (ADR 0001 section 2).
         Its visibility is the destination key's rule default, or `private`, as for a `putObject` with no `visibility`
         (design call). Both keys must pass the key grammar and the credential's prefix limits. Over 5 GB it is
@@ -504,7 +504,7 @@ paths:
       tags: [objects]
       summary: Move an object within a store
       description: |
-        Copy, then delete the source. The destination keeps the source's `rumbu-id` and carries no `rumbu-key`
+        Copy, then delete the source. The destination keeps the source's `rumbufs-id` and carries no `rumbufs-key`
         (ADR 0009 section 5). Needs `objects:read` and `objects:delete` for the source and `objects:write` for
         the destination (owner decision, 2026-12-09). Other rules as `copyObject`.
       security:
@@ -606,8 +606,8 @@ paths:
       description: |
         The access-change API. It always needs `access:write`, in either direction (ADR 0010 section 6, R26).
         A flip is copy-to-self with `REPLACE`, conditioned on the ETag just read, with one retry; a flip or class
-        change preserves `rumbu-id`, `rumbu-key` and `rumbu-v` (ADR 0011 section 2, ADR 0009 section 5). A class can
-        be raised but never lowered (`409 class_cannot_be_lowered`). Making a `pii` object public under a key Rumbu
+        change preserves `rumbufs-id`, `rumbufs-key` and `rumbufs-v` (ADR 0011 section 2, ADR 0009 section 5). A class can
+        be raised but never lowered (`409 class_cannot_be_lowered`). Making a `pii` object public under a key RumbuFS
         did not generate is `409 public_pii_needs_opaque_key`; making a `sensitive` object public is
         `409 sensitive_cannot_be_public`; a visibility above `max_visibility` is `409 visibility_above_ceiling`.
         A stale ETag that the retry does not resolve is `409 copy_conflict`. Over 5 GB it is `501 requires_index`.
@@ -647,7 +647,7 @@ paths:
       tags: [direct]
       summary: Presign a direct upload to the bucket
       description: |
-        Returns a provider-presigned PUT with the `rumbu-*` access names signed into the request (ADR 0001 section 1),
+        Returns a provider-presigned PUT with the `rumbufs-*` access names signed into the request (ADR 0001 section 1),
         and an upload token for the `complete` step. A direct upload is always stamped `private`; the requested
         `visibility` becomes the token's `vis` claim and is applied at `complete` (ADR 0011 section 5). The
         `access:write` check for a visibility above the rule default is made here, at mint.
@@ -703,7 +703,7 @@ paths:
       summary: Presign a direct download from the bucket
       description: |
         Returns a provider-presigned GET. Issued only for an object of class `none`: the store answers the request, so
-        Rumbu cannot audit the read as it must for the other classes (ADR 0016 section 4, R199). A private object with
+        RumbuFS cannot audit the read as it must for the other classes (ADR 0016 section 4, R199). A private object with
         no explicit class is derived `pii` (ADR 0001 section 2). Use `mintDownloadUrl` for those. A refusal is
         `409 presign_not_allowed` (R33); a provider preset that lacks presign is `501 capability_not_supported`.
 
@@ -832,9 +832,9 @@ paths:
       tags: [direct]
       summary: Mint a signed download URL
       description: |
-        Mints a Rumbu-signed URL `/v1/d/{token}` (ADR 0012 section 3). It is never a provider URL. The lifetime is
+        Mints a RumbuFS-signed URL `/v1/d/{token}` (ADR 0012 section 3). It is never a provider URL. The lifetime is
         capped by the object's class and the matching rules' `signed_url_max_ttl`: 24 h, 15 min or 5 min. The key is
-        encrypted into the token. Rumbu re-checks the object and its class at redemption. With no `ttl_seconds` the
+        encrypted into the token. RumbuFS re-checks the object and its class at redemption. With no `ttl_seconds` the
         lifetime is 15 minutes, or the cap when that is lower; a larger `ttl_seconds` is shortened to the cap, so read
         `expires_at`. The body is at most 16 KiB. A key that does not fit in a token is `400 invalid_request`.
       security:
@@ -872,7 +872,7 @@ paths:
       description: |
         Write-only upload. Authenticated by the upload token alone (`mode: intake`), so it needs no API key. Visibility
         is forced `private`, the client's filename and path are ignored, the key is generated
-        (`<prefix><UUIDv7>`, `rumbu-key: generated`), the type is sniffed from the first bytes and the size is enforced
+        (`<prefix><UUIDv7>`, `rumbufs-key: generated`), the type is sniffed from the first bytes and the size is enforced
         while streaming (ADR 0003). The response is a receipt only: no key, bucket or download URL.
 
         The declared type must be one the token allows, and the first 512 bytes must agree with it; either failure is
@@ -929,9 +929,9 @@ paths:
       summary: Get presigned URLs for multipart parts
       description: |
         Returns a provider-presigned URL for each requested part number. Token-authenticated (a multipart upload
-        token carrying `upload_id`, ADR 0012 section 4). On each redemption Rumbu re-evaluates the current rules
+        token carrying `upload_id`, ADR 0012 section 4). On each redemption RumbuFS re-evaluates the current rules
         against the token and rejects one that no longer fits with `401 token_invalid`; it never trims it. The URLs
-        work until the token expires. Rumbu does not ask the store whether the upload is still open.
+        work until the token expires. RumbuFS does not ask the store whether the upload is still open.
       security: []
       requestBody:
         required: true
@@ -976,7 +976,7 @@ paths:
           is one whose content type was changed after the upload, where types were limited (R209).
         - A token over a limit that the rules or the object's class set since the mint is `401 token_invalid`. The
           object stays `private`, and a multipart upload stays open.
-        - After those checks Rumbu re-evaluates the current rules. If the requested visibility is now illegal, the
+        - After those checks RumbuFS re-evaluates the current rules. If the requested visibility is now illegal, the
           object is kept `private` and the answer is `409 public_pii_needs_opaque_key`,
           `409 sensitive_cannot_be_public` or `409 visibility_above_ceiling`, stating the object was kept private.
           If the flip itself fails: `409 copy_conflict` or `503 backend_unavailable`.
@@ -1012,7 +1012,7 @@ paths:
       tags: [direct]
       summary: Download through a signed URL
       description: |
-        Redeems a download token minted by `mintDownloadUrl`. The key never appears in the URL. Rumbu verifies the
+        Redeems a download token minted by `mintDownloadUrl`. The key never appears in the URL. RumbuFS verifies the
         signature before the expiry, HEADs the object, and rejects the token if the object's current class or the
         matching rules' `signed_url_max_ttl` now caps its lifetime below `exp - iat` (`401 token_invalid`). An
         unknown key ID is `401 token_revoked`. Served as an attachment with `Cache-Control: private, no-store`.
@@ -1071,10 +1071,10 @@ paths:
       summary: Serve a public object
       description: |
         The public route (ADR 0007 section 3, ADR 0011 section 6, ADR 0017 section 4). No credential. It serves only
-        an object verified `public` by its stamped `rumbu-visibility`; a prefix never makes anything public.
+        an object verified `public` by its stamped `rumbufs-visibility`; a prefix never makes anything public.
 
         - `200` or `206` for an object verified public. Backend 200 and 206 are the only backend statuses relayed.
-        - `304`, `412` and `416` are built locally for such an object. Rumbu evaluates `If-*` and Range itself and
+        - `304`, `412` and `416` are built locally for such an object. RumbuFS evaluates `If-*` and Range itself and
           never sends them to the backend. The `412` and `416` bodies are empty (design call; the ADRs give none).
         - Exactly three problem answers, each with a fixed body and no `detail` or `request_id`: `404 not_found`
           (private, unstamped, missing and invalid keys, byte-identical), `429 rate_limited` and
@@ -1128,7 +1128,7 @@ paths:
             '*/*':
               schema: {type: string, format: binary}
         '304':
-          description: Not modified, evaluated by Rumbu. No body.
+          description: Not modified, evaluated by RumbuFS. No body.
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
             Last-Modified: {$ref: '#/components/headers/LastModified'}
@@ -1145,7 +1145,7 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/PublicProblem'}
-              example: {"type":"urn:rumbu:problem:not_found","title":"Not found","status":404,"code":"not_found"}
+              example: {"type":"urn:rumbufs:problem:not_found","title":"Not found","status":404,"code":"not_found"}
         '412':
           description: A condition failed for a public object. Empty body.
           headers:
@@ -1168,7 +1168,7 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/PublicProblem'}
-              example: {"type":"urn:rumbu:problem:rate_limited","title":"Too many requests","status":429,"code":"rate_limited"}
+              example: {"type":"urn:rumbufs:problem:rate_limited","title":"Too many requests","status":429,"code":"rate_limited"}
         '503':
           description: Fixed answer for any backend failure or internal error before the response starts.
           headers:
@@ -1177,7 +1177,7 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/PublicProblem'}
-              example: {"type":"urn:rumbu:problem:backend_unavailable","title":"Backend unavailable","status":503,"code":"backend_unavailable"}
+              example: {"type":"urn:rumbufs:problem:backend_unavailable","title":"Backend unavailable","status":503,"code":"backend_unavailable"}
   /health:
     get:
       operationId: getHealth
@@ -1258,26 +1258,26 @@ components:
       name: key
       in: path
       required: true
-      x-rumbu-greedy: true
+      x-rumbufs-greedy: true
       description: |
-        The object key. Matches the rest of the path, slashes included (`x-rumbu-greedy`); a client sends it
+        The object key. Matches the rest of the path, slashes included (`x-rumbufs-greedy`); a client sends it
         percent-encoded as one value (`a/b` as `a%2Fb`), and the server also accepts the literal form. `%2F` is the
         byte `/`, decoded exactly once; there is no path cleaning, slash merging or redirect (ADR 0007 sections 5 to 8).
 
         A key is valid if it is UTF-8 of 1 to 1,024 bytes, has no C0 control character and no `0x7f`, has no segment
-        that is exactly `.` or `..` (including after the single decode of `%2E`), and is already in Unicode NFC. Rumbu
+        that is exactly `.` or `..` (including after the single decode of `%2E`), and is already in Unicode NFC. RumbuFS
         never normalises. Anything else is `400 invalid_key`. The empty key is `400`, never a listing. A trailing `/` is
-        allowed only for HEAD, DELETE and list. A key under `.rumbu/` is `403 reserved_prefix`. A JSON Schema pattern
+        allowed only for HEAD, DELETE and list. A key under `.rumbufs/` is `403 reserved_prefix`. A JSON Schema pattern
         cannot express these rules, so none is given (ADR 0008).
       schema: {type: string, minLength: 1}
     Token:
       name: token
       in: path
       required: true
-      description: A Rumbu signed token (PASETO `v4.local`, ADR 0012). It reveals no key, store or limit.
+      description: A RumbuFS signed token (PASETO `v4.local`, ADR 0012). It reveals no key, store or limit.
       schema: {type: string, minLength: 1}
     VisibilityHeader:
-      name: Rumbu-Visibility
+      name: Rumbufs-Visibility
       in: header
       required: false
       description: |
@@ -1285,12 +1285,12 @@ components:
         the value stays out of URLs and access logs (owner ruling R34). See the operation text for the checks.
       schema: {$ref: '#/components/schemas/Visibility'}
     ClassificationHeader:
-      name: Rumbu-Classification
+      name: Rumbufs-Classification
       in: header
       required: false
       description: |
         Requested class, stamped as explicit. It can be raised, never lowered below the existing explicit class or
-        the rules' class. A header for the same reason as `Rumbu-Visibility` (R34).
+        the rules' class. A header for the same reason as `Rumbufs-Visibility` (R34).
       schema: {$ref: '#/components/schemas/Classification'}
     IdempotencyKey:
       name: Idempotency-Key
@@ -1304,7 +1304,7 @@ components:
       name: Range
       in: header
       required: false
-      description: A single byte range. Multi-range and malformed ranges are answered by Rumbu itself.
+      description: A single byte range. Multi-range and malformed ranges are answered by RumbuFS itself.
       schema: {type: string}
     IfMatch:
       name: If-Match
@@ -1396,7 +1396,7 @@ components:
       description: |
         An RFC 9457 problem (ADR 0017 section 2). Sent with `Content-Type: application/problem+json` and
         `Cache-Control: no-store`. `instance` is never sent. `Retry-After` accompanies `rate_limited` and
-        `budget_exhausted`. The `x-rumbu-codes` extension carries each code's status and fixed title; a contract
+        `budget_exhausted`. The `x-rumbufs-codes` extension carries each code's status and fixed title; a contract
         test compares the enum and that map with the table in ADR 0017 section 3.
 
         A later release can add codes; it never removes one or changes its status. A client that gets a `code` it
@@ -1405,8 +1405,8 @@ components:
       properties:
         type:
           type: string
-          pattern: '^urn:rumbu:problem:[a-z_]+$'
-          description: '`urn:rumbu:problem:<code>`. Fixed per code, never dereferenced.'
+          pattern: '^urn:rumbufs:problem:[a-z_]+$'
+          description: '`urn:rumbufs:problem:<code>`. Fixed per code, never dereferenced.'
         title:
           type: string
           description: Fixed per code. Never varies with the request.
@@ -1459,8 +1459,8 @@ components:
         request_id:
           type: string
           format: uuid
-          description: A UUIDv7 (version 7) that Rumbu generates per request, never taken from the client. The same value as in the audit record.
-      x-rumbu-codes:
+          description: A UUIDv7 (version 7) that RumbuFS generates per request, never taken from the client. The same value as in the audit record.
+      x-rumbufs-codes:
         invalid_key: {status: [400], title: Invalid key}
         reserved_prefix: {status: [403], title: Reserved prefix}
         not_found: {status: [404], title: Not found}
@@ -1497,7 +1497,7 @@ components:
         write_conflict: {status: [409], title: Write conflict}
         object_exists: {status: [409], title: Object already exists}
       example:
-        type: urn:rumbu:problem:scope_missing
+        type: urn:rumbufs:problem:scope_missing
         title: Scope missing
         status: 403
         code: scope_missing
@@ -1513,7 +1513,7 @@ components:
       properties:
         type:
           type: string
-          pattern: '^urn:rumbu:problem:(not_found|rate_limited|backend_unavailable)$'
+          pattern: '^urn:rumbufs:problem:(not_found|rate_limited|backend_unavailable)$'
         title:
           type: string
           enum: [Not found, Too many requests, Backend unavailable]
@@ -1543,7 +1543,7 @@ components:
         object_id:
           type: string
           format: uuid
-          description: The `rumbu-id` (a UUIDv7). Absent on a pre-existing object that has none.
+          description: The `rumbufs-id` (a UUIDv7). Absent on a pre-existing object that has none.
     AccessInfo:
       type: object
       description: Access state of an object (ADR 0001 section 2, ADR 0009).
@@ -1702,7 +1702,7 @@ components:
           enum: [PUT]
         headers:
           type: object
-          description: Headers the client must send unchanged, including the signed `x-amz-meta-rumbu-*` names.
+          description: Headers the client must send unchanged, including the signed `x-amz-meta-rumbufs-*` names.
           additionalProperties: {type: string}
         upload_token:
           type: string
@@ -1820,7 +1820,7 @@ components:
         url:
           type: string
           description: |
-            The path `/v1/d/{token}` on this server. Put the address your clients use for Rumbu in front of it.
+            The path `/v1/d/{token}` on this server. Put the address your clients use for RumbuFS in front of it.
             Never a provider URL.
         expires_at: {type: string, format: date-time}
     IntakeReceipt:

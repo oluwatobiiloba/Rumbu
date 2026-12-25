@@ -1,4 +1,4 @@
-// Package auth implements Rumbu API keys: generation, the stored hashed form,
+// Package auth implements RumbuFS API keys: generation, the stored hashed form,
 // scopes and prefix limits (ADR 0015, section 4).
 package auth
 

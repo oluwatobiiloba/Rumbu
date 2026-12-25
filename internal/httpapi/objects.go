@@ -11,12 +11,12 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/oluwatobiiloba/rumbu/internal/access"
-	"github.com/oluwatobiiloba/rumbu/internal/audit"
-	"github.com/oluwatobiiloba/rumbu/internal/auth"
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
-	"github.com/oluwatobiiloba/rumbu/internal/transfer"
+	"github.com/oluwatobiiloba/rumbufs/internal/access"
+	"github.com/oluwatobiiloba/rumbufs/internal/audit"
+	"github.com/oluwatobiiloba/rumbufs/internal/auth"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/transfer"
 )
 
 const defaultContentType = "application/octet-stream"
@@ -31,7 +31,7 @@ type objReq struct {
 	be    backend.Backend
 	pol   *access.Policy
 	k     key.Key
-	// objectID is the object's rumbu-id once known; records name it.
+	// objectID is the object's rumbufs-id once known; records name it.
 	objectID string
 	// seen is the state of the object, once it was read. A refusal records it.
 	seen access.Effective
@@ -204,7 +204,7 @@ func problemFor(err error) (Code, string) {
 	case errors.Is(err, access.ErrSensitiveCannotBePublic):
 		return CodeSensitiveCannotBePublic, "A sensitive object cannot be public."
 	case errors.Is(err, access.ErrPublicPIINeedsOpaqueKey):
-		return CodePublicPiiNeedsOpaqueKey, "A public pii object needs a key that Rumbu generated."
+		return CodePublicPiiNeedsOpaqueKey, "A public pii object needs a key that RumbuFS generated."
 	case errors.Is(err, access.ErrAboveMaxBytes):
 		return CodePayloadTooLarge, "The body is larger than this store's rules allow."
 	case errors.Is(err, access.ErrTypeNotAllowed):
@@ -242,7 +242,7 @@ func problemFor(err error) (Code, string) {
 	case errors.Is(err, backend.ErrRangeNotSatisfiable):
 		return CodeRangeNotSatisfiable, "The range cannot be satisfied."
 	case errors.Is(err, backend.ErrUnavailable), errors.Is(err, backend.ErrThrottled),
-		errors.Is(err, backend.ErrNoSuchUpload): // the store dropped an upload that Rumbu was writing.
+		errors.Is(err, backend.ErrNoSuchUpload): // the store dropped an upload that RumbuFS was writing.
 		return CodeBackendUnavailable, "The storage backend is unavailable."
 	}
 	return CodeInternal, "An internal error occurred."
@@ -390,22 +390,22 @@ func notModified(w http.ResponseWriter, err error) bool {
 	return true
 }
 
-// accessHeaders reads the Rumbu-Visibility and Rumbu-Classification request
+// accessHeaders reads the Rumbufs-Visibility and Rumbufs-Classification request
 // headers into a WriteRequest. It answers 400 for an invalid or repeated one.
 func accessHeaders(w http.ResponseWriter, r *http.Request) (access.WriteRequest, bool) {
 	var req access.WriteRequest
-	if v := r.Header.Values("Rumbu-Visibility"); len(v) > 0 {
+	if v := r.Header.Values("Rumbufs-Visibility"); len(v) > 0 {
 		vis, ok := backend.LookupVisibility(v[0])
 		if !ok || len(v) > 1 {
-			writeProblem(w, r, CodeInvalidRequest, "The Rumbu-Visibility header is not a valid visibility.")
+			writeProblem(w, r, CodeInvalidRequest, "The Rumbufs-Visibility header is not a valid visibility.")
 			return req, false
 		}
 		req.Visibility, req.VisibilitySet = vis, true
 	}
-	if v := r.Header.Values("Rumbu-Classification"); len(v) > 0 {
+	if v := r.Header.Values("Rumbufs-Classification"); len(v) > 0 {
 		class, ok := backend.LookupClass(v[0])
 		if !ok || len(v) > 1 {
-			writeProblem(w, r, CodeInvalidRequest, "The Rumbu-Classification header is not a valid classification.")
+			writeProblem(w, r, CodeInvalidRequest, "The Rumbufs-Classification header is not a valid classification.")
 			return req, false
 		}
 		req.Class = class

@@ -123,7 +123,7 @@ func writeProblemStatus(w http.ResponseWriter, r *http.Request, c Code, status i
 		detail = "An internal error occurred."
 	}
 	body, err := json.Marshal(problem{
-		Type:      "urn:rumbu:problem:" + string(c),
+		Type:      "urn:rumbufs:problem:" + string(c),
 		Title:     e.Title,
 		Status:    status,
 		Code:      c,

@@ -36,11 +36,11 @@ type caseResult struct {
 
 // report is the file test/compat/out/<target>.json.
 type report struct {
-	Target       string       `json:"target"`
-	Preset       string       `json:"preset"`
-	RumbuVersion string       `json:"rumbu_version"`
-	Started      string       `json:"started"`
-	Cases        []caseResult `json:"cases"`
+	Target  string       `json:"target"`
+	Preset  string       `json:"preset"`
+	Version string       `json:"rumbu_version"`
+	Started string       `json:"started"`
+	Cases   []caseResult `json:"cases"`
 }
 
 // entry is a case being recorded; its status is decided when the test ends.
@@ -125,12 +125,12 @@ func gitVersion() string {
 }
 
 // reportLabel is the target name a report is filed under. With
-// RUMBU_COMPAT_CHECKSUMS set to anything but when_required it is
+// RUMBUFS_COMPAT_CHECKSUMS set to anything but when_required it is
 // <target>-when_supported (the matrix tool refuses dots in a target name), so
 // the plain report of the same target is never overwritten. The report's
 // preset stays the plain target.
 func reportLabel(target string) string {
-	if v := os.Getenv("RUMBU_COMPAT_CHECKSUMS"); v != "" && v != "when_required" {
+	if v := os.Getenv("RUMBUFS_COMPAT_CHECKSUMS"); v != "" && v != "when_required" {
 		return target + "-" + v
 	}
 	return target
@@ -149,7 +149,7 @@ func writeReports(dir string, targets []string) error {
 		cases := append([]caseResult{}, registry.results[target]...)
 		sort.SliceStable(cases, func(i, j int) bool { return cases[i].ID < cases[j].ID })
 		data, err := json.MarshalIndent(report{
-			Target: reportLabel(target), Preset: target, RumbuVersion: version,
+			Target: reportLabel(target), Preset: target, Version: version,
 			Started: registry.started.Format(time.RFC3339), Cases: cases,
 		}, "", "  ")
 		if err != nil {

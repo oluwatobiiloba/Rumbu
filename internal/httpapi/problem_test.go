@@ -18,16 +18,16 @@ func TestCatalogueMatchesSpec(t *testing.T) {
 		t.Fatal("Problem schema missing")
 	}
 	p := pv.Schema()
-	ext, ok := p.Extensions.Get("x-rumbu-codes")
+	ext, ok := p.Extensions.Get("x-rumbufs-codes")
 	if !ok {
-		t.Fatal("x-rumbu-codes missing")
+		t.Fatal("x-rumbufs-codes missing")
 	}
 	var spec map[string]struct {
 		Status []int  `yaml:"status"`
 		Title  string `yaml:"title"`
 	}
 	if err := ext.Decode(&spec); err != nil {
-		t.Fatalf("decode x-rumbu-codes: %v", err)
+		t.Fatalf("decode x-rumbufs-codes: %v", err)
 	}
 	if len(spec) != 35 || len(catalogue) != 35 {
 		t.Fatalf("spec has %d codes, catalogue %d, want 35", len(spec), len(catalogue))
@@ -98,7 +98,7 @@ func TestProblemShape(t *testing.T) {
 			t.Fatal(err)
 		}
 		e := catalogue[c]
-		if m.Type != "urn:rumbu:problem:"+string(c) || m.Title != e.Title || m.Status != e.Status || resp.StatusCode != e.Status {
+		if m.Type != "urn:rumbufs:problem:"+string(c) || m.Title != e.Title || m.Status != e.Status || resp.StatusCode != e.Status {
 			t.Errorf("%s: got %+v (http %d)", c, m, resp.StatusCode)
 		}
 		id, err := uuid.Parse(m.RequestID)

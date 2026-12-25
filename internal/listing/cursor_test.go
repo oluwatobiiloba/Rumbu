@@ -190,7 +190,7 @@ func TestCursorWireForm(t *testing.T) {
 		t.Fatalf("payload has a kid: %s", raw)
 	}
 	want := hmac.New(sha256.New, key32(1))
-	want.Write([]byte("rumbu-cursor-v1\x00"))
+	want.Write([]byte("rumbufs-cursor-v1\x00"))
 	want.Write(raw)
 	_, m, _ := strings.Cut(s, ".")
 	_ = m

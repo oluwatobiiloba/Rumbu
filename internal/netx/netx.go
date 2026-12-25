@@ -1,4 +1,4 @@
-// Package netx caps the kernel buffers of Rumbu's TCP connections.
+// Package netx caps the kernel buffers of RumbuFS's TCP connections.
 //
 // Linux grows a socket's send and receive buffers on its own (up to tcp_wmem and
 // tcp_rmem, several MiB each), and cgroup v2 charges that memory to the container.

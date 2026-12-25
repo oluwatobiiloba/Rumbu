@@ -1,6 +1,6 @@
-# Contributing to Rumbu
+# Contributing to RumbuFS
 
-Thanks for helping. Rumbu is licensed under Apache-2.0 and has no CLA.
+Thanks for helping. RumbuFS is licensed under Apache-2.0 and has no CLA.
 
 ## Developer Certificate of Origin
 
@@ -39,7 +39,7 @@ the tag.
 
 ## Docs
 
-Write for someone who has never seen Rumbu. `README.md` and `docs/quickstart.md` are run word for word
+Write for someone who has never seen RumbuFS. `README.md` and `docs/quickstart.md` are run word for word
 in CI. `docs/configuration.md` is generated: change `internal/config/reference_test.go`. A page on the
 docs site needs a line in `docs/SUMMARY.md`. `scripts/docs-site.sh` builds the site and checks every
 link.

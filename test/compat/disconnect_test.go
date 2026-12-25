@@ -59,7 +59,7 @@ func httpDisconnect(t *testing.T, e *httpEnv) {
 			t.Fatal("cannot connect to the server")
 		}
 		_ = conn.SetDeadline(time.Now().Add(3 * time.Minute))
-		_, err = fmt.Fprintf(conn, "%s\r\nHost: rumbu\r\nContent-Type: application/octet-stream\r\nContent-Length: %d\r\n\r\n%s", c.request, 40<<20, payload(24<<20))
+		_, err = fmt.Fprintf(conn, "%s\r\nHost: rumbufs\r\nContent-Type: application/octet-stream\r\nContent-Length: %d\r\n\r\n%s", c.request, 40<<20, payload(24<<20))
 		if err != nil {
 			_ = conn.Close()
 			t.Fatalf("%s: sending the first parts failed", c.name)

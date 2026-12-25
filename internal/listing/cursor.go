@@ -27,7 +27,7 @@ var ErrCursorTooLong = errors.New("listing: cursor too long")
 
 const (
 	maxCursorLen = 4096
-	macTag       = "rumbu-cursor-v1\x00"
+	macTag       = "rumbufs-cursor-v1\x00"
 	keyLen       = 32
 )
 

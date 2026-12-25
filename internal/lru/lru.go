@@ -1,5 +1,5 @@
 // Package lru is a small bounded least-recently-used cache. It is safe for
-// concurrent use and imports nothing from Rumbu.
+// concurrent use and imports nothing from RumbuFS.
 package lru
 
 import (

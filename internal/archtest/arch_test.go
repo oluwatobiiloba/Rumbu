@@ -14,7 +14,7 @@ import (
 	"testing"
 )
 
-const modPath = "github.com/oluwatobiiloba/rumbu/internal/"
+const modPath = "github.com/oluwatobiiloba/rumbufs/internal/"
 
 // imports maps a package directory under internal/ (slash form, for example
 // "backend/s3") to the import paths of its non-test files.
@@ -230,11 +230,11 @@ func TestImportBoundaries(t *testing.T) {
 
 // TestWhoConnects: the S3 driver is the only code of the server that opens a
 // connection. The two commands connect to the operator's own addresses: the
-// health check to this Rumbu, the probe to URLs the store's driver signed.
+// health check to this RumbuFS, the probe to URLs the store's driver signed.
 // Webhooks and other caller-named addresses need a guarded dialer first.
 func TestWhoConnects(t *testing.T) {
 	allowed := map[string]bool{
-		"internal/backend/s3/s3.go": true, "internal/netx/netx.go": true, "cmd/rumbu/healthcheck.go": true, "cmd/rumbu/probe.go": true,
+		"internal/backend/s3/s3.go": true, "internal/netx/netx.go": true, "cmd/rumbufs/healthcheck.go": true, "cmd/rumbufs/probe.go": true,
 		"internal/backend/backendtest/direct.go": true, // the tests every backend must pass
 	}
 	calls := regexp.MustCompile(`\b(?:http\.(?:Client|Transport|DefaultClient|DefaultTransport|Get|Head|Post|PostForm|NewRequest|NewRequestWithContext)|httputil\.\w+|(?:net|tls)\.(?:Dial\w*))\b`)

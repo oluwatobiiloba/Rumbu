@@ -10,14 +10,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbu/internal/access"
-	"github.com/oluwatobiiloba/rumbu/internal/audit"
-	"github.com/oluwatobiiloba/rumbu/internal/auth"
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
-	"github.com/oluwatobiiloba/rumbu/internal/sniff"
-	"github.com/oluwatobiiloba/rumbu/internal/token"
-	"github.com/oluwatobiiloba/rumbu/internal/transfer"
+	"github.com/oluwatobiiloba/rumbufs/internal/access"
+	"github.com/oluwatobiiloba/rumbufs/internal/audit"
+	"github.com/oluwatobiiloba/rumbufs/internal/auth"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/sniff"
+	"github.com/oluwatobiiloba/rumbufs/internal/token"
+	"github.com/oluwatobiiloba/rumbufs/internal/transfer"
 )
 
 // intakeWrite is the write an intake upload makes: private, under a generated
@@ -212,7 +212,7 @@ func declaredType(v string) (string, error) {
 }
 
 // intakeUpload is POST /v1/u/{token} for an intake token: write-only, private,
-// under a key that Rumbu generates (ADR 0003). The file name, visibility and
+// under a key that RumbuFS generates (ADR 0003). The file name, visibility and
 // class a client sends are ignored, and the answer is a receipt that opens
 // nothing. As on /v1/d, a token that no longer fits the current rules is
 // refused, never trimmed; only the class may rise with them.

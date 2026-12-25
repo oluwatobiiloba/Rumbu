@@ -18,7 +18,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/oluwatobiiloba/rumbu/internal/auth"
+	"github.com/oluwatobiiloba/rumbufs/internal/auth"
 )
 
 // The secrets of a deployment, each with its own marker.
@@ -154,7 +154,7 @@ func upload(t *testing.T, method, target string, headers any, body string) strin
 // secrets where they do not belong. No marker may appear in a log line, an
 // audit line, a metric, a header or a body, except where the API returns that
 // secret on purpose. The same run proves that no request changes which host
-// Rumbu calls.
+// RumbuFS calls.
 func TestCanarySecrets(t *testing.T) {
 	apiKey, stored, err := auth.Generate(rand.Reader)
 	if err != nil {
@@ -171,13 +171,13 @@ func TestCanarySecrets(t *testing.T) {
 	t.Cleanup(down.Close)
 
 	env := []string{
-		"RUMBU_DEV=true", "RUMBU_SERVER__ADDR=127.0.0.1:0", "RUMBU_LOG__LEVEL=debug",
-		"RUMBU_LOG_HMAC_KEY=" + b64(canaryLog), "RUMBU_SIGNING_KEYS=k1:" + b64(canarySigning), "RUMBU_CURSOR_KEY=k1:" + b64(canaryCursor),
-		"RUMBU_API_KEYS__TEST__HASH=" + stored, "RUMBU_API_KEYS__TEST__PREFIXES=*", "RUMBU_API_KEYS__TEST__STORES=files,down",
-		"RUMBU_API_KEYS__TEST__SCOPES=objects:read,objects:write,objects:delete,access:write",
+		"RUMBUFS_DEV=true", "RUMBUFS_SERVER__ADDR=127.0.0.1:0", "RUMBUFS_LOG__LEVEL=debug",
+		"RUMBUFS_LOG_HMAC_KEY=" + b64(canaryLog), "RUMBUFS_SIGNING_KEYS=k1:" + b64(canarySigning), "RUMBUFS_CURSOR_KEY=k1:" + b64(canaryCursor),
+		"RUMBUFS_API_KEYS__TEST__HASH=" + stored, "RUMBUFS_API_KEYS__TEST__PREFIXES=*", "RUMBUFS_API_KEYS__TEST__STORES=files,down",
+		"RUMBUFS_API_KEYS__TEST__SCOPES=objects:read,objects:write,objects:delete,access:write",
 	}
 	for name, endpoint := range map[string]string{"FILES": wire.URL, "DOWN": down.URL} {
-		p := "RUMBU_STORES__" + name + "__"
+		p := "RUMBUFS_STORES__" + name + "__"
 		env = append(env, p+"PRESET=aws", p+"BUCKET="+wireBucket, p+"REGION=eu-west-1", p+"ENDPOINT="+endpoint, p+"PATH_STYLE=true",
 			p+"ACCESS_KEY_ID="+canaryAKID, p+"SECRET_ACCESS_KEY="+canarySecret)
 	}
@@ -194,8 +194,8 @@ func TestCanarySecrets(t *testing.T) {
 	put, post, get := http.MethodPut, http.MethodPost, http.MethodGet
 	// Every operation succeeds once.
 	tr.ok("putObject", put, obj+"a.txt", "hello", "Content-Type", "text/plain")
-	tr.ok("putObject", put, obj+"none.txt", "hello", "Content-Type", "text/plain", "Rumbu-Classification", "none")
-	tr.ok("putObject", put, obj+"pub.txt", "hello", "Content-Type", "text/plain", "Rumbu-Classification", "none", "Rumbu-Visibility", "public")
+	tr.ok("putObject", put, obj+"none.txt", "hello", "Content-Type", "text/plain", "Rumbufs-Classification", "none")
+	tr.ok("putObject", put, obj+"pub.txt", "hello", "Content-Type", "text/plain", "Rumbufs-Classification", "none", "Rumbufs-Visibility", "public")
 	tr.ok("putObject", put, obj+"big.bin", strings.Repeat("x", 9<<20))
 	tr.ok("getObject", get, obj+"a.txt", "", "Range", "bytes=1-2")
 	tr.ok("headObject", http.MethodHead, obj+"a.txt", "")
@@ -252,7 +252,7 @@ func TestCanarySecrets(t *testing.T) {
 		tr.send("bad credential", get, obj+"a.txt", nil, "Authorization", a)
 	}
 	tr.send("bad body", post, v1+"copy", []byte(`{"source_key":"`+apiKey+`","`+canarySecret+`":1}`))
-	tr.send("bad header", put, obj+"x", []byte("x"), "Rumbu-Visibility", apiKey)
+	tr.send("bad header", put, obj+"x", []byte("x"), "Rumbufs-Visibility", apiKey)
 	tr.send("bad method", apiKey[:20], obj+"x", nil)
 
 	// The failing store.
@@ -336,10 +336,10 @@ func TestCanaryStartup(t *testing.T) {
 		}
 		return p
 	}
-	const p = "RUMBU_STORES__FILES__"
+	const p = "RUMBUFS_STORES__FILES__"
 	base := map[string]string{
-		"RUMBU_SERVER__ADDR": "127.0.0.1:0", "RUMBU_LOG_HMAC_KEY": b64(canaryLog), "RUMBU_SIGNING_KEYS": "k1:" + b64(canarySigning), "RUMBU_CURSOR_KEY": "k1:" + b64(canaryCursor),
-		"RUMBU_API_KEYS__TEST__HASH": stored, "RUMBU_API_KEYS__TEST__PREFIXES": "*", "RUMBU_API_KEYS__TEST__SCOPES": "objects:read",
+		"RUMBUFS_SERVER__ADDR": "127.0.0.1:0", "RUMBUFS_LOG_HMAC_KEY": b64(canaryLog), "RUMBUFS_SIGNING_KEYS": "k1:" + b64(canarySigning), "RUMBUFS_CURSOR_KEY": "k1:" + b64(canaryCursor),
+		"RUMBUFS_API_KEYS__TEST__HASH": stored, "RUMBUFS_API_KEYS__TEST__PREFIXES": "*", "RUMBUFS_API_KEYS__TEST__SCOPES": "objects:read",
 		p + "PRESET": "aws", p + "BUCKET": "bkt", p + "REGION": "eu-west-1", p + "ACCESS_KEY_ID": canaryAKID, p + "SECRET_ACCESS_KEY": canarySecret,
 	}
 	cases := []struct {
@@ -350,26 +350,26 @@ func TestCanaryStartup(t *testing.T) {
 		{"password in the endpoint", map[string]string{p + "ENDPOINT": "https://user:" + canarySecret + "@store.example"}, nil},
 		{"secret as endpoint", map[string]string{p + "ENDPOINT": canarySecret}, nil},
 		{"plain-HTTP endpoint with a password", map[string]string{p + "ENDPOINT": "http://user:" + canarySecret + "@store.example"}, nil},
-		{"signing key without an ID", map[string]string{"RUMBU_SIGNING_KEYS": b64(canarySigning)}, nil},
-		{"signing key not encoded", map[string]string{"RUMBU_SIGNING_KEYS": "k1:" + canarySigning}, nil},
-		{"signing key too short", map[string]string{"RUMBU_SIGNING_KEYS": "k1:" + b64(canarySecret[:20])}, nil},
-		{"signing key as ID", map[string]string{"RUMBU_SIGNING_KEYS": canarySigning + canarySigning + ":" + b64(canarySigning)}, nil},
-		{"repeated key ID", map[string]string{"RUMBU_CURSOR_KEY": "k1:" + b64(canaryCursor) + ",k1:" + b64(canarySigning)}, nil},
-		{"log key not encoded", map[string]string{"RUMBU_LOG_HMAC_KEY": canaryLog}, nil},
-		{"API key in place of its hash", map[string]string{"RUMBU_API_KEYS__TEST__HASH": apiKey}, nil},
-		{"API key as a scope", map[string]string{"RUMBU_API_KEYS__TEST__SCOPES": apiKey}, nil},
+		{"signing key without an ID", map[string]string{"RUMBUFS_SIGNING_KEYS": b64(canarySigning)}, nil},
+		{"signing key not encoded", map[string]string{"RUMBUFS_SIGNING_KEYS": "k1:" + canarySigning}, nil},
+		{"signing key too short", map[string]string{"RUMBUFS_SIGNING_KEYS": "k1:" + b64(canarySecret[:20])}, nil},
+		{"signing key as ID", map[string]string{"RUMBUFS_SIGNING_KEYS": canarySigning + canarySigning + ":" + b64(canarySigning)}, nil},
+		{"repeated key ID", map[string]string{"RUMBUFS_CURSOR_KEY": "k1:" + b64(canaryCursor) + ",k1:" + b64(canarySigning)}, nil},
+		{"log key not encoded", map[string]string{"RUMBUFS_LOG_HMAC_KEY": canaryLog}, nil},
+		{"API key in place of its hash", map[string]string{"RUMBUFS_API_KEYS__TEST__HASH": apiKey}, nil},
+		{"API key as a scope", map[string]string{"RUMBUFS_API_KEYS__TEST__SCOPES": apiKey}, nil},
 		{"misspelled secret", map[string]string{p + "SECRET_KEY": canarySecret}, nil},
-		{"secret in a variable's name", map[string]string{"RUMBU_" + strings.ToUpper(strings.ReplaceAll(canarySecret, "-", "_")): "x"}, nil},
+		{"secret in a variable's name", map[string]string{"RUMBUFS_" + strings.ToUpper(strings.ReplaceAll(canarySecret, "-", "_")): "x"}, nil},
 		{"secret given twice", map[string]string{p + "SECRET_ACCESS_KEY_FILE": file("secret", canarySecret)}, nil},
 		{"missing secret file", map[string]string{p + "SECRET_ACCESS_KEY": "", p + "SECRET_ACCESS_KEY_FILE": filepath.Join(dir, "none")}, nil},
 		{"secret in place of its file", map[string]string{p + "SECRET_ACCESS_KEY": "", p + "SECRET_ACCESS_KEY_FILE": canarySecret}, nil},
-		{"signing key in place of its file", map[string]string{"RUMBU_SIGNING_KEYS": "", "RUMBU_SIGNING_KEYS_FILE": "k1:" + b64(canarySigning)}, nil},
-		{"signing key as an address", map[string]string{"RUMBU_SERVER__ADDR": "k1:" + b64(canarySigning)}, nil},
-		{"secret as the config file", map[string]string{"RUMBU_CONFIG": canarySecret}, nil},
-		{"secret as a boolean", map[string]string{"RUMBU_DEV": canarySecret}, nil},
-		{"secret as an address", map[string]string{"RUMBU_SERVER__ADDR": canarySecret}, nil},
+		{"signing key in place of its file", map[string]string{"RUMBUFS_SIGNING_KEYS": "", "RUMBUFS_SIGNING_KEYS_FILE": "k1:" + b64(canarySigning)}, nil},
+		{"signing key as an address", map[string]string{"RUMBUFS_SERVER__ADDR": "k1:" + b64(canarySigning)}, nil},
+		{"secret as the config file", map[string]string{"RUMBUFS_CONFIG": canarySecret}, nil},
+		{"secret as a boolean", map[string]string{"RUMBUFS_DEV": canarySecret}, nil},
+		{"secret as an address", map[string]string{"RUMBUFS_SERVER__ADDR": canarySecret}, nil},
 		{"secret as a preset", map[string]string{p + "PRESET": canarySecret}, nil},
-		{"secret as a duration", map[string]string{"RUMBU_SERVER__DRAIN_DELAY": canarySecret}, nil},
+		{"secret as a duration", map[string]string{"RUMBUFS_SERVER__DRAIN_DELAY": canarySecret}, nil},
 		{"unknown field in the file", nil, []string{"serve", "--config", file("a.yaml", "stores:\n  files:\n    secret: "+canarySecret+"\n")}},
 		{"broken file", nil, []string{"serve", "--config", file("b.yaml", "stores: [\n  secret_access_key: "+canarySecret+": x\n")}},
 		{"secret in the file as a list", nil, []string{"serve", "--config", file("c.yaml", "stores:\n  files:\n    secret_access_key: ["+canarySecret+"]\n")}},

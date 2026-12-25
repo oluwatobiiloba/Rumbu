@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/oluwatobiiloba/rumbu/internal/audit"
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/backend/memfake"
+	"github.com/oluwatobiiloba/rumbufs/internal/audit"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend/memfake"
 )
 
 func (hn *harness) patch(k, body string, hdr ...string) resp {
@@ -74,10 +74,10 @@ func TestPatchExpiresIsHTTPDate(t *testing.T) {
 	}
 }
 
-func TestPatchPreservesRumbuNames(t *testing.T) {
+func TestPatchPreservesRumbuFSNames(t *testing.T) {
 	hn := newHarness(t)
 	hn.mem.PutRaw("docs/a", []byte("x"), map[string]string{
-		"rumbu-id": "id-1", "rumbu-key": "generated", "rumbu-v": "1", "rumbu-filename": "a.txt", "x-foreign": "keep",
+		"rumbufs-id": "id-1", "rumbufs-key": "generated", "rumbufs-v": "1", "rumbufs-filename": "a.txt", "x-foreign": "keep",
 	})
 	_, before, _ := hn.mem.Object("docs/a")
 	if r := hn.patch("docs/a", `{"cache_control":"no-cache"}`); r.Status != 200 {
@@ -132,7 +132,7 @@ func TestPatchMissing404(t *testing.T) {
 	hn.onlyAudit(0)
 }
 
-// idOf returns the rumbu-id of a stored object.
+// idOf returns the rumbufs-id of a stored object.
 func (hn *harness) idOf(k string) string {
 	hn.t.Helper()
 	_, meta, _ := hn.mem.Object(k)
@@ -140,7 +140,7 @@ func (hn *harness) idOf(k string) string {
 }
 
 // wantPatchErrorLine checks the one audit line of a refused PATCH: an error
-// of object.write that names the object by its rumbu-id.
+// of object.write that names the object by its rumbufs-id.
 func (hn *harness) wantPatchErrorLine(id, reason string) {
 	hn.t.Helper()
 	l := hn.onlyAudit(1)[0]

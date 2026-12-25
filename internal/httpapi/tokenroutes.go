@@ -8,9 +8,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/oluwatobiiloba/rumbu/internal/audit"
-	"github.com/oluwatobiiloba/rumbu/internal/ratelimit"
-	"github.com/oluwatobiiloba/rumbu/internal/token"
+	"github.com/oluwatobiiloba/rumbufs/internal/audit"
+	"github.com/oluwatobiiloba/rumbufs/internal/ratelimit"
+	"github.com/oluwatobiiloba/rumbufs/internal/token"
 )
 
 // TokenSettings are what the signed-token mints and routes work with.
@@ -61,7 +61,7 @@ func tokenCode(err error) Code {
 }
 
 // refuseToken answers 401 with c and audits rec as auth.fail. The detail is
-// fixed per code: a token Rumbu did not make and a real one that the current
+// fixed per code: a token RumbuFS did not make and a real one that the current
 // rules refuse get the same token_invalid.
 func (s *server) refuseToken(w http.ResponseWriter, r *http.Request, rec audit.Record, c Code) {
 	rec.Event, rec.Outcome, rec.Reason = audit.EventAuthFail, audit.OutcomeDeny, string(c)

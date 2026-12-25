@@ -18,22 +18,22 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/oluwatobiiloba/rumbu/internal/access"
-	"github.com/oluwatobiiloba/rumbu/internal/audit"
-	"github.com/oluwatobiiloba/rumbu/internal/auth"
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/backend/s3"
-	"github.com/oluwatobiiloba/rumbu/internal/clientip"
-	"github.com/oluwatobiiloba/rumbu/internal/config"
-	"github.com/oluwatobiiloba/rumbu/internal/httpapi"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
-	"github.com/oluwatobiiloba/rumbu/internal/listing"
-	"github.com/oluwatobiiloba/rumbu/internal/netx"
-	"github.com/oluwatobiiloba/rumbu/internal/obs"
-	"github.com/oluwatobiiloba/rumbu/internal/publicroute"
-	"github.com/oluwatobiiloba/rumbu/internal/sweeper"
-	"github.com/oluwatobiiloba/rumbu/internal/token"
-	"github.com/oluwatobiiloba/rumbu/internal/transfer"
+	"github.com/oluwatobiiloba/rumbufs/internal/access"
+	"github.com/oluwatobiiloba/rumbufs/internal/audit"
+	"github.com/oluwatobiiloba/rumbufs/internal/auth"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend/s3"
+	"github.com/oluwatobiiloba/rumbufs/internal/clientip"
+	"github.com/oluwatobiiloba/rumbufs/internal/config"
+	"github.com/oluwatobiiloba/rumbufs/internal/httpapi"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/listing"
+	"github.com/oluwatobiiloba/rumbufs/internal/netx"
+	"github.com/oluwatobiiloba/rumbufs/internal/obs"
+	"github.com/oluwatobiiloba/rumbufs/internal/publicroute"
+	"github.com/oluwatobiiloba/rumbufs/internal/sweeper"
+	"github.com/oluwatobiiloba/rumbufs/internal/token"
+	"github.com/oluwatobiiloba/rumbufs/internal/transfer"
 )
 
 // serveHooks let tests replace the S3 driver and learn the bound address.
@@ -102,7 +102,7 @@ func newListing(ring config.Ring, m *obs.Metrics, log *slog.Logger) (*listing.Se
 	}
 	codec, err := listing.NewCodec(keys)
 	if err != nil {
-		return nil, errors.New("RUMBU_CURSOR_KEY must hold at least one key of exactly 32 bytes")
+		return nil, errors.New("RUMBUFS_CURSOR_KEY must hold at least one key of exactly 32 bytes")
 	}
 	return listing.NewService(codec, listing.Limits{HopLimit: 10, SortedCalls: 20, SortCap: 10000}, listing.Hooks{
 		Omitted: func(store, reason string, n int) {
@@ -126,7 +126,7 @@ func newTokenRing(ring config.Ring) (*token.Ring, error) {
 	}
 	r, err := token.NewRing(keys, time.Now)
 	if err != nil {
-		return nil, fmt.Errorf("RUMBU_SIGNING_KEYS: %w", err)
+		return nil, fmt.Errorf("RUMBUFS_SIGNING_KEYS: %w", err)
 	}
 	return r, nil
 }
@@ -181,7 +181,7 @@ func serve(ctx context.Context, environ []string, configFile string, stdout, std
 	host, _ := os.Hostname()
 	cfg, warnings, err := config.Load(config.Sources{Environ: environ, ReadFile: os.ReadFile, Hostname: host, ConfigFile: configFile})
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "rumbu: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "rumbufs: %v\n", err)
 		return exitFailure
 	}
 	key.Init(cfg.LogHMACKey.Bytes())
@@ -205,7 +205,7 @@ func serve(ctx context.Context, environ []string, configFile string, stdout, std
 	for name, sc := range cfg.Stores {
 		b, err := newBackend(name, sc)
 		if err != nil {
-			_, _ = fmt.Fprintf(stderr, "rumbu: store %q: cannot create the backend: %v\n", name, err)
+			_, _ = fmt.Fprintf(stderr, "rumbufs: store %q: cannot create the backend: %v\n", name, err)
 			return exitFailure
 		}
 		drivers = append(drivers, b)
@@ -224,7 +224,7 @@ func serve(ctx context.Context, environ []string, configFile string, stdout, std
 	}
 	verifier, err := auth.NewVerifier(entries)
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "rumbu: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "rumbufs: %v\n", err)
 		return exitFailure
 	}
 
@@ -249,13 +249,13 @@ func serve(ctx context.Context, environ []string, configFile string, stdout, std
 
 	listSvc, err := newListing(cfg.CursorKeys, m, log)
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "rumbu: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "rumbufs: %v\n", err)
 		return exitFailure
 	}
 
 	tokens, err := newTokenRing(cfg.SigningKeys)
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "rumbu: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "rumbufs: %v\n", err)
 		return exitFailure
 	}
 
@@ -267,7 +267,7 @@ func serve(ctx context.Context, environ []string, configFile string, stdout, std
 
 	ln, err := net.Listen("tcp", cfg.Server.Addr)
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "rumbu: cannot listen on %s\n", cfg.Server.Addr)
+		_, _ = fmt.Fprintf(stderr, "rumbufs: cannot listen on %s\n", cfg.Server.Addr)
 		return exitFailure
 	}
 	ln = netx.Listener(ln)

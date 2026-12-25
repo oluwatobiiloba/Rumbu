@@ -1,10 +1,10 @@
-# Rumbu
+# RumbuFS
 
-Rumbu is a file service that you run in front of your own S3-compatible bucket. Your apps talk to a small REST API. Rumbu decides who may read what, hands out links that expire, takes uploads from people without an account, and writes an audit line for each change and for each read of personal data.
+RumbuFS is a file service that you run in front of your own S3-compatible bucket. Your apps talk to a small REST API. RumbuFS decides who may read what, hands out links that expire, takes uploads from people without an account, and writes an audit line for each change and for each read of personal data.
 
 It is one static binary or a small container, and it needs no database: everything it must remember about a file is stored with the file.
 
-- **Private by default.** A file has a public URL only after someone with the right scope published it. Pointing Rumbu at an existing bucket makes nothing public.
+- **Private by default.** A file has a public URL only after someone with the right scope published it. Pointing RumbuFS at an existing bucket makes nothing public.
 - **Classes.** A file is `none`, `internal`, `pii` or `sensitive`, by rule or by upload. A class decides how long links live, what is audited and what can never be public. A private file without a class is treated as `pii`.
 - **Links and upload tokens.** Give a browser a download link, or a token that can only add files and read nothing. Your API key stays on your server.
 - **Direct transfers.** Large files can go straight to the bucket with presigned URLs, and are checked before they count.
@@ -14,39 +14,39 @@ It is one static binary or a small container, and it needs no database: everythi
 
 ## First upload
 
-You need Docker and `curl`. This starts a throwaway bucket (SeaweedFS) and Rumbu next to it, on your machine only.
+You need Docker and `curl`. This starts a throwaway bucket (SeaweedFS) and RumbuFS next to it, on your machine only.
 
 <!-- readme:start -->
 ```sh
-docker network create rumbu
+docker network create rumbufs
 
 # 1. A bucket to play with.
-docker run -d --name rumbu-s3 --network rumbu \
+docker run -d --name rumbufs-s3 --network rumbufs \
   -e AWS_ACCESS_KEY_ID=demo -e AWS_SECRET_ACCESS_KEY=demo-secret-key \
   chrislusf/seaweedfs:4.56 server -s3
-until docker exec rumbu-s3 sh -c 'echo "s3.bucket.create -name files" | weed shell' 2>&1 | grep -q 'created bucket'; do sleep 1; done
+until docker exec rumbufs-s3 sh -c 'echo "s3.bucket.create -name files" | weed shell' 2>&1 | grep -q 'created bucket'; do sleep 1; done
 
-# 2. An API key. Rumbu gets only the hash.
-eval "$(docker run --rm ghcr.io/oluwatobiiloba/rumbu:0.1.0-rc.1 apikey new)"
+# 2. An API key. RumbuFS gets only the hash.
+eval "$(docker run --rm ghcr.io/oluwatobiiloba/rumbufs:0.1.0-rc.1 apikey new)"
 
-# 3. Rumbu. RUMBU_DEV is for trying it out, never for production.
-docker run -d --name rumbu --network rumbu -p 127.0.0.1:8080:8080 \
-  -e RUMBU_DEV=true \
-  -e RUMBU_STORES__FILES__PRESET=seaweedfs \
-  -e RUMBU_STORES__FILES__ENDPOINT=http://rumbu-s3:8333 \
-  -e RUMBU_STORES__FILES__REGION=us-east-1 \
-  -e RUMBU_STORES__FILES__BUCKET=files \
-  -e RUMBU_STORES__FILES__PATH_STYLE=true \
-  -e RUMBU_STORES__FILES__ACCESS_KEY_ID=demo \
-  -e RUMBU_STORES__FILES__SECRET_ACCESS_KEY=demo-secret-key \
-  -e RUMBU_API_KEYS__DEMO__HASH="$API_KEY_HASH" \
-  -e RUMBU_API_KEYS__DEMO__SCOPES=objects:read,objects:write,objects:delete,access:write \
-  -e RUMBU_API_KEYS__DEMO__PREFIXES='*' \
-  ghcr.io/oluwatobiiloba/rumbu:0.1.0-rc.1
+# 3. RumbuFS. RUMBUFS_DEV is for trying it out, never for production.
+docker run -d --name rumbufs --network rumbufs -p 127.0.0.1:8080:8080 \
+  -e RUMBUFS_DEV=true \
+  -e RUMBUFS_STORES__FILES__PRESET=seaweedfs \
+  -e RUMBUFS_STORES__FILES__ENDPOINT=http://rumbufs-s3:8333 \
+  -e RUMBUFS_STORES__FILES__REGION=us-east-1 \
+  -e RUMBUFS_STORES__FILES__BUCKET=files \
+  -e RUMBUFS_STORES__FILES__PATH_STYLE=true \
+  -e RUMBUFS_STORES__FILES__ACCESS_KEY_ID=demo \
+  -e RUMBUFS_STORES__FILES__SECRET_ACCESS_KEY=demo-secret-key \
+  -e RUMBUFS_API_KEYS__DEMO__HASH="$API_KEY_HASH" \
+  -e RUMBUFS_API_KEYS__DEMO__SCOPES=objects:read,objects:write,objects:delete,access:write \
+  -e RUMBUFS_API_KEYS__DEMO__PREFIXES='*' \
+  ghcr.io/oluwatobiiloba/rumbufs:0.1.0-rc.1
 until curl -fs http://127.0.0.1:8080/ready | grep -q '"degraded":\[\]'; do sleep 1; done
 
 # 4. Store a file and read it back.
-echo 'hello from rumbu' > hello.txt
+echo 'hello from rumbufs' > hello.txt
 curl -fsS -T hello.txt -H 'Content-Type: text/plain' -H "Authorization: Bearer $API_KEY" \
   http://127.0.0.1:8080/v1/stores/files/objects/hello.txt; echo
 curl -fsS -H "Authorization: Bearer $API_KEY" http://127.0.0.1:8080/v1/stores/files/objects/hello.txt
@@ -58,9 +58,9 @@ curl -fsS "http://127.0.0.1:8080$LINK"
 ```
 <!-- readme:end -->
 
-Remove it all with `docker rm -f rumbu rumbu-s3 && docker network rm rumbu`.
+Remove it all with `docker rm -f rumbufs rumbufs-s3 && docker network rm rumbufs`.
 
-The official image is only on GitHub's registry, `ghcr.io/oluwatobiiloba/rumbu`. The Docker Hub account `rumbu` is not ours.
+The official image is only on GitHub's registry, `ghcr.io/oluwatobiiloba/rumbufs`. There is no official image on Docker Hub.
 
 **Next:** the [quickstart](docs/quickstart.md) does the same with your own bucket and also publishes a file and takes an upload from someone without a key. The [store guides](docs/stores/README.md) say how to set up AWS, R2, Garage and SeaweedFS, with the smallest permissions.
 
@@ -91,4 +91,4 @@ All documents, with the design decisions and the threat model, are in the [docs 
 
 ## Help and contributing
 
-Report a security problem [in private](SECURITY.md), never in an issue. For anything else, open an issue. [CONTRIBUTING.md](CONTRIBUTING.md) says how to send a change. Rumbu is licensed under [Apache-2.0](LICENSE).
+Report a security problem [in private](SECURITY.md), never in an issue. For anything else, open an issue. [CONTRIBUTING.md](CONTRIBUTING.md) says how to send a change. RumbuFS is licensed under [Apache-2.0](LICENSE).

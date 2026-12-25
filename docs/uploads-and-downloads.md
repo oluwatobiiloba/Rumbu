@@ -1,10 +1,10 @@
 # Uploads and downloads
 
-How Rumbu moves object bodies in v0.1. It is written for two readers: developers writing a client, and operators sizing and running Rumbu. Where it states a value, the value is the one in the code. The decisions behind it are [ADR 0013](decisions/0013-streaming.md) (streaming), [ADR 0011](decisions/0011-overwrite-and-copy.md) (overwrite) and [ADR 0009](decisions/0009-metadata-format.md) (metadata). The wire contract is [`api/openapi.yaml`](../api/openapi.yaml).
+How RumbuFS moves object bodies in v0.1. It is written for two readers: developers writing a client, and operators sizing and running RumbuFS. Where it states a value, the value is the one in the code. The decisions behind it are [ADR 0013](decisions/0013-streaming.md) (streaming), [ADR 0011](decisions/0011-overwrite-and-copy.md) (overwrite) and [ADR 0009](decisions/0009-metadata-format.md) (metadata). The wire contract is [`api/openapi.yaml`](../api/openapi.yaml).
 
-Rumbu never holds a whole body. An upload is read in parts and each part goes to the store as it fills. A download is copied from the store to the client in small chunks.
+RumbuFS never holds a whole body. An upload is read in parts and each part goes to the store as it fills. A download is copied from the store to the client in small chunks.
 
-The examples use `https://rumbu.example.internal`, a store named `files`, and an API key in `$RUMBU_KEY`.
+The examples use `https://rumbufs.example.internal`, a store named `files`, and an API key in `$RUMBUFS_KEY`.
 
 ## Uploads
 
@@ -13,18 +13,18 @@ The examples use `https://rumbu.example.internal`, a store named `files`, and an
 | Route | Key | Body |
 | --- | --- | --- |
 | `PUT /v1/stores/{store}/objects/{key}` (`putObject`) | You choose it | The raw body is the object |
-| `POST /v1/stores/{store}/objects` (`createObject`) | Rumbu generates `<prefix><UUIDv7>` | A raw body, or one `multipart/form-data` form |
+| `POST /v1/stores/{store}/objects` (`createObject`) | RumbuFS generates `<prefix><UUIDv7>` | A raw body, or one `multipart/form-data` form |
 
 Both need the `objects:write` scope. Both answer `201` with the object's [`ObjectInfo`](#what-the-client-gets-back).
 
-**PUT.** A key that ends in `/` is `400 invalid_key`. Send `Rumbu-Visibility` and `Rumbu-Classification` as headers, and `Content-Type` to set the stored type (the default is `application/octet-stream`).
+**PUT.** A key that ends in `/` is `400 invalid_key`. Send `Rumbufs-Visibility` and `Rumbufs-Classification` as headers, and `Content-Type` to set the stored type (the default is `application/octet-stream`).
 
 ```sh
-curl -X PUT "https://rumbu.example.internal/v1/stores/files/objects/reports/2026/q4.pdf" \
-  -H "Authorization: Bearer $RUMBU_KEY" \
+curl -X PUT "https://rumbufs.example.internal/v1/stores/files/objects/reports/2026/q4.pdf" \
+  -H "Authorization: Bearer $RUMBUFS_KEY" \
   -H "Content-Type: application/pdf" \
-  -H "Rumbu-Visibility: private" \
-  -H "Rumbu-Classification: internal" \
+  -H "Rumbufs-Visibility: private" \
+  -H "Rumbufs-Classification: internal" \
   --data-binary @q4.pdf
 ```
 
@@ -33,8 +33,8 @@ curl -X PUT "https://rumbu.example.internal/v1/stores/files/objects/reports/2026
 **createObject, form.** Send `multipart/form-data` with the fields `visibility` and `classification` and one part named `file`.
 
 ```sh
-curl -X POST "https://rumbu.example.internal/v1/stores/files/objects?prefix=inbox/" \
-  -H "Authorization: Bearer $RUMBU_KEY" \
+curl -X POST "https://rumbufs.example.internal/v1/stores/files/objects?prefix=inbox/" \
+  -H "Authorization: Bearer $RUMBUFS_KEY" \
   -F visibility=private \
   -F classification=internal \
   -F file=@q4.pdf
@@ -47,7 +47,7 @@ Form rules:
 - One file per request. A second file part is `400 multiple_files`.
 - Only `visibility` and `classification` are read. Any other field is ignored. A repeated one is `400 invalid_request`.
 - The values of all non-file fields together may be at most 64 KiB. Over that is `413 payload_too_large`.
-- A form upload sends visibility and class as fields. Sending the `Rumbu-Visibility` or `Rumbu-Classification` header with a form is `400 invalid_request`.
+- A form upload sends visibility and class as fields. Sending the `Rumbufs-Visibility` or `Rumbufs-Classification` header with a form is `400 invalid_request`.
 - The file part's content type is the part's `Content-Type`, or `application/octet-stream`. Its file name is the base name from the part.
 - A form body has no known length, so it always uses the unknown-length path below.
 
@@ -64,9 +64,9 @@ Each check runs before any byte of the body reaches the store. The first one tha
 | 3 | The store exists and the key may use it | `404 not_found` (one identical body for both cases) |
 | 4 | createObject form only: the fields are read up to the file part | `400 invalid_request`, `413 payload_too_large`, `408 client_timeout` |
 | 5 | The key (PUT) or prefix (createObject) is valid | `400 invalid_key` |
-| 6 | The key is not under the reserved `.rumbu/` prefix | `403 reserved_prefix` |
+| 6 | The key is not under the reserved `.rumbufs/` prefix | `403 reserved_prefix` |
 | 7 | The API key's prefixes allow it | `403 prefix_not_allowed` |
-| 8 | The `Rumbu-Visibility` and `Rumbu-Classification` values (or form fields) are valid, and not repeated | `400 invalid_request` |
+| 8 | The `Rumbufs-Visibility` and `Rumbufs-Classification` values (or form fields) are valid, and not repeated | `400 invalid_request` |
 | 8a | The store's rules, from config alone (no store call): `public` above the rule default needs `access:write`; the visibility is within `max_visibility`; the declared length is within `max_bytes`; the `Content-Type` is within `allowed_types` | `403 scope_missing`, `409 visibility_above_ceiling`, `413 payload_too_large`, `415 unsupported_media_type` |
 | 9 | The declared length needs at most 10,000 parts of 16 MiB (about 156 GiB) | `413 payload_too_large` |
 | 10 | PUT only: a HEAD of the key reads the existing object (see [Overwrite behaviour](#overwrite-behaviour)) | `503 backend_unavailable` |
@@ -84,9 +84,9 @@ Two things to know:
 
 ### Single PUT or multipart
 
-Rumbu picks the way to write the object while it reads the body. It does not need the length up front.
+RumbuFS picks the way to write the object while it reads the body. It does not need the length up front.
 
-| Body | What Rumbu does |
+| Body | What RumbuFS does |
 | --- | --- |
 | Known length, at most the part size | One `PutObject` |
 | Known length, larger | Multipart upload |
@@ -110,9 +110,9 @@ Part buffers come from one process-wide budget. These are the settings, with the
 
 | Setting (env) | Default | Meaning |
 | --- | --- | --- |
-| `RUMBU_TRANSFER__BUFFER_BUDGET_MIB` | 64 | Total part-buffer memory. Below 16 is refused at startup, because the largest part (16 MiB) must fit |
-| `RUMBU_TRANSFER__MAX_CONCURRENT_UPLOADS` | 16 | Uploads that may write at once. A further one is `503 budget_exhausted` |
-| `RUMBU_TRANSFER__PART_READ_TIMEOUT` | `60s` | How long one part may take to arrive |
+| `RUMBUFS_TRANSFER__BUFFER_BUDGET_MIB` | 64 | Total part-buffer memory. Below 16 is refused at startup, because the largest part (16 MiB) must fit |
+| `RUMBUFS_TRANSFER__MAX_CONCURRENT_UPLOADS` | 16 | Uploads that may write at once. A further one is `503 budget_exhausted` |
+| `RUMBUFS_TRANSFER__PART_READ_TIMEOUT` | `60s` | How long one part may take to arrive |
 
 Fixed values (not configurable):
 
@@ -125,11 +125,11 @@ Fixed values (not configurable):
 
 How a request takes memory:
 
-1. Rumbu reads the first 64 KiB into a small peek buffer. An idle connection holds no budget and no slot.
+1. RumbuFS reads the first 64 KiB into a small peek buffer. An idle connection holds no budget and no slot.
 2. When data arrives, the upload takes one of the 16 slots. If none is free within 1 s, the answer is `503 budget_exhausted`.
 3. If the body ends inside the peek buffer, it needs no part buffer and goes out as one `PutObject`.
 4. Otherwise the upload takes budget equal to one **whole part size**, even when the body turns out to be smaller. A 1 MiB known-length upload that does not fit in the peek buffer reserves 8 MiB.
-5. While part 1 uploads, Rumbu reads part 2.
+5. While part 1 uploads, RumbuFS reads part 2.
 
 **No hold-and-wait (C28).** An upload that holds a part buffer never waits for a second one. It tries for the second buffer without blocking. If the budget has no room, it waits for its first part to finish and free its buffer, then waits for the budget while holding nothing. So two parts in flight is a ceiling, not a promise. A full budget slows uploads. It cannot deadlock them.
 
@@ -138,44 +138,44 @@ What this means for sizing:
 - One unknown-length upload holds at most 2 x 8 MiB = 16 MiB. A known-length upload holds at most 2 x 16 MiB = 32 MiB.
 - With the 64 MiB default, four unknown-length uploads can run both parts at once. More share the budget by waiting.
 - Give the container at least the budget plus 64 MiB (128 MiB by default). See [Memory](deployment.md#memory) in the deployment notes.
-- The metrics `rumbu_uploads_in_flight`, `rumbu_uploads_aborted_total` (by reason) and `rumbu_route_timeouts_total` show the load. If clients see `budget_exhausted`, raise the budget with the container, or lower the number of concurrent writers.
+- The metrics `rumbufs_uploads_in_flight`, `rumbufs_uploads_aborted_total` (by reason) and `rumbufs_route_timeouts_total` show the load. If clients see `budget_exhausted`, raise the budget with the container, or lower the number of concurrent writers.
 
 ### Streaming and slow clients
 
 Nothing buffers the whole body. The only buffers are the 64 KiB peek and the part buffers above.
 
-A **per-part read deadline** (`PART_READ_TIMEOUT`, 60 s by default) is set on the connection before Rumbu reads each part, and again after any wait for budget, so it covers only the time the client takes. For a form, one deadline of the same length covers reading all the fields up to the file part. At 60 s, an 8 MiB part needs about 1.1 Mbit/s.
+A **per-part read deadline** (`PART_READ_TIMEOUT`, 60 s by default) is set on the connection before RumbuFS reads each part, and again after any wait for budget, so it covers only the time the client takes. For a form, one deadline of the same length covers reading all the fields up to the file part. At 60 s, an 8 MiB part needs about 1.1 Mbit/s.
 
 | What the client does | What it gets |
 | --- | --- |
 | Sends a part slower than the deadline | `408 client_timeout`, with `Connection: close`. The multipart upload is aborted. A `object.write` audit line with `outcome: error` is written |
-| Disconnects, resets the connection, or sends fewer bytes than its `Content-Length` | Nothing: Rumbu has no one to answer. The access log and metrics show status `499`. The upload is aborted. No audit line is written |
+| Disconnects, resets the connection, or sends fewer bytes than its `Content-Length` | Nothing: RumbuFS has no one to answer. The access log and metrics show status `499`. The upload is aborted. No audit line is written |
 | Sends a malformed body (a bad chunk, a broken form) | `400 invalid_request`. The upload is aborted. No audit line |
 
-**Other requests.** A JSON body must arrive within 30 seconds, whatever its size. A request that takes no body, such as a `GET`, should not announce one: Rumbu waits 5 seconds for it before it does anything else, and refuses more than 256 KiB with `413`. Both answer `408 client_timeout`. These limits are fixed.
+**Other requests.** A JSON body must arrive within 30 seconds, whatever its size. A request that takes no body, such as a `GET`, should not announce one: RumbuFS waits 5 seconds for it before it does anything else, and refuses more than 256 KiB with `413`. Both answer `408 client_timeout`. These limits are fixed.
 
-If the server cannot set a read deadline, Rumbu logs one WARN, `read deadline unsupported; slow uploads are not cut off`, and the body is read with no time limit.
+If the server cannot set a read deadline, RumbuFS logs one WARN, `read deadline unsupported; slow uploads are not cut off`, and the body is read with no time limit.
 
-Rumbu sets `ReadHeaderTimeout` to 10 s and `IdleTimeout` to 120 s on the listener. It sets no overall limit on a request body, so a slow upload ends only by the per-part deadline.
+RumbuFS sets `ReadHeaderTimeout` to 10 s and `IdleTimeout` to 120 s on the listener. It sets no overall limit on a request body, so a slow upload ends only by the per-part deadline.
 
 ### What is stored with the object
 
-Rumbu stamps its own access state into the object's user metadata. The names are in [ADR 0009](decisions/0009-metadata-format.md).
+RumbuFS stamps its own access state into the object's user metadata. The names are in [ADR 0009](decisions/0009-metadata-format.md).
 
 | Name | Value | When |
 | --- | --- | --- |
-| `rumbu-v` | `1` | Always |
-| `rumbu-visibility` | `private` or `public` | Always. `public` only when asked for (with `access:write`) or given by a rule, and only where it is legal (see below) |
-| `rumbu-id` | A new lowercase UUIDv7 | Every write, including an overwrite |
-| `rumbu-classification` | `none`, `internal`, `pii` or `sensitive` | Only when a class is set or inherited. A derived class is never stored |
-| `rumbu-key` | `generated` | Only for `createObject` |
-| `rumbu-filename` | The file name, RFC 8187 percent-encoded | Only for a form upload, and only while the class is `none` or `internal` |
+| `rumbufs-v` | `1` | Always |
+| `rumbufs-visibility` | `private` or `public` | Always. `public` only when asked for (with `access:write`) or given by a rule, and only where it is legal (see below) |
+| `rumbufs-id` | A new lowercase UUIDv7 | Every write, including an overwrite |
+| `rumbufs-classification` | `none`, `internal`, `pii` or `sensitive` | Only when a class is set or inherited. A derived class is never stored |
+| `rumbufs-key` | `generated` | Only for `createObject` |
+| `rumbufs-filename` | The file name, RFC 8187 percent-encoded | Only for a form upload, and only while the class is `none` or `internal` |
 
 Client-sent `x-amz-meta-*` headers are not forwarded. The `Content-Type` is stored as the object's content type.
 
 How visibility and class are decided:
 
-- **Visibility** is the `Rumbu-Visibility` header (or form field) if given, else the matching rules' default, else `private`. It is never inherited from an object being replaced. Asking for `public` above the rule default needs the `access:write` scope (`403 scope_missing` without it), and a `max_visibility` that forbids it is `409 visibility_above_ceiling`. A `pii` object under a key Rumbu did not generate cannot be public (`409 public_pii_needs_opaque_key`), and a `sensitive` object never (`409 sensitive_cannot_be_public`).
+- **Visibility** is the `Rumbufs-Visibility` header (or form field) if given, else the matching rules' default, else `private`. It is never inherited from an object being replaced. Asking for `public` above the rule default needs the `access:write` scope (`403 scope_missing` without it), and a `max_visibility` that forbids it is `409 visibility_above_ceiling`. A `pii` object under a key RumbuFS did not generate cannot be public (`409 public_pii_needs_opaque_key`), and a `sensitive` object never (`409 sensitive_cannot_be_public`).
 - **Class** is the highest of the one you ask for, the classes of the matching rules and the existing explicit class. With none of them, no class is stored, and the object reads as the store's default: `pii` while it is private under `default_classification: auto`. A class can be raised. Asking for one below the existing explicit class is `409 class_cannot_be_lowered`.
 - **Filename** is kept only for class `none` or `internal`, only if it is valid UTF-8 and at most 255 bytes. Otherwise it is dropped without an error.
 
@@ -183,13 +183,13 @@ How visibility and class are decided:
 
 A PUT to an existing key replaces the object.
 
-- Rumbu sends a HEAD first to read the existing class. A generated key is new, so `createObject` skips it. If the HEAD fails for any reason except "not found", the PUT fails with `503 backend_unavailable` and nothing is written.
-- The new object gets the visibility the request or the rules give (else `private`) and a new `rumbu-id`. It never inherits visibility from the old one. It inherits an explicit class and may raise it.
+- RumbuFS sends a HEAD first to read the existing class. A generated key is new, so `createObject` skips it. If the HEAD fails for any reason except "not found", the PUT fails with `503 backend_unavailable` and nothing is written.
+- The new object gets the visibility the request or the rules give (else `private`) and a new `rumbufs-id`. It never inherits visibility from the old one. It inherits an explicit class and may raise it.
 - The HEAD and the write are two calls. Another writer between them is detected where the store honours conditional writes (`conditional_put`: aws, r2, seaweedfs). The write carries `If-Match` with the HEAD's ETag, or `If-None-Match: *` when the key was absent (a multipart upload sends it on Complete), and a lost race stores nothing and answers `409 write_conflict`. Where the flag is false (garage, b2, gcs, custom) the last writer wins ([ADR 0011](decisions/0011-overwrite-and-copy.md) section 1, R159). There is no lock, and a client cannot send its own `If-Match` on PUT.
 
 ### Checksums
 
-`checksums` is a per-store setting: `when_required` (the default for every preset) or `when_supported` (`RUMBU_STORES__<NAME>__CHECKSUMS`). It switches the request checksum and response validation of the store client together. Keep `when_required` unless the provider's weekly compat run shows `when_supported` works. See [Deployment notes](deployment.md#checksums-and-connections).
+`checksums` is a per-store setting: `when_required` (the default for every preset) or `when_supported` (`RUMBUFS_STORES__<NAME>__CHECKSUMS`). It switches the request checksum and response validation of the store client together. Keep `when_required` unless the provider's weekly compat run shows `when_supported` works. See [Deployment notes](deployment.md#checksums-and-connections).
 
 ### When an upload fails
 
@@ -200,12 +200,12 @@ A PUT to an existing key replaces the object.
 | The body is too large | `413 payload_too_large`, upload aborted. An `object.write` line with `outcome: error` is written |
 | Upload buffer full or too many uploads | `503 budget_exhausted` with `Retry-After: 1` |
 | The store is down or a store call fails | `503 backend_unavailable`, upload aborted, an `object.write` error line and one ERROR log line with no key in it |
-| The store throttles Rumbu | `503 backend_unavailable` with `Retry-After: 1` |
+| The store throttles RumbuFS | `503 backend_unavailable` with `Retry-After: 1` |
 | The store accepted the write but the HEAD after it failed | Success. See below |
 
-**Abort.** Any failure after a multipart upload has started aborts it. The abort runs on a fresh context with a 30 s deadline, not on the request context, which is already cancelled when a client drops. A body that ends early never completes: an early end of the body is an error, not a short last part. If the abort itself fails, Rumbu logs a WARN `multipart abort failed` with the error type only. From beta.1 the sweeper removes such uploads after 48 hours (see [Orphaned multipart uploads](deployment.md#orphaned-multipart-uploads)).
+**Abort.** Any failure after a multipart upload has started aborts it. The abort runs on a fresh context with a 30 s deadline, not on the request context, which is already cancelled when a client drops. A body that ends early never completes: an early end of the body is an error, not a short last part. If the abort itself fails, RumbuFS logs a WARN `multipart abort failed` with the error type only. From beta.1 the sweeper removes such uploads after 48 hours (see [Orphaned multipart uploads](deployment.md#orphaned-multipart-uploads)).
 
-**Unverified write.** After a write Rumbu sends a HEAD to read the result. If that HEAD fails, the write is real, so the client still gets `201`. The body carries the bytes sent, the ETag and a time, and Rumbu logs a WARN `write result unverified` with the operation (`Put` or `CompleteMultipart`). A multipart upload is never aborted in this case.
+**Unverified write.** After a write RumbuFS sends a HEAD to read the result. If that HEAD fails, the write is real, so the client still gets `201`. The body carries the bytes sent, the ETag and a time, and RumbuFS logs a WARN `write result unverified` with the operation (`Put` or `CompleteMultipart`). A multipart upload is never aborted in this case.
 
 **Route timeouts.** `putObject` and `createObject` have no route timeout. A body can stream for as long as its parts keep arriving. The `OBJECT` timeout (30 s) covers HEAD, DELETE and metadata PATCH, not PUT or POST. See [Route timeouts](deployment.md#route-timeouts).
 
@@ -233,7 +233,7 @@ A success writes one audit line, `object.write`, with `outcome: allow`, the obje
 ```mermaid
 sequenceDiagram
     participant C as Client
-    participant R as Rumbu
+    participant R as RumbuFS
     participant S as Store
     C->>R: PUT or POST (headers, then body)
     R->>R: key, scope, store, key grammar, prefix, headers
@@ -261,7 +261,7 @@ sequenceDiagram
     R-->>C: 201 ObjectInfo, object.write audit line
 ```
 
-On any failure after `CreateMultipartUpload`, Rumbu sends `AbortMultipartUpload` on a fresh context and answers with the error.
+On any failure after `CreateMultipartUpload`, RumbuFS sends `AbortMultipartUpload` on a fresh context and answers with the error.
 
 ## Downloads
 
@@ -276,9 +276,9 @@ On any failure after `CreateMultipartUpload`, Rumbu sends `AbortMultipartUpload`
 
 Steps 1 to 3 and 5 to 7 of the [upload table](#the-checks-a-request-passes) apply with `objects:read` in step 2. Then:
 
-1. Rumbu asks the store for the object, passing the range and the conditions.
+1. RumbuFS asks the store for the object, passing the range and the conditions.
 2. For a range that no object can satisfy (`bytes=-0`) it asks for the metadata only. The conditions and `If-Range` count as for any other range; if they leave the range standing, the answer is `416`.
-3. The access decision is read from the stored metadata. Rumbu then sets the headers and streams the body.
+3. The access decision is read from the stored metadata. RumbuFS then sets the headers and streams the body.
 
 A missing object is `404 not_found`.
 
@@ -298,11 +298,11 @@ A missing object is `404 not_found`.
 
 `Content-Disposition` carries `filename*=UTF-8''<name>` (RFC 8187 percent-encoded) only when a name is stored and the class is `none` or `internal`. For example: `attachment; filename*=UTF-8''q4.pdf`.
 
-Rumbu does not return the object's visibility or class as response headers. Read them with the access routes or the audit log.
+RumbuFS does not return the object's visibility or class as response headers. Read them with the access routes or the audit log.
 
 ### Range requests
 
-Rumbu accepts a single byte range, with the `bytes` unit:
+RumbuFS accepts a single byte range, with the `bytes` unit:
 
 | Header | Meaning |
 | --- | --- |
@@ -311,14 +311,14 @@ Rumbu accepts a single byte range, with the `bytes` unit:
 | `bytes=-500` | The last 500 bytes |
 
 ```sh
-curl -H "Authorization: Bearer $RUMBU_KEY" -H "Range: bytes=0-1048575" \
-  -o part1.bin "https://rumbu.example.internal/v1/stores/files/objects/reports/2026/q4.pdf"
+curl -H "Authorization: Bearer $RUMBUFS_KEY" -H "Range: bytes=0-1048575" \
+  -o part1.bin "https://rumbufs.example.internal/v1/stores/files/objects/reports/2026/q4.pdf"
 ```
 
 - A satisfiable range is `206` with `Content-Range`.
 - A range that starts past the end of the object is `416 range_not_satisfiable` with `Content-Range: bytes */<size>`. `bytes=-0` is the same. The size comes from a HEAD.
 - **Anything else is ignored and the whole object is sent with `200`:** several ranges (`bytes=0-1,5-9`), a start after the end, a malformed value, or another unit.
-- **`If-Range`** applies only with a `Range`. It takes a strong ETag (in quotes) or an HTTP date. A weak ETag never matches. A date must equal `Last-Modified` to the second. If it does not match, Rumbu ignores the range and sends the whole object with `200`. This includes a stale validator on a range that no longer fits. A missing object stays `404`.
+- **`If-Range`** applies only with a `Range`. It takes a strong ETag (in quotes) or an HTTP date. A weak ETag never matches. A date must equal `Last-Modified` to the second. If it does not match, RumbuFS ignores the range and sends the whole object with `200`. This includes a stale validator on a range that no longer fits. A missing object stays `404`.
 
 ### Conditional requests
 
@@ -336,7 +336,7 @@ GET and HEAD both honour them.
 The object is copied from the store to the client in small chunks, with no full-body buffer.
 
 - **There is no total deadline on GET.** A large download is not cut off.
-- **There is a write-idle deadline of 60 s** (`RUMBU_SERVER__TIMEOUTS__WRITE_IDLE`, R78). Before every write to the client the deadline is set to now plus that time. It renews after each write. A client that stops reading is cut off after 60 s without progress. It needs no proxy send timeout.
+- **There is a write-idle deadline of 60 s** (`RUMBUFS_SERVER__TIMEOUTS__WRITE_IDLE`, R78). Before every write to the client the deadline is set to now plus that time. It renews after each write. A client that stops reading is cut off after 60 s without progress. It needs no proxy send timeout.
 - The status and headers are sent before the body. A failure part-way can no longer change the status.
 - HEAD has a route timeout (`OBJECT`, 30 s). GET does not.
 
@@ -345,8 +345,8 @@ The object is copied from the store to the client in small chunks, with no full-
 | Failure | What happens |
 | --- | --- |
 | Before the first byte (store down, throttled, timeout) | `503 backend_unavailable` (`Retry-After: 1` when throttled). A GET writes an `object.read` line with `outcome: error` |
-| The client disconnects or stops reading | `499` in the access log. Rumbu counts it as client gone (C30) and does not treat it as a store failure |
-| The store fails while streaming | The body ends short of `Content-Length`. Rumbu writes an `object.read` line with `outcome: error` and `reason: backend_unavailable` |
+| The client disconnects or stops reading | `499` in the access log. RumbuFS counts it as client gone (C30) and does not treat it as a store failure |
+| The store fails while streaming | The body ends short of `Content-Length`. RumbuFS writes an `object.read` line with `outcome: error` and `reason: backend_unavailable` |
 
 ### Audit
 
@@ -357,7 +357,7 @@ A `GET` writes `object.read` for a permitted read of an object whose class is `i
 ```mermaid
 sequenceDiagram
     participant C as Client
-    participant R as Rumbu
+    participant R as RumbuFS
     participant S as Store
     C->>R: GET key (Range, If-Range, If-None-Match)
     R->>R: key, scope, store, key grammar, prefix
@@ -387,16 +387,16 @@ sequenceDiagram
 
 ## Without an API key: links, tokens and presigned URLs
 
-A browser or a partner's server should never hold your API key. Your own server asks Rumbu for a link or a token with its key, and passes that on. Each one is for a single purpose and ends by itself.
+A browser or a partner's server should never hold your API key. Your own server asks RumbuFS for a link or a token with its key, and passes that on. Each one is for a single purpose and ends by itself.
 
-| You want | Ask Rumbu for | The bytes go through |
+| You want | Ask RumbuFS for | The bytes go through |
 | --- | --- | --- |
-| Someone to download one file | A [signed link](#signed-links) | Rumbu |
-| Someone to send you files, and see nothing | An [intake token](#intake-uploads) | Rumbu |
-| A large upload that does not pass through Rumbu | A [presigned upload](#presigned-uploads) | The store |
-| A download of an unclassified file that does not pass through Rumbu | A [presigned download](#presigned-downloads) | The store |
+| Someone to download one file | A [signed link](#signed-links) | RumbuFS |
+| Someone to send you files, and see nothing | An [intake token](#intake-uploads) | RumbuFS |
+| A large upload that does not pass through RumbuFS | A [presigned upload](#presigned-uploads) | The store |
+| A download of an unclassified file that does not pass through RumbuFS | A [presigned download](#presigned-downloads) | The store |
 
-Start with the first two. They need no change to the bucket, work for every class, and every use is checked and audited by Rumbu. Presigned URLs save Rumbu's bandwidth. They need a store with the `presign` flag, an address that the client can reach, and for a web page a [CORS rule on the bucket](deployment.md#browsers-on-another-origin).
+Start with the first two. They need no change to the bucket, work for every class, and every use is checked and audited by RumbuFS. Presigned URLs save RumbuFS's bandwidth. They need a store with the `presign` flag, an address that the client can reach, and for a web page a [CORS rule on the bucket](deployment.md#browsers-on-another-origin).
 
 **Treat every link, token and presigned URL like a password.** Whoever has it can use it. Send it over HTTPS only and keep it out of logs. How long each may live, and how to end them early, is in [Tokens and signing keys](deployment.md#tokens-and-signing-keys). `ttl_seconds` asks for a shorter or longer life; above the cap it is shortened, so read `expires_at`.
 
@@ -405,13 +405,13 @@ Start with the first two. They need no change to the bucket, work for every clas
 Your server needs `objects:read` on the key:
 
 ```sh
-curl -X POST "https://rumbu.example.internal/v1/stores/files/download-urls" \
-  -H "Authorization: Bearer $RUMBU_KEY" -H "Content-Type: application/json" \
+curl -X POST "https://rumbufs.example.internal/v1/stores/files/download-urls" \
+  -H "Authorization: Bearer $RUMBUFS_KEY" -H "Content-Type: application/json" \
   -d '{"key":"reports/2026/q4.pdf","ttl_seconds":600}'
 # {"url":"/v1/d/v4.local...","expires_at":"2026-12-22T10:10:00Z"}
 ```
 
-`url` is a path. Put the address that your clients use for Rumbu in front of it. `GET` on it serves the file as an attachment, with `Range` support. `"disposition":"inline"` shows it in the browser instead, for class `none` and a PNG, JPEG, WebP or GIF only.
+`url` is a path. Put the address that your clients use for RumbuFS in front of it. `GET` on it serves the file as an attachment, with `Range` support. `"disposition":"inline"` shows it in the browser instead, for class `none` and a PNG, JPEG, WebP or GIF only.
 
 The link follows the key: if the file is replaced, it serves the new one, as long as the rules still allow it. If the class was raised or a rule became stricter so that the link would now live too long, it answers `401 token_invalid`.
 
@@ -420,8 +420,8 @@ The link follows the key: if the file is replaced, it serves the new one, as lon
 Your server needs `objects:write` on the prefix:
 
 ```sh
-curl -X POST "https://rumbu.example.internal/v1/stores/files/upload-tokens" \
-  -H "Authorization: Bearer $RUMBU_KEY" -H "Content-Type: application/json" \
+curl -X POST "https://rumbufs.example.internal/v1/stores/files/upload-tokens" \
+  -H "Authorization: Bearer $RUMBUFS_KEY" -H "Content-Type: application/json" \
   -d '{"prefix":"kyc/case-4711/","classification":"pii","max_bytes":10485760,"types":["image/*","application/pdf"],"bound_meta":"case-4711"}'
 # {"token":"v4.local...","expires_at":"..."}
 ```
@@ -429,7 +429,7 @@ curl -X POST "https://rumbu.example.internal/v1/stores/files/upload-tokens" \
 The page then sends the file, as the raw body or as a form:
 
 ```js
-const r = await fetch(`https://rumbu.example.internal/v1/u/${token}`, { method: "POST", body: file });
+const r = await fetch(`https://rumbufs.example.internal/v1/u/${token}`, { method: "POST", body: file });
 const receipt = await r.json(); // {object_id, sha256, size_bytes, classification}
 ```
 
@@ -440,7 +440,7 @@ const receipt = await r.json(); // {object_id, sha256, size_bytes, classificatio
 
 ### Presigned uploads
 
-The client sends the file to the store and then tells Rumbu. Until that last step the file is `private`, whatever was asked for, and nothing has checked it.
+The client sends the file to the store and then tells RumbuFS. Until that last step the file is `private`, whatever was asked for, and nothing has checked it.
 
 1. **Your server** calls `POST /v1/stores/{store}/presign/put` with `{"key":"media/clip.mp4","content_type":"video/mp4","size":73400320,"visibility":"public"}` and gets `url`, `headers`, `upload_token` and `expires_at`. The key must be new, else `409 object_exists`. Asking for `public` needs the `access:write` scope, unless a rule makes the prefix public.
 2. **The client** sends the file with exactly those headers. They are signed, so a changed or missing one is refused by the store.
@@ -449,7 +449,7 @@ The client sends the file to the store and then tells Rumbu. Until that last ste
 ```js
 const put = await fetch(p.url, { method: "PUT", headers: p.headers, body: file });
 if (!put.ok) throw new Error(`upload: ${put.status}`);
-const done = await fetch(`https://rumbu.example.internal/v1/u/${p.upload_token}/complete`, { method: "POST" });
+const done = await fetch(`https://rumbufs.example.internal/v1/u/${p.upload_token}/complete`, { method: "POST" });
 ```
 
 All three steps must finish before `expires_at`. `complete` checks the size and the type, and only then makes a public file public. A file that fails is deleted (`413`, `415`, or `422` for another size). `complete` can be called again after a lost answer. If the file at the key is no longer the one that was sent, because someone replaced it or changed its content type, the answer is `422` and nothing is touched.
@@ -461,7 +461,7 @@ All three steps must finish before `expires_at`. `complete` checks the size and 
 - **Publish again.** Each `complete` applies the visibility that was asked for. If you set a finished public file back to `private`, the holder can make it public again. Delete the file to prevent that.
 - **Send the file again, only where a store sets `allow_reusable_upload_urls`.** The same URL replaces whatever is at the key by then, also after `complete` and also a newer version of your own. The new file is `private` and unchecked until the next `complete`. Give out short lifetimes, and do not reuse the key until the URL has expired. aws, r2 and seaweedfs refuse a second upload with `412` while the file is there.
 
-An upload that never reaches `complete` stays in the bucket as a private file, and nobody is told. Rumbu does not remove it. Set `size` when you know it, so that a cut-off file is noticed.
+An upload that never reaches `complete` stays in the bucket as a private file, and nobody is told. RumbuFS does not remove it. Set `size` when you know it, so that a cut-off file is noticed.
 
 #### In parts
 
@@ -478,7 +478,7 @@ The lifetime is short for a large file: an upload with no class counts as `pii` 
 
 ### Presigned downloads
 
-`POST /v1/stores/{store}/presign/get` with `{"key":"media/clip.mp4"}` returns a URL that reads the file from the store. It is issued for class `none` only (`409 presign_not_allowed` otherwise), because Rumbu does not see the request and cannot audit it.
+`POST /v1/stores/{store}/presign/get` with `{"key":"media/clip.mp4"}` returns a URL that reads the file from the store. It is issued for class `none` only (`409 presign_not_allowed` otherwise), because RumbuFS does not see the request and cannot audit it.
 
 **It cannot be taken back.** Unlike a signed link, it keeps working until it expires, up to 24 hours, also after the file is replaced or its class is raised. Only deleting the file stops it. Use a signed link for a key that may ever hold something private.
 
@@ -499,6 +499,6 @@ The lifetime is short for a large file: an upload with no class counts as `pii` 
 
 ### Audit
 
-`url.mint` and `token.mint` record who created a link or a token. `url.redeem` records a download through a link, `intake.upload` a file that arrived, and `object.write` a finished presigned upload. The traffic between the client and the store is not in Rumbu's log.
+`url.mint` and `token.mint` record who created a link or a token. `url.redeem` records a download through a link, `intake.upload` a file that arrived, and `object.write` a finished presigned upload. The traffic between the client and the store is not in RumbuFS's log.
 
 **Who allowed this upload?** Both mint lines carry a `token_id`. Every use of that link or token has the same value as its `actor.id`. So take the `actor.id` of the upload or download, find the mint line with that `token_id`, and its `actor` is the API key.

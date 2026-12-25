@@ -4,7 +4,7 @@ import (
 	"maps"
 	"testing"
 
-	"github.com/oluwatobiiloba/rumbu/internal/frozen"
+	"github.com/oluwatobiiloba/rumbufs/internal/frozen"
 )
 
 // TestFrozenMetadata holds the metadata of stored objects: every later version

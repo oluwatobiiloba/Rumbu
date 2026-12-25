@@ -3,7 +3,7 @@ package access
 import (
 	"testing"
 
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
 )
 
 func TestSourceString(t *testing.T) {
@@ -21,7 +21,7 @@ func TestEffective(t *testing.T) {
 		return p
 	}
 	auto := DefaultPolicy()
-	v2 := backend.DecodeMeta(map[string]string{"rumbu-v": "2", "rumbu-visibility": "public"})
+	v2 := backend.DecodeMeta(map[string]string{"rumbufs-v": "2", "rumbufs-visibility": "public"})
 	cases := []struct {
 		name string
 		p    *Policy
@@ -42,7 +42,7 @@ func TestEffective(t *testing.T) {
 		{"default sensitive public", pol(DefaultSensitive), "a/b", backend.Meta{Visibility: backend.Public, KeyGenerated: true}, Effective{backend.Private, backend.ClassSensitive, SourceDefault}},
 		{"default none private", pol(DefaultNone), "a/b", backend.Meta{}, Effective{backend.Private, backend.ClassNone, SourceDefault}},
 		{"default internal public", pol(DefaultInternal), "a/b", backend.Meta{Visibility: backend.Public}, Effective{backend.Public, backend.ClassInternal, SourceDefault}},
-		{"rumbu-v 2", auto, "a/b", v2, Effective{backend.Private, backend.ClassSensitive, SourceObject}},
+		{"rumbufs-v 2", auto, "a/b", v2, Effective{backend.Private, backend.ClassSensitive, SourceObject}},
 	}
 	for _, c := range cases {
 		if got := c.p.Effective(mustKey(t, c.key), c.m); got != c.want {

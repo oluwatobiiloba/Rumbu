@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
 )
 
 const presignTTL = 5 * time.Minute
@@ -129,9 +129,9 @@ func testPresignPut(t *testing.T, e *Env) {
 }
 
 // testPresignPutTampered holds the S1 cases a client could use to change what
-// Rumbu decided: each must be refused and store nothing (ADR 0011 section 4).
+// RumbuFS decided: each must be refused and store nothing (ADR 0011 section 4).
 func testPresignPutTampered(t *testing.T, e *Env) {
-	const vis, class = "X-Amz-Meta-Rumbu-Visibility", "X-Amz-Meta-Rumbu-Classification"
+	const vis, class = "X-Amz-Meta-Rumbufs-Visibility", "X-Amz-Meta-Rumbufs-Classification"
 	addQuery := func(r *http.Request, s string) { r.URL.RawQuery += "&" + s }
 	k := e.key(t, "presign/tampered")
 	other := e.key(t, "presign/tamperedx")
@@ -145,18 +145,18 @@ func testPresignPutTampered(t *testing.T, e *Env) {
 		{"class changed", func(r *http.Request) { r.Header.Set(class, "none") }},
 		{"class dropped", func(r *http.Request) { r.Header.Del(class) }},
 		{"S1-T3 visibility twice", func(r *http.Request) { r.Header[vis] = []string{"private", "public"} }},
-		{"S1-T4 visibility re-cased", func(r *http.Request) { r.Header["x-amz-meta-rumbu-visibility"] = []string{"public"} }},
-		{"S1-T5 metadata added", func(r *http.Request) { r.Header.Set("X-Amz-Meta-Rumbu-Owner", "x") }},
+		{"S1-T4 visibility re-cased", func(r *http.Request) { r.Header["x-amz-meta-rumbufs-visibility"] = []string{"public"} }},
+		{"S1-T5 metadata added", func(r *http.Request) { r.Header.Set("X-Amz-Meta-Rumbufs-Owner", "x") }},
 		{"S1-T6 ACL added", func(r *http.Request) { r.Header.Set("X-Amz-Acl", "public-read") }},
 		{"S1-T7 grant added", func(r *http.Request) {
 			r.Header.Set("X-Amz-Grant-Read", `uri="http://acs.amazonaws.com/groups/global/AllUsers"`)
 		}},
 		{"copy source added", func(r *http.Request) { r.Header.Set("X-Amz-Copy-Source", copySource(r, k, secret)) }},
 		{"S1-T8 type changed", func(r *http.Request) { r.Header.Set("Content-Type", "text/html") }},
-		{"S1-T9 visibility in the query", func(r *http.Request) { addQuery(r, "x-amz-meta-rumbu-visibility=public") }},
+		{"S1-T9 visibility in the query", func(r *http.Request) { addQuery(r, "x-amz-meta-rumbufs-visibility=public") }},
 		{"S1-T11 visibility only in the query", func(r *http.Request) {
 			r.Header.Del(vis)
-			addQuery(r, "x-amz-meta-rumbu-visibility=public")
+			addQuery(r, "x-amz-meta-rumbufs-visibility=public")
 		}},
 		{"S1-T12 no metadata", func(r *http.Request) {
 			for n := range r.Header {

@@ -21,12 +21,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbu/internal/auth"
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/backend/memfake"
-	"github.com/oluwatobiiloba/rumbu/internal/config"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
-	"github.com/oluwatobiiloba/rumbu/internal/obs"
+	"github.com/oluwatobiiloba/rumbufs/internal/auth"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend/memfake"
+	"github.com/oluwatobiiloba/rumbufs/internal/config"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/obs"
 )
 
 type syncBuf struct {
@@ -120,16 +120,16 @@ func startNodeOn(t *testing.T, fake *memfake.Fake, extra ...string) *node {
 		t.Fatal(err)
 	}
 	env := append([]string{
-		"RUMBU_DEV=true",
-		"RUMBU_SERVER__ADDR=127.0.0.1:0",
-		"RUMBU_STORES__FILES__PRESET=garage",
-		"RUMBU_STORES__FILES__BUCKET=bkt",
-		"RUMBU_STORES__FILES__REGION=eu-west-1",
-		"RUMBU_STORES__FILES__ACCESS_KEY_ID=AKIDEXAMPLEVALUE",
-		"RUMBU_STORES__FILES__SECRET_ACCESS_KEY=SECRETEXAMPLEVALUE",
-		"RUMBU_API_KEYS__TEST__HASH=" + stored,
-		"RUMBU_API_KEYS__TEST__SCOPES=objects:read,objects:write,objects:delete",
-		"RUMBU_API_KEYS__TEST__PREFIXES=*",
+		"RUMBUFS_DEV=true",
+		"RUMBUFS_SERVER__ADDR=127.0.0.1:0",
+		"RUMBUFS_STORES__FILES__PRESET=garage",
+		"RUMBUFS_STORES__FILES__BUCKET=bkt",
+		"RUMBUFS_STORES__FILES__REGION=eu-west-1",
+		"RUMBUFS_STORES__FILES__ACCESS_KEY_ID=AKIDEXAMPLEVALUE",
+		"RUMBUFS_STORES__FILES__SECRET_ACCESS_KEY=SECRETEXAMPLEVALUE",
+		"RUMBUFS_API_KEYS__TEST__HASH=" + stored,
+		"RUMBUFS_API_KEYS__TEST__SCOPES=objects:read,objects:write,objects:delete",
+		"RUMBUFS_API_KEYS__TEST__PREFIXES=*",
 	}, extra...)
 	n := &node{apiKey: apiKey, fake: fake, out: &syncBuf{}, errOut: &syncBuf{}, done: make(chan int, 1)}
 	n.launch(t, env, func(string, config.Store) (backend.Backend, error) { return n.fake, nil })
@@ -168,7 +168,7 @@ func (n *node) wait(t *testing.T) int {
 }
 
 func TestServeConfigFlag(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "rumbu.yaml")
+	path := filepath.Join(t.TempDir(), "rumbufs.yaml")
 	doc := `dev: true
 server:
   addr: 127.0.0.1:0
@@ -212,11 +212,11 @@ stores:
 
 func TestServeRefusesBadConfig(t *testing.T) {
 	var out, errOut bytes.Buffer
-	code := run(context.Background(), []string{"serve"}, []string{"RUMBU_SERVER__ADDR=:8080", "RUMBU_BOGUS=1"}, &out, &errOut)
+	code := run(context.Background(), []string{"serve"}, []string{"RUMBUFS_SERVER__ADDR=:8080", "RUMBUFS_BOGUS=1"}, &out, &errOut)
 	if code != 1 {
 		t.Fatalf("exit %d", code)
 	}
-	if !strings.Contains(errOut.String(), "RUMBU_BOGUS") {
+	if !strings.Contains(errOut.String(), "RUMBUFS_BOGUS") {
 		t.Fatalf("stderr %q does not name the variable", errOut.String())
 	}
 	if strings.Contains(out.String(), "config.load") {
@@ -225,7 +225,7 @@ func TestServeRefusesBadConfig(t *testing.T) {
 	// No args means serve.
 	out.Reset()
 	errOut.Reset()
-	if code := run(context.Background(), nil, []string{"RUMBU_BOGUS=1"}, &out, &errOut); code != 1 {
+	if code := run(context.Background(), nil, []string{"RUMBUFS_BOGUS=1"}, &out, &errOut); code != 1 {
 		t.Fatalf("default command: exit %d", code)
 	}
 }
@@ -268,7 +268,7 @@ func TestServeEndToEnd(t *testing.T) {
 		t.Fatalf("actor = %v", actor)
 	}
 	all := strings.Join(warnings, "|")
-	if !strings.Contains(all, "RUMBU_DEV") || !strings.Contains(all, "RUMBU_LOG_HMAC_KEY") {
+	if !strings.Contains(all, "RUMBUFS_DEV") || !strings.Contains(all, "RUMBUFS_LOG_HMAC_KEY") {
 		t.Fatalf("warnings = %q", all)
 	}
 	for _, s := range []string{"SECRETEXAMPLEVALUE", "AKIDEXAMPLEVALUE", n.apiKey} {
@@ -287,8 +287,8 @@ func TestServeEndToEnd(t *testing.T) {
 // through a URL minted by the running server, under the configured cap, CORS
 // origin and rate limit.
 func TestServeSignedDownload(t *testing.T) {
-	n := startNode(t, "RUMBU_TOKENS__TTL_CAP__PII=1m", "RUMBU_TOKENS__CORS_ORIGINS=https://app.example.com",
-		"RUMBU_TOKENS__RATE_LIMIT__PER_SECOND=0.001", "RUMBU_TOKENS__RATE_LIMIT__BURST=2")
+	n := startNode(t, "RUMBUFS_TOKENS__TTL_CAP__PII=1m", "RUMBUFS_TOKENS__CORS_ORIGINS=https://app.example.com",
+		"RUMBUFS_TOKENS__RATE_LIMIT__PER_SECOND=0.001", "RUMBUFS_TOKENS__RATE_LIMIT__BURST=2")
 	resp := n.req(t, http.MethodPut, "/v1/stores/files/objects/a/b.txt", strings.NewReader("hello"))
 	_ = resp.Body.Close()
 	r, err := http.NewRequest(http.MethodPost, n.url("/v1/stores/files/download-urls"), strings.NewReader(`{"key":"a/b.txt","ttl_seconds":3600}`))
@@ -360,7 +360,7 @@ func slowPut(t *testing.T, n *node, key string) (pw *io.PipeWriter, result chan 
 }
 
 func TestServeDrainsOnCancel(t *testing.T) {
-	n := startNode(t, "RUMBU_SERVER__DRAIN_DELAY=300ms")
+	n := startNode(t, "RUMBUFS_SERVER__DRAIN_DELAY=300ms")
 	pw, result := slowPut(t, n, "slow.bin")
 	if _, err := pw.Write([]byte("part one,")); err != nil {
 		t.Fatal(err)
@@ -396,7 +396,7 @@ func TestServeDrainsOnCancel(t *testing.T) {
 }
 
 func TestShutdownAbortsInFlightUpload(t *testing.T) {
-	n := startNode(t, "RUMBU_SERVER__SHUTDOWN_TIMEOUT=100ms")
+	n := startNode(t, "RUMBUFS_SERVER__SHUTDOWN_TIMEOUT=100ms")
 	pw, _ := slowPut(t, n, "stalled.bin")
 	// More than one 8 MiB part, so the multipart upload is open, then stall.
 	go func() { _, _ = pw.Write(make([]byte, 9<<20)) }()
@@ -425,9 +425,9 @@ func TestShutdownAbortsInFlightUpload(t *testing.T) {
 func TestServeShowsBackendCreateError(t *testing.T) {
 	var out, errOut syncBuf
 	env := []string{
-		"RUMBU_DEV=true", "RUMBU_SERVER__ADDR=127.0.0.1:0",
-		"RUMBU_STORES__FILES__PRESET=garage", "RUMBU_STORES__FILES__BUCKET=bkt", "RUMBU_STORES__FILES__REGION=eu-west-1",
-		"RUMBU_STORES__FILES__ACCESS_KEY_ID=AKIDEXAMPLEVALUE", "RUMBU_STORES__FILES__SECRET_ACCESS_KEY=SECRETEXAMPLEVALUE",
+		"RUMBUFS_DEV=true", "RUMBUFS_SERVER__ADDR=127.0.0.1:0",
+		"RUMBUFS_STORES__FILES__PRESET=garage", "RUMBUFS_STORES__FILES__BUCKET=bkt", "RUMBUFS_STORES__FILES__REGION=eu-west-1",
+		"RUMBUFS_STORES__FILES__ACCESS_KEY_ID=AKIDEXAMPLEVALUE", "RUMBUFS_STORES__FILES__SECRET_ACCESS_KEY=SECRETEXAMPLEVALUE",
 	}
 	hooks := serveHooks{newBackend: func(string, config.Store) (backend.Backend, error) {
 		return nil, errors.New("s3: endpoint must be an http or https URL")
@@ -469,10 +469,10 @@ func TestShutdownClosesDrivers(t *testing.T) {
 	}
 	_ = apiKey
 	env := []string{
-		"RUMBU_DEV=true", "RUMBU_SERVER__ADDR=127.0.0.1:0",
-		"RUMBU_STORES__FILES__PRESET=garage", "RUMBU_STORES__FILES__BUCKET=bkt", "RUMBU_STORES__FILES__REGION=eu-west-1",
-		"RUMBU_STORES__FILES__ACCESS_KEY_ID=AKIDEXAMPLEVALUE", "RUMBU_STORES__FILES__SECRET_ACCESS_KEY=SECRETEXAMPLEVALUE",
-		"RUMBU_API_KEYS__TEST__HASH=" + stored, "RUMBU_API_KEYS__TEST__SCOPES=objects:read", "RUMBU_API_KEYS__TEST__PREFIXES=*",
+		"RUMBUFS_DEV=true", "RUMBUFS_SERVER__ADDR=127.0.0.1:0",
+		"RUMBUFS_STORES__FILES__PRESET=garage", "RUMBUFS_STORES__FILES__BUCKET=bkt", "RUMBUFS_STORES__FILES__REGION=eu-west-1",
+		"RUMBUFS_STORES__FILES__ACCESS_KEY_ID=AKIDEXAMPLEVALUE", "RUMBUFS_STORES__FILES__SECRET_ACCESS_KEY=SECRETEXAMPLEVALUE",
+		"RUMBUFS_API_KEYS__TEST__HASH=" + stored, "RUMBUFS_API_KEYS__TEST__SCOPES=objects:read", "RUMBUFS_API_KEYS__TEST__PREFIXES=*",
 	}
 	var closed atomic.Int32
 	listening := make(chan string, 1)
@@ -573,7 +573,7 @@ func TestServeListsWithSignedCursor(t *testing.T) {
 func TestNewListingRefusesBadKeyWithoutShowingIt(t *testing.T) {
 	ring := config.Ring{{ID: "k", Key: config.Secret{}}}
 	_, err := newListing(ring, obs.NewMetrics(), slog.New(slog.NewJSONHandler(io.Discard, nil)))
-	if err == nil || !strings.Contains(err.Error(), "RUMBU_CURSOR_KEY") {
+	if err == nil || !strings.Contains(err.Error(), "RUMBUFS_CURSOR_KEY") {
 		t.Fatalf("a bad key was accepted or the message lacks the variable: %v", err)
 	}
 }
@@ -606,7 +606,7 @@ func TestServeListGuardCountsAndWarns(t *testing.T) {
 	resp := n.req(t, http.MethodGet, "/metrics", nil)
 	defer func() { _ = resp.Body.Close() }()
 	b, _ := io.ReadAll(resp.Body)
-	if !strings.Contains(string(b), `rumbu_list_guard_trips_total{guard="hop_limit",store="files"} 1`) {
+	if !strings.Contains(string(b), `rumbufs_list_guard_trips_total{guard="hop_limit",store="files"} 1`) {
 		t.Error("the guard metric was not counted")
 	}
 }
@@ -615,8 +615,8 @@ func TestServeListGuardCountsAndWarns(t *testing.T) {
 // minted by the running server, under the configured default lifetime and the
 // limit per token, and gets a receipt only.
 func TestServeIntake(t *testing.T) {
-	n := startNode(t, "RUMBU_TOKENS__INTAKE_DEFAULT_TTL=2m",
-		"RUMBU_TOKENS__UPLOAD_RATE_LIMIT__PER_SECOND=0.001", "RUMBU_TOKENS__UPLOAD_RATE_LIMIT__BURST=2")
+	n := startNode(t, "RUMBUFS_TOKENS__INTAKE_DEFAULT_TTL=2m",
+		"RUMBUFS_TOKENS__UPLOAD_RATE_LIMIT__PER_SECOND=0.001", "RUMBUFS_TOKENS__UPLOAD_RATE_LIMIT__BURST=2")
 	r, err := http.NewRequest(http.MethodPost, n.url("/v1/stores/files/upload-tokens"),
 		strings.NewReader(`{"prefix":"kyc/","types":["image/png"],"bound_meta":"case-7"}`))
 	if err != nil {
@@ -683,14 +683,14 @@ func TestServeSweeps(t *testing.T) {
 		}
 		n.fake.AgeUploads(49 * time.Hour)
 	}
-	n := startNode(t, "RUMBU_SWEEPER__INTERVAL=20ms")
+	n := startNode(t, "RUMBUFS_SWEEPER__INTERVAL=20ms")
 	uploads(n)
 	eventually(t, "the old upload to go", func() bool { return n.fake.OpenUploads() == 0 })
 	eventually(t, "the metric", func() bool {
 		resp := n.req(t, http.MethodGet, "/metrics", nil)
 		defer func() { _ = resp.Body.Close() }()
 		b, _ := io.ReadAll(resp.Body)
-		return strings.Contains(string(b), `rumbu_sweeper_uploads_total{result="aborted",store="files"} 1`)
+		return strings.Contains(string(b), `rumbufs_sweeper_uploads_total{result="aborted",store="files"} 1`)
 	})
 	n.cancel()
 	if code := n.wait(t); code != 0 {
@@ -710,7 +710,7 @@ func TestServeSweeps(t *testing.T) {
 		t.Errorf("announced %v, audited %v", announced, audited)
 	}
 
-	off := startNode(t, "RUMBU_SWEEPER__INTERVAL=1ms", "RUMBU_STORES__FILES__SWEEP_MULTIPART=false")
+	off := startNode(t, "RUMBUFS_SWEEPER__INTERVAL=1ms", "RUMBUFS_STORES__FILES__SWEEP_MULTIPART=false")
 	uploads(off)
 	time.Sleep(50 * time.Millisecond)
 	for _, c := range off.fake.Calls() {
@@ -727,9 +727,9 @@ func TestServeSweeps(t *testing.T) {
 // reach the driver and the routes.
 func TestServeDirectTransferSettings(t *testing.T) {
 	cfg, _, err := config.Load(config.Sources{Environ: []string{
-		"RUMBU_DEV=true", "RUMBU_STORES__FILES__PRESET=garage", "RUMBU_STORES__FILES__BUCKET=bkt", "RUMBU_STORES__FILES__REGION=r",
-		"RUMBU_STORES__FILES__PATH_STYLE=true", "RUMBU_STORES__FILES__PRESIGN_ENDPOINT=https://files.example.com",
-		"RUMBU_STORES__FILES__ACCESS_KEY_ID=AKIDEXAMPLEVALUE", "RUMBU_STORES__FILES__SECRET_ACCESS_KEY=SECRETEXAMPLEVALUE",
+		"RUMBUFS_DEV=true", "RUMBUFS_STORES__FILES__PRESET=garage", "RUMBUFS_STORES__FILES__BUCKET=bkt", "RUMBUFS_STORES__FILES__REGION=r",
+		"RUMBUFS_STORES__FILES__PATH_STYLE=true", "RUMBUFS_STORES__FILES__PRESIGN_ENDPOINT=https://files.example.com",
+		"RUMBUFS_STORES__FILES__ACCESS_KEY_ID=AKIDEXAMPLEVALUE", "RUMBUFS_STORES__FILES__SECRET_ACCESS_KEY=SECRETEXAMPLEVALUE",
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -746,7 +746,7 @@ func TestServeDirectTransferSettings(t *testing.T) {
 	caps := memfake.New().Capabilities()
 	caps.ConditionalPut = false
 	for setting, want := range map[string]int{"false": 501, "true": 200} {
-		n := startNodeOn(t, memfake.NewWithCaps(caps).Serve(t), "RUMBU_STORES__FILES__ALLOW_REUSABLE_UPLOAD_URLS="+setting)
+		n := startNodeOn(t, memfake.NewWithCaps(caps).Serve(t), "RUMBUFS_STORES__FILES__ALLOW_REUSABLE_UPLOAD_URLS="+setting)
 		req, _ := http.NewRequest(http.MethodPost, "http://"+n.addr+"/v1/stores/files/presign/put", strings.NewReader(`{"key":"a"}`))
 		req.Header.Set("Authorization", "Bearer "+n.apiKey)
 		req.Header.Set("Content-Type", "application/json")

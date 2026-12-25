@@ -1,6 +1,6 @@
 # Compliance: what exists today
 
-**Rumbu gives you controls. It does not make you compliant, and it is not certified for anything.** Whether you meet HIPAA, GDPR, the Nigerian NDPA or SOC 2 depends on your contracts, your people and the rest of your systems. This page says what v0.1 has and what it lacks, so that you can judge. It is not legal advice.
+**RumbuFS gives you controls. It does not make you compliant, and it is not certified for anything.** Whether you meet HIPAA, GDPR, the Nigerian NDPA or SOC 2 depends on your contracts, your people and the rest of your systems. This page says what v0.1 has and what it lacks, so that you can judge. It is not legal advice.
 
 ## In v0.1
 
@@ -16,12 +16,12 @@
 
 ## Not in v0.1
 
-- **Encryption of files by Rumbu.** Use the encryption of your storage provider. Rumbu does not check that it is on.
-- **TLS for clients.** Rumbu serves plain HTTP. You put TLS in front.
-- **A tamper-proof audit log.** Audit lines go to standard output. Rumbu cannot tell if someone changed or deleted them later. Send them to storage that only allows adding.
-- **Personal accounts.** Rumbu knows API keys, not people. Your app must record which person asked for a link.
-- **Erasure with proof.** Deleting a file removes it from the bucket. Old versions in a versioned bucket, backups and copies stay, and Rumbu does not look for them.
-- **Rules about countries.** Rumbu does not know where a store is and does not stop a copy between regions.
+- **Encryption of files by RumbuFS.** Use the encryption of your storage provider. RumbuFS does not check that it is on.
+- **TLS for clients.** RumbuFS serves plain HTTP. You put TLS in front.
+- **A tamper-proof audit log.** Audit lines go to standard output. RumbuFS cannot tell if someone changed or deleted them later. Send them to storage that only allows adding.
+- **Personal accounts.** RumbuFS knows API keys, not people. Your app must record which person asked for a link.
+- **Erasure with proof.** Deleting a file removes it from the bucket. Old versions in a versioned bucket, backups and copies stay, and RumbuFS does not look for them.
+- **Rules about countries.** RumbuFS does not know where a store is and does not stop a copy between regions.
 - **Retention and legal hold.** Use the features of your store.
 
 Most of these are planned for v0.7. The [mapping to the paragraphs of the law](architecture/compliance-and-hipaa.md) is a plan too: its column "Lands in" says which release will have what.
@@ -30,8 +30,8 @@ Most of these are planned for v0.7. The [mapping to the paragraphs of the law](a
 
 1. Sign the contracts that the law asks for (a BAA or a data processing agreement) with your storage and hosting providers.
 2. Turn on encryption at rest at the provider.
-3. Put TLS in front of Rumbu and between it and everything else.
-4. Classify the prefixes that hold personal data, and check them with `rumbu policy explain`.
+3. Put TLS in front of RumbuFS and between it and everything else.
+4. Classify the prefixes that hold personal data, and check them with `rumbufs policy explain`.
 5. Send the audit lines to storage where they cannot be changed, and keep them as long as you must.
-6. Give the credentials of the bucket to Rumbu only.
+6. Give the credentials of the bucket to RumbuFS only.
 7. Decide how you will find and delete everything about one person. Generated keys and the `bound_meta` of an intake token help you to link files to a case.

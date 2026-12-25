@@ -4,8 +4,8 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/oluwatobiiloba/rumbu/internal/audit"
-	"github.com/oluwatobiiloba/rumbu/internal/auth"
+	"github.com/oluwatobiiloba/rumbufs/internal/audit"
+	"github.com/oluwatobiiloba/rumbufs/internal/auth"
 )
 
 const unauthenticatedDetail = "A valid API key is required."

@@ -9,8 +9,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/backend/memfake"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend/memfake"
 )
 
 func seeded(t *testing.T) (*memfake.Fake, *Service, backend.ObjectInfo) {

@@ -40,13 +40,13 @@ stores:
 
 func runPolicy(t *testing.T, doc string, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "rumbu.yaml")
+	path := filepath.Join(t.TempDir(), "rumbufs.yaml")
 	if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	var out, errOut syncBuf
 	a := append([]string{"policy", "explain", "--config", path}, args...)
-	code = dispatch(context.Background(), a, []string{"RUMBU_DEV=true"}, &out, &errOut, serveHooks{})
+	code = dispatch(context.Background(), a, []string{"RUMBUFS_DEV=true"}, &out, &errOut, serveHooks{})
 	return code, out.String(), errOut.String()
 }
 
@@ -82,7 +82,7 @@ func TestPolicyExplainCLI(t *testing.T) {
 		{"three names around --", []string{"docs", "a", "--", "b"}, exitUsage, "usage:"},
 		{"unknown store", []string{"nope", "a/b"}, exitUsage, "unknown store"},
 		{"invalid key", []string{"docs", "a/../SECRETKEY\x00"}, exitUsage, "invalid key"},
-		{"reserved key", []string{"docs", ".rumbu/x"}, exitUsage, "reserved key"},
+		{"reserved key", []string{"docs", ".rumbufs/x"}, exitUsage, "reserved key"},
 		{"no arguments", nil, exitUsage, "usage:"},
 		{"one argument", []string{"docs"}, exitUsage, "usage:"},
 		{"three arguments", []string{"docs", "a", "b"}, exitUsage, "usage:"},
@@ -97,8 +97,8 @@ func TestPolicyExplainCLI(t *testing.T) {
 			if strings.Contains(errOut, "SECRETKEY") {
 				t.Fatalf("stderr echoes the key: %q", errOut)
 			}
-			if tc.msg != "usage:" && !strings.HasPrefix(errOut, "rumbu: ") {
-				t.Fatalf("stderr %q lacks the rumbu: prefix", errOut)
+			if tc.msg != "usage:" && !strings.HasPrefix(errOut, "rumbufs: ") {
+				t.Fatalf("stderr %q lacks the rumbufs: prefix", errOut)
 			}
 		})
 	}
@@ -106,7 +106,7 @@ func TestPolicyExplainCLI(t *testing.T) {
 
 func TestPolicyExplainRefusedConfig(t *testing.T) {
 	code, out, errOut := runPolicy(t, "dev: true\nstores: nonsense\n", "docs", "a")
-	if code != exitFailure || out != "" || !strings.HasPrefix(errOut, "rumbu: ") {
+	if code != exitFailure || out != "" || !strings.HasPrefix(errOut, "rumbufs: ") {
 		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, errOut)
 	}
 }

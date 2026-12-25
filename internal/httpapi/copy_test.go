@@ -7,11 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/oluwatobiiloba/rumbu/internal/audit"
-	"github.com/oluwatobiiloba/rumbu/internal/auth"
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/backend/memfake"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/audit"
+	"github.com/oluwatobiiloba/rumbufs/internal/auth"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend/memfake"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
 )
 
 func (hn *harness) post(path, body string, hdr ...string) resp {
@@ -151,8 +151,8 @@ func TestCopyReservedDestination403(t *testing.T) {
 	hn.put("docs/a", "x")
 	hn.audit.Reset()
 	before := len(hn.mem.Calls())
-	hn.wantProblem(hn.copyReq("copy", "docs/a", ".rumbu/x"), 403, "reserved_prefix")
-	hn.wantProblem(hn.copyReq("copy", ".rumbu/x", "docs/b"), 403, "reserved_prefix")
+	hn.wantProblem(hn.copyReq("copy", "docs/a", ".rumbufs/x"), 403, "reserved_prefix")
+	hn.wantProblem(hn.copyReq("copy", ".rumbufs/x", "docs/b"), 403, "reserved_prefix")
 	for _, l := range hn.onlyAudit(2) {
 		if l["event"] != audit.EventPolicyDeny || l["reason"] != "reserved_prefix" {
 			t.Errorf("audit = %v", l)

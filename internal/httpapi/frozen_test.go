@@ -7,7 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/oluwatobiiloba/rumbu/internal/frozen"
+	"github.com/oluwatobiiloba/rumbufs/internal/frozen"
 )
 
 // TestFrozenProblems holds the wire form of every problem: clients match on

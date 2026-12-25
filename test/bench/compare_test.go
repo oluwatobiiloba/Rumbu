@@ -7,14 +7,14 @@ import (
 	"testing"
 )
 
-// run builds one bench report with the given Rumbu PUT and GET throughput against a direct
+// run builds one bench report with the given RumbuFS PUT and GET throughput against a direct
 // throughput of 100 MiB/s on both ops and both sizes.
 func run(put, get float64, rss float64) Run {
 	mk := func(size string) sizeResult {
 		return sizeResult{
-			Size:   size,
-			Rumbu:  pathResult{Put: stats{ThroughputMiBs: put}, Get: stats{ThroughputMiBs: get}},
-			Direct: pathResult{Put: stats{ThroughputMiBs: 100}, Get: stats{ThroughputMiBs: 100}},
+			Size:    size,
+			RumbuFS: pathResult{Put: stats{ThroughputMiBs: put}, Get: stats{ThroughputMiBs: get}},
+			Direct:  pathResult{Put: stats{ThroughputMiBs: 100}, Get: stats{ThroughputMiBs: 100}},
 		}
 	}
 	return Run{Results: []sizeResult{mk("1MiB"), mk("64MiB")}, PeakRSSBytes: &rss}
@@ -88,7 +88,7 @@ func TestCompare(t *testing.T) {
 		}
 	})
 	t.Run("RSS of one container is its peak, not the median of its runs", func(t *testing.T) {
-		// rumbu_process_max_rss_bytes only grows within one container, so the runs
+		// rumbufs_process_max_rss_bytes only grows within one container, so the runs
 		// are not independent samples. Figures from a local gate run on 2026-12-12:
 		// the medians differ by +19.9%, the peaks by +3.5%.
 		od := []Run{run(80, 80, 63991808), run(80, 80, 64086016), run(80, 80, 79495168)}
@@ -165,7 +165,7 @@ func TestCompare(t *testing.T) {
 		nw := three(80, 80, 50e6)
 		for i := range nw {
 			for j := range nw[i].Results {
-				nw[i].Results[j].Rumbu.Put.P99ms = 1e6
+				nw[i].Results[j].RumbuFS.Put.P99ms = 1e6
 			}
 		}
 		res, err := Compare(old, nw, 3, limit)
@@ -188,12 +188,12 @@ func TestCompare(t *testing.T) {
 	t.Run("missing RSS on either side is an error", func(t *testing.T) {
 		nw := three(80, 80, 50e6)
 		nw[1].PeakRSSBytes = nil
-		if _, err := Compare(old, nw, 3, limit); err == nil || !strings.Contains(err.Error(), "rumbu_process_max_rss_bytes") {
+		if _, err := Compare(old, nw, 3, limit); err == nil || !strings.Contains(err.Error(), "rumbufs_process_max_rss_bytes") {
 			t.Fatalf("want an RSS error for the new side, got %v", err)
 		}
 		od := three(80, 80, 50e6)
 		od[0].PeakRSSBytes = nil
-		if _, err := Compare(od, three(80, 80, 50e6), 3, limit); err == nil || !strings.Contains(err.Error(), "rumbu_process_max_rss_bytes") {
+		if _, err := Compare(od, three(80, 80, 50e6), 3, limit); err == nil || !strings.Contains(err.Error(), "rumbufs_process_max_rss_bytes") {
 			t.Fatalf("want an RSS error for the old side, got %v", err)
 		}
 	})

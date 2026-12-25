@@ -22,7 +22,7 @@ import (
 
 func env(t *testing.T, target, name string) string {
 	t.Helper()
-	key := "RUMBU_COMPAT_" + strings.ToUpper(target) + "_" + name
+	key := "RUMBUFS_COMPAT_" + strings.ToUpper(target) + "_" + name
 	v := os.Getenv(key)
 	if v == "" {
 		t.Fatalf("%s is not set", key)
@@ -30,11 +30,11 @@ func env(t *testing.T, target, name string) string {
 	return v
 }
 
-// testKey returns name behind RUMBU_COMPAT_RUN_PREFIX when it is set, so runs
+// testKey returns name behind RUMBUFS_COMPAT_RUN_PREFIX when it is set, so runs
 // against a shared bucket (AWS, R2) stay under one prefix that can be swept.
 func testKey(t *testing.T, name string) string {
 	t.Helper()
-	return os.Getenv("RUMBU_COMPAT_RUN_PREFIX") + name
+	return os.Getenv("RUMBUFS_COMPAT_RUN_PREFIX") + name
 }
 
 func newUUID(t *testing.T) string {
@@ -63,12 +63,12 @@ func isNotFound(err error) bool {
 	return false
 }
 
-// targetList returns the names in RUMBU_COMPAT_TARGETS.
+// targetList returns the names in RUMBUFS_COMPAT_TARGETS.
 func targetList(t *testing.T) []string {
 	t.Helper()
-	raw := os.Getenv("RUMBU_COMPAT_TARGETS")
+	raw := os.Getenv("RUMBUFS_COMPAT_TARGETS")
 	if raw == "" {
-		t.Fatal("RUMBU_COMPAT_TARGETS is not set")
+		t.Fatal("RUMBUFS_COMPAT_TARGETS is not set")
 	}
 	var out []string
 	for _, target := range strings.Split(raw, ",") {
@@ -109,7 +109,7 @@ func TestSmoke(t *testing.T) {
 				Bucket:   bucket,
 				Key:      key,
 				Body:     strings.NewReader("hello"),
-				Metadata: map[string]string{"rumbu-visibility": "private"},
+				Metadata: map[string]string{"rumbufs-visibility": "private"},
 			}); err != nil {
 				t.Fatalf("PutObject: %v", err)
 			}
@@ -121,8 +121,8 @@ func TestSmoke(t *testing.T) {
 			if aws.ToInt64(head.ContentLength) != 5 {
 				t.Errorf("ContentLength = %d, want 5", aws.ToInt64(head.ContentLength))
 			}
-			if got := head.Metadata["rumbu-visibility"]; got != "private" {
-				t.Errorf("Metadata[rumbu-visibility] = %q, want private", got)
+			if got := head.Metadata["rumbufs-visibility"]; got != "private" {
+				t.Errorf("Metadata[rumbufs-visibility] = %q, want private", got)
 			}
 
 			get, err := client.GetObject(ctx, &s3.GetObjectInput{Bucket: bucket, Key: key})

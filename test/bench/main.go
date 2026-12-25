@@ -1,7 +1,7 @@
 //go:build bench
 
 // Command bench records the alpha.1 throughput and latency baseline (overview 7.8): 50 x 1 MiB
-// and 5 x 64 MiB PUT and GET, through Rumbu and directly to Garage with the AWS SDK. It sets no
+// and 5 x 64 MiB PUT and GET, through RumbuFS and directly to Garage with the AWS SDK. It sets no
 // threshold; it only writes bench.json. With -compare it compares bench.json files of two images.
 package main
 
@@ -45,7 +45,7 @@ type pathResult struct {
 
 type sizeResult struct {
 	Size            string     `json:"size"`
-	Rumbu           pathResult `json:"rumbu"`
+	RumbuFS         pathResult `json:"rumbufs"`
 	Direct          pathResult `json:"direct_garage"`
 	PutP99OverheadM float64    `json:"put_p99_overhead_ms"`
 	GetP99OverheadM float64    `json:"get_p99_overhead_ms"`
@@ -54,7 +54,7 @@ type sizeResult struct {
 type report struct {
 	Note         string       `json:"note"`
 	Results      []sizeResult `json:"results"`
-	PeakRSSBytes *float64     `json:"rumbu_process_max_rss_bytes"`
+	PeakRSSBytes *float64     `json:"rumbufs_process_max_rss_bytes"`
 }
 
 func must(err error) {
@@ -145,21 +145,21 @@ func main() {
 		runCompare(os.Args[2:])
 		return
 	}
-	base, key := env("RUMBU_GATE_URL"), env("RUMBU_GATE_API_KEY")
+	base, key := env("RUMBUFS_GATE_URL"), env("RUMBUFS_GATE_API_KEY")
 	out := os.Getenv("GATE_OUT")
 	if out == "" {
 		out = "test/gate/out"
 	}
 	sdk := s3.New(s3.Options{
-		BaseEndpoint: aws.String(env("RUMBU_COMPAT_GARAGE_ENDPOINT")),
-		Region:       env("RUMBU_COMPAT_GARAGE_REGION"),
+		BaseEndpoint: aws.String(env("RUMBUFS_COMPAT_GARAGE_ENDPOINT")),
+		Region:       env("RUMBUFS_COMPAT_GARAGE_REGION"),
 		Credentials: credentials.NewStaticCredentialsProvider(
-			env("RUMBU_COMPAT_GARAGE_ACCESS_KEY"), env("RUMBU_COMPAT_GARAGE_SECRET_KEY"), ""),
+			env("RUMBUFS_COMPAT_GARAGE_ACCESS_KEY"), env("RUMBUFS_COMPAT_GARAGE_SECRET_KEY"), ""),
 		UsePathStyle:               true,
 		RequestChecksumCalculation: aws.RequestChecksumCalculationWhenRequired,
 		ResponseChecksumValidation: aws.ResponseChecksumValidationWhenRequired,
 	})
-	bucket := env("RUMBU_COMPAT_GARAGE_BUCKET")
+	bucket := env("RUMBUFS_COMPAT_GARAGE_BUCKET")
 	ctx := context.Background()
 	hc := &http.Client{}
 
@@ -168,9 +168,9 @@ func main() {
 	payload := make([]byte, 64*mib)
 	_, _ = rand.NewChaCha8(seed).Read(payload)
 
-	rumbuURL := func(k string) string { return base + "/v1/stores/files/objects/" + k }
-	rumbuPut := func(k string, body []byte) error {
-		req, err := http.NewRequestWithContext(ctx, http.MethodPut, rumbuURL(k), bytes.NewReader(body))
+	rumbufsURL := func(k string) string { return base + "/v1/stores/files/objects/" + k }
+	rumbufsPut := func(k string, body []byte) error {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPut, rumbufsURL(k), bytes.NewReader(body))
 		if err != nil {
 			return err
 		}
@@ -178,16 +178,16 @@ func main() {
 		req.Header.Set("Content-Type", "application/octet-stream")
 		return do(hc, req)
 	}
-	rumbuGet := func(k string) error {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, rumbuURL(k), nil)
+	rumbufsGet := func(k string) error {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, rumbufsURL(k), nil)
 		if err != nil {
 			return err
 		}
 		req.Header.Set("Authorization", "Bearer "+key)
 		return do(hc, req)
 	}
-	rumbuDel := func(k string) {
-		req, err := http.NewRequestWithContext(ctx, http.MethodDelete, rumbuURL(k), nil)
+	rumbufsDel := func(k string) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodDelete, rumbufsURL(k), nil)
 		if err == nil {
 			req.Header.Set("Authorization", "Bearer "+key)
 			_ = do(hc, req)
@@ -201,17 +201,17 @@ func main() {
 		size  int64
 	}{{"1MiB", 50, 1 * mib}, {"64MiB", 5, 64 * mib}} {
 		body := payload[:c.size]
-		rk := func(i int) string { return fmt.Sprintf("bench/rumbu-%s-%d", c.label, i) }
+		rk := func(i int) string { return fmt.Sprintf("bench/rumbufs-%s-%d", c.label, i) }
 		dk := func(i int) string { return fmt.Sprintf("bench/direct-%s-%d", c.label, i) }
 		var r sizeResult
 		r.Size = c.label
 
-		lat, wall := timed(c.n, func(i int) error { return rumbuPut(rk(i), body) })
-		r.Rumbu.Put = summarise(lat, c.size, wall)
-		lat, wall = timed(c.n, func(i int) error { return rumbuGet(rk(i)) })
-		r.Rumbu.Get = summarise(lat, c.size, wall)
+		lat, wall := timed(c.n, func(i int) error { return rumbufsPut(rk(i), body) })
+		r.RumbuFS.Put = summarise(lat, c.size, wall)
+		lat, wall = timed(c.n, func(i int) error { return rumbufsGet(rk(i)) })
+		r.RumbuFS.Get = summarise(lat, c.size, wall)
 		for i := range c.n {
-			rumbuDel(rk(i))
+			rumbufsDel(rk(i))
 		}
 
 		lat, wall = timed(c.n, func(i int) error {
@@ -233,11 +233,11 @@ func main() {
 			_, _ = sdk.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(dk(i))})
 		}
 
-		r.PutP99OverheadM = r.Rumbu.Put.P99ms - r.Direct.Put.P99ms
-		r.GetP99OverheadM = r.Rumbu.Get.P99ms - r.Direct.Get.P99ms
+		r.PutP99OverheadM = r.RumbuFS.Put.P99ms - r.Direct.Put.P99ms
+		r.GetP99OverheadM = r.RumbuFS.Get.P99ms - r.Direct.Get.P99ms
 		rep.Results = append(rep.Results, r)
-		fmt.Printf("bench %s: rumbu PUT %.1f MiB/s p99 %.0fms, GET %.1f MiB/s p99 %.0fms; direct PUT %.1f MiB/s, GET %.1f MiB/s\n",
-			c.label, r.Rumbu.Put.ThroughputMiBs, r.Rumbu.Put.P99ms, r.Rumbu.Get.ThroughputMiBs, r.Rumbu.Get.P99ms,
+		fmt.Printf("bench %s: rumbufs PUT %.1f MiB/s p99 %.0fms, GET %.1f MiB/s p99 %.0fms; direct PUT %.1f MiB/s, GET %.1f MiB/s\n",
+			c.label, r.RumbuFS.Put.ThroughputMiBs, r.RumbuFS.Put.P99ms, r.RumbuFS.Get.ThroughputMiBs, r.RumbuFS.Get.P99ms,
 			r.Direct.Put.ThroughputMiBs, r.Direct.Get.ThroughputMiBs)
 	}
 	rep.PeakRSSBytes = scrapeRSS(ctx, hc, base)
@@ -261,7 +261,8 @@ func do(hc *http.Client, req *http.Request) error {
 	return nil
 }
 
-// scrapeRSS reads rumbu_process_max_rss_bytes from /metrics.
+// scrapeRSS reads rumbufs_process_max_rss_bytes from /metrics. The baseline image
+// is from before the project was renamed, and says rumbu_ (R232).
 func scrapeRSS(ctx context.Context, hc *http.Client, base string) *float64 {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/metrics", nil)
 	if err != nil {
@@ -274,7 +275,7 @@ func scrapeRSS(ctx context.Context, hc *http.Client, base string) *float64 {
 	defer func() { _ = resp.Body.Close() }()
 	sc := bufio.NewScanner(resp.Body)
 	for sc.Scan() {
-		if v, ok := strings.CutPrefix(sc.Text(), "rumbu_process_max_rss_bytes "); ok {
+		if name, v, _ := strings.Cut(sc.Text(), " "); name == "rumbufs_process_max_rss_bytes" || name == "rumbu_process_max_rss_bytes" {
 			f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
 			if err == nil {
 				return &f

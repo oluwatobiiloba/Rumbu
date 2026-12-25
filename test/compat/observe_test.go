@@ -16,7 +16,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/smithy-go"
 
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
 )
 
 var codeWord = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
@@ -123,7 +123,7 @@ func TestConditionalPutObservation(t *testing.T) {
 }
 
 // TestKeyLengthObservation is KEYLIM (R68): the largest single segment and
-// the largest total key length a store accepts, up to Rumbu's 1,024 bytes.
+// the largest total key length a store accepts, up to RumbuFS's 1,024 bytes.
 func TestKeyLengthObservation(t *testing.T) {
 	for _, target := range targetList(t) {
 		t.Run(target, func(t *testing.T) {

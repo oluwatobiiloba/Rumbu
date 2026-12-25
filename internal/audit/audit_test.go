@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
 )
 
 func fixed(ts time.Time) func() time.Time { return func() time.Time { return ts } }
@@ -17,9 +17,9 @@ func fixed(ts time.Time) func() time.Time { return func() time.Time { return ts 
 func TestConfigLoadLineExact(t *testing.T) {
 	t.Parallel()
 	var buf bytes.Buffer
-	l := NewLogger(&buf, "rumbu-0", false, fixed(time.Date(2026, 12, 7, 14, 0, 0, 1, time.UTC)))
+	l := NewLogger(&buf, "rumbufs-0", false, fixed(time.Date(2026, 12, 7, 14, 0, 0, 1, time.UTC)))
 	l.Emit(Record{Event: EventConfigLoad, Outcome: OutcomeAllow, Actor: Actor{Type: "system", ID: "startup"}})
-	want := `{"v":1,"ts":"2026-12-07T14:00:00.000000001Z","event":"config.load","outcome":"allow","actor":{"type":"system","id":"startup"},"replica":"rumbu-0"}` + "\n"
+	want := `{"v":1,"ts":"2026-12-07T14:00:00.000000001Z","event":"config.load","outcome":"allow","actor":{"type":"system","id":"startup"},"replica":"rumbufs-0"}` + "\n"
 	if buf.String() != want {
 		t.Fatalf("got  %q\nwant %q", buf.String(), want)
 	}

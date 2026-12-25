@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
 	"net/http"
 	"net/url"
 	"strings"
@@ -14,10 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbu/internal/audit"
-	"github.com/oluwatobiiloba/rumbu/internal/auth"
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/backend/memfake"
+	"github.com/oluwatobiiloba/rumbufs/internal/audit"
+	"github.com/oluwatobiiloba/rumbufs/internal/auth"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend/memfake"
 )
 
 const listBase = "/v1/stores/files/objects"
@@ -157,19 +157,19 @@ func TestListParams(t *testing.T) {
 	}
 
 	hn.audit.Reset()
-	hn.wantProblem(hn.list("prefix=.rumbu/x"), 403, "reserved_prefix")
+	hn.wantProblem(hn.list("prefix=.rumbufs/x"), 403, "reserved_prefix")
 	l := hn.onlyAudit(1)[0]
 	if l["event"] != audit.EventPolicyDeny || l["outcome"] != "deny" || l["reason"] != "reserved_prefix" {
 		t.Errorf("audit = %v", l)
 	}
-	if strings.Contains(hn.audit.String(), ".rumbu") {
+	if strings.Contains(hn.audit.String(), ".rumbufs") {
 		t.Errorf("audit carries the prefix: %s", hn.audit.String())
 	}
 }
 
 func TestListNoBackendCallBeforeValidation(t *testing.T) {
 	hn := newHarness(t)
-	for _, q := range []string{"limit=0", "sort=bogus", "q=x", "prefix=a/../", "prefix=.rumbu/", "limit=1&limit=2"} {
+	for _, q := range []string{"limit=0", "sort=bogus", "q=x", "prefix=a/../", "prefix=.rumbufs/", "limit=1&limit=2"} {
 		hn.list(q)
 	}
 	if containsCall(hn.mem.Calls(), "List") {
@@ -301,7 +301,7 @@ func TestListGuard503(t *testing.T) {
 	r := hn.list("prefix=secret-prefix/")
 	hn.wantProblem(r, 503, "backend_unavailable")
 	_, mb := hn.serve(http.MethodGet, "/metrics", "", "192.0.2.10:4000")
-	if !strings.Contains(string(mb), `rumbu_list_guard_trips_total{guard="hop_limit",store="files"} 1`) {
+	if !strings.Contains(string(mb), `rumbufs_list_guard_trips_total{guard="hop_limit",store="files"} 1`) {
 		t.Errorf("metric missing:\n%s", grepLines(string(mb), "guard_trips"))
 	}
 	lines := hn.logLines("list guard tripped")
@@ -344,7 +344,7 @@ func TestListRouteTimeout503(t *testing.T) {
 	hn.logs.Reset()
 	hn.wantProblem(hn.list(""), 503, "backend_unavailable")
 	_, mb := hn.serve(http.MethodGet, "/metrics", "", "192.0.2.10:4000")
-	if !strings.Contains(string(mb), `rumbu_route_timeouts_total{route="listObjects"} 1`) {
+	if !strings.Contains(string(mb), `rumbufs_route_timeouts_total{route="listObjects"} 1`) {
 		t.Errorf("metric missing:\n%s", grepLines(string(mb), "route_timeouts"))
 	}
 	hn.onlyAudit(0)

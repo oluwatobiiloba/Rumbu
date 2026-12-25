@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbu/internal/access"
-	"github.com/oluwatobiiloba/rumbu/internal/audit"
-	"github.com/oluwatobiiloba/rumbu/internal/auth"
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/access"
+	"github.com/oluwatobiiloba/rumbufs/internal/audit"
+	"github.com/oluwatobiiloba/rumbufs/internal/auth"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
 )
 
 const mintPath = "/v1/stores/files/download-urls"
@@ -58,7 +58,7 @@ func (hn *harness) fixClock() func(time.Duration) {
 func TestMintDownloadURL(t *testing.T) {
 	hn := newHarness(t)
 	hn.fixClock()
-	hn.put("docs/a.txt", "hello", "Rumbu-Classification", "internal")
+	hn.put("docs/a.txt", "hello", "Rumbufs-Classification", "internal")
 	hn.audit.Reset()
 	r := hn.mint(`{"key":"docs/a.txt","ttl_seconds":60,"disposition":"attachment"}`)
 	if r.Status != 200 || r.Header.Get("Cache-Control") != "no-store" {
@@ -94,7 +94,7 @@ func TestMintRefusals(t *testing.T) {
 	}{
 		{"scope", `{"key":"docs/a.txt"}`, writeOnly, 403, "scope_missing", true},
 		{"prefix", `{"key":"other/a.txt"}`, docs, 403, "prefix_not_allowed", true},
-		{"reserved", `{"key":".rumbu/x"}`, "", 403, "reserved_prefix", true},
+		{"reserved", `{"key":".rumbufs/x"}`, "", 403, "reserved_prefix", true},
 		{"no key", `{}`, "", 400, "invalid_key", false},
 		{"bad key", `{"key":"a/../b"}`, "", 400, "invalid_key", false},
 		{"folder", `{"key":"docs/"}`, "", 400, "invalid_key", false},
@@ -172,7 +172,7 @@ func TestMintLifetime(t *testing.T) {
 	} {
 		var hdr []string
 		if tc.class != "" {
-			hdr = []string{"Rumbu-Classification", tc.class}
+			hdr = []string{"Rumbufs-Classification", tc.class}
 		}
 		if r := hn.put(tc.key, "x", hdr...); r.Status != 201 {
 			t.Fatalf("PUT %s = %d %s", tc.key, r.Status, r.Body)

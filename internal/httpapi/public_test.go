@@ -15,12 +15,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbu/internal/auth"
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/clientip"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
-	"github.com/oluwatobiiloba/rumbu/internal/publicroute"
-	"github.com/oluwatobiiloba/rumbu/internal/ratelimit"
+	"github.com/oluwatobiiloba/rumbufs/internal/auth"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/clientip"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/publicroute"
+	"github.com/oluwatobiiloba/rumbufs/internal/ratelimit"
 )
 
 const pubBase = "/p/files/"
@@ -182,7 +182,7 @@ func TestPublicAfterFlipSameReplica(t *testing.T) {
 	if r := hn.obj(http.MethodGet, pubBase+"flip", nil, "Authorization", "-"); r.Status != 404 || len(hn.mem.Calls()) != calls {
 		t.Fatalf("the miss was not cached: %d, calls %v", r.Status, hn.mem.Calls()[calls:])
 	}
-	if r := hn.put("flip", "hello", "Authorization", authz, "Rumbu-Visibility", "public"); r.Status != 201 {
+	if r := hn.put("flip", "hello", "Authorization", authz, "Rumbufs-Visibility", "public"); r.Status != 201 {
 		t.Fatalf("PUT = %d %s", r.Status, r.Body)
 	}
 	r := hn.obj(http.MethodGet, pubBase+"flip", nil, "Authorization", "-")
@@ -227,7 +227,7 @@ func TestPublicAfterCreateSameReplica(t *testing.T) {
 		t.Fatalf("backend calls = %v, want one (the second miss cached)", hn.mem.Calls())
 	}
 	cr := hn.obj(http.MethodPost, "/v1/stores/files/objects", []byte("hello"), "Authorization", authz,
-		"Rumbu-Visibility", "public", "Content-Type", "text/plain")
+		"Rumbufs-Visibility", "public", "Content-Type", "text/plain")
 	if cr.Status != 201 || !strings.Contains(string(cr.Body), k.Raw()) {
 		t.Fatalf("create = %d %s, want key %s", cr.Status, cr.Body, k.Raw())
 	}
@@ -264,7 +264,7 @@ func TestPublicAccessLogNoPath(t *testing.T) {
 	}
 	_, mb := hn.serve(http.MethodGet, "/metrics", "", "192.0.2.10:4000")
 	if !strings.Contains(string(mb), `route="/p/*"`) || strings.Contains(string(mb), "secret-name") || strings.Contains(string(mb), "zzz-leaky") {
-		t.Errorf("metrics:\n%s", grepLines(string(mb), "rumbu_http_requests"))
+		t.Errorf("metrics:\n%s", grepLines(string(mb), "rumbufs_http_requests"))
 	}
 }
 
@@ -308,8 +308,8 @@ func wantDeclared(t *testing.T, method, path string, status int, h http.Header) 
 func TestPublicContract(t *testing.T) {
 	hn := newHarness(t)
 	authz := hn.publicKey()
-	hn.put("pub/img.png", "0123456789", "Authorization", authz, "Rumbu-Visibility", "public", "Content-Type", "image/png")
-	hn.put("pub/doc.txt", "0123456789", "Authorization", authz, "Rumbu-Visibility", "public", "Rumbu-Classification", "internal", "Content-Type", "text/plain")
+	hn.put("pub/img.png", "0123456789", "Authorization", authz, "Rumbufs-Visibility", "public", "Content-Type", "image/png")
+	hn.put("pub/doc.txt", "0123456789", "Authorization", authz, "Rumbufs-Visibility", "public", "Rumbufs-Classification", "internal", "Content-Type", "text/plain")
 	hn.put("priv", "x", "Authorization", authz)
 
 	get := func(p string, hdr ...string) resp {
@@ -432,7 +432,7 @@ func (hn *harness) waitPublicLines(n int) []float64 {
 func TestPublicAbortedStreamIs499(t *testing.T) {
 	hn := newHarness(t)
 	authz := hn.publicKey()
-	if r := hn.put("big", strings.Repeat("x", 32<<20), "Authorization", authz, "Rumbu-Visibility", "public"); r.Status != 201 {
+	if r := hn.put("big", strings.Repeat("x", 32<<20), "Authorization", authz, "Rumbufs-Visibility", "public"); r.Status != 201 {
 		t.Fatalf("PUT = %d %s", r.Status, r.Body)
 	}
 	hn.logs.Reset()
@@ -456,8 +456,8 @@ func TestPublicAbortedStreamIs499(t *testing.T) {
 		t.Fatalf("/p/* access lines = %v, want one 499", got)
 	}
 	_, mb := hn.serve(http.MethodGet, "/metrics", "", "192.0.2.10:4000")
-	if !strings.Contains(string(mb), `rumbu_http_requests_total{method="GET",route="/p/*",status="499"} 1`) {
-		t.Errorf("metrics:\n%s", grepLines(string(mb), "rumbu_http_requests"))
+	if !strings.Contains(string(mb), `rumbufs_http_requests_total{method="GET",route="/p/*",status="499"} 1`) {
+		t.Errorf("metrics:\n%s", grepLines(string(mb), "rumbufs_http_requests"))
 	}
 	if n := len(hn.logLines("request failed")); n != 0 {
 		t.Errorf("an ERROR line for a client that left: %s", hn.logs.String())
@@ -469,7 +469,7 @@ func TestPublicAbortedStreamIs499(t *testing.T) {
 func TestPublicClientGoneBeforeHeaders(t *testing.T) {
 	hn := newHarness(t)
 	authz := hn.publicKey()
-	hn.put("o", "hello", "Authorization", authz, "Rumbu-Visibility", "public")
+	hn.put("o", "hello", "Authorization", authz, "Rumbufs-Visibility", "public")
 	for _, hdr := range [][]string{nil, {"Range", "bytes=0-1"}} {
 		hn.logs.Reset()
 		hn.mem.Fail("Get", context.Canceled)

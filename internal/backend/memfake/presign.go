@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
 )
 
 // Query names of the fake's presigned URLs. They look like S3's so that a
@@ -188,7 +188,7 @@ func verify(r *http.Request) string {
 
 // ServeHTTP accepts the requests PresignGet, PresignPut and PresignPart
 // describe. It does not go through the hooks: Calls, Fail and Block see only
-// what Rumbu asks of the store, never what a client sends to it.
+// what RumbuFS asks of the store, never what a client sends to it.
 func (f *Fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	lax := f.acceptTampered

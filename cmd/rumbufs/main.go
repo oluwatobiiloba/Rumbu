@@ -1,4 +1,4 @@
-// Command rumbu is the Rumbu file service.
+// Command rumbufs is the RumbuFS file service.
 package main
 
 import (
@@ -12,7 +12,7 @@ import (
 // version is overridden at build time with -ldflags "-X main.version=...".
 var version = "dev"
 
-const usage = `usage: rumbu [command]
+const usage = `usage: rumbufs [command]
 
 commands:
   serve        run the server (the default); serve --config <path> reads a YAML file
@@ -61,7 +61,7 @@ func dispatch(ctx context.Context, args, environ []string, stdout, stderr io.Wri
 	case cmd == "apikey" && len(rest) == 1 && rest[0] == "new":
 		return apikeyNew(stdout, stderr)
 	case cmd == "version" && len(rest) == 0:
-		_, _ = fmt.Fprintf(stdout, "rumbu %s\n", version)
+		_, _ = fmt.Fprintf(stdout, "rumbufs %s\n", version)
 		return exitOK
 	}
 	_, _ = fmt.Fprint(stderr, usage)

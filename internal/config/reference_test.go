@@ -32,7 +32,7 @@ var reference = []refSection{
 	{"Server", "", []ref{
 		{"DEV", `"false"`, "`true` or `false`", "For local tests only: makes up the three secrets and accepts a plain-HTTP store. Never use it in production."},
 		{"SERVER__ADDR", `":8080"`, "`host:port`", "The address to listen on."},
-		{"SERVER__ALLOW_PLAIN_HTTP", `"false"`, "`true` or `false`", "`true` silences the startup warning about listening without TLS. Rumbu always serves plain HTTP: [put TLS in front](deployment.md#tls)."},
+		{"SERVER__ALLOW_PLAIN_HTTP", `"false"`, "`true` or `false`", "`true` silences the startup warning about listening without TLS. RumbuFS always serves plain HTTP: [put TLS in front](deployment.md#tls)."},
 		{"SERVER__TRUSTED_PROXIES", "none", "CIDRs or single addresses", "The proxies whose client address header is believed. [Set it behind a proxy](deployment.md#client-address-and-trusted-proxies), or all visitors share one rate limit."},
 		{"SERVER__CLIENT_IP_HEADER", `"X-Forwarded-For"`, "A header name; not `Forwarded`", "The header that a trusted proxy puts the client address in."},
 		{"SERVER__DRAIN_DELAY", `"0s"`, "A duration, at least 0", "How long to keep serving after SIGTERM before draining, so that a load balancer can notice."},
@@ -58,7 +58,7 @@ var reference = []refSection{
 		{"STORES__<NAME>__MAX_CONNECTIONS", `"64"`, "At least 1", "The most connections to this store."},
 		{"STORES__<NAME>__CHECKSUMS", `"when_required"`, "`when_required` or `when_supported`", "When the S3 client adds and checks checksums. Leave it, unless you tested the other on your store."},
 	}},
-	{"Store capabilities", "The preset sets these. Change one only after [`rumbu probe`](deployment.md#presets-and-rumbu-probe) shows that your store differs.", []ref{
+	{"Store capabilities", "The preset sets these. Change one only after [`rumbufs probe`](deployment.md#presets-and-rumbufs-probe) shows that your store differs.", []ref{
 		{"STORES__<NAME>__CAPABILITIES__LIST_CONTINUATION", "the preset's", "`true` or `false`", "Listing in pages."},
 		{"STORES__<NAME>__CAPABILITIES__SERVER_SIDE_COPY", "the preset's", "`true` or `false`", "Copy inside the store. Needed for copy, move, and access and metadata changes."},
 		{"STORES__<NAME>__CAPABILITIES__COPY_REPLACE_METADATA", "the preset's", "`true` or `false`", "A copy can replace metadata. Needed for the same."},
@@ -66,7 +66,7 @@ var reference = []refSection{
 		{"STORES__<NAME>__CAPABILITIES__CONDITIONAL_PUT", "the preset's", "`true` or `false`", "A write can depend on the key being unchanged. See [Conditional writes](deployment.md#conditional-writes)."},
 		{"STORES__<NAME>__CAPABILITIES__PRESIGN", "the preset's", "`true` or `false`", "Presigned URLs work, and a changed signed header is refused."},
 	}},
-	{"API keys", "One block per key. `rumbu apikey new` prints a key and its hash.", []ref{
+	{"API keys", "One block per key. `rumbufs apikey new` prints a key and its hash.", []ref{
 		{"API_KEYS__<NAME>__HASH", "required", "`<id>:sha256:<hex>`", "The hash, never the key itself."},
 		{"API_KEYS__<NAME>__SCOPES", "required", "`objects:read`, `objects:write`, `objects:delete`, `access:write`", "What the key may do. See [the access model](access-model.md#api-keys)."},
 		{"API_KEYS__<NAME>__PREFIXES", "required", "Prefixes, or `*` for all", "Where it may do it. End each prefix [with a `/`](deployment.md#api-key-prefixes)."},
@@ -112,7 +112,7 @@ var ruleReference = []ref{
 	{"visibility", "none", "`private` or `public`", "The visibility of a new file whose upload names none. The most specific rule wins."},
 	{"classification", "none", "`none`, `internal`, `pii` or `sensitive`", "The class. The highest of all matching rules wins, and it is stamped on the file."},
 	{"max_visibility", "none", "`private` or `public`", "`private`: nothing here can be public, whoever asks."},
-	{"presign_direct", "none", "`true` or `false`", "`false`: no presigned URLs, so that every byte goes through Rumbu."},
+	{"presign_direct", "none", "`true` or `false`", "`false`: no presigned URLs, so that every byte goes through RumbuFS."},
 	{"signed_url_max_ttl", "none", "At least `1s`", "The longest life of links, tokens and presigned URLs."},
 	{"public_cache_ttl", "none", "`0` to `1h`", "How long browsers and CDNs may keep a public file. Without it they may not."},
 	{"max_bytes", "none", "A number, or with `KiB`, `MiB`, `GiB`, `TiB`", "The largest file."},
@@ -137,13 +137,13 @@ func referenceText() []byte {
 
 <!-- Made by internal/config/reference_test.go. Do not edit: change the table there. -->
 
-Every setting of Rumbu. How they work together is in the [deployment notes](deployment.md).
+Every setting of RumbuFS. How they work together is in the [deployment notes](deployment.md).
 
 - **Environment.** Use the names below. A list is separated by commas.
-- **YAML file.** The same name in lower case, with a dot where the name has ` + "`__`" + `: ` + "`RUMBU_STORES__DOCS__BUCKET`" + ` is ` + "`stores.docs.bucket`" + `. Start with ` + "`rumbu serve --config <path>`" + ` or set ` + "`RUMBU_CONFIG`" + `. A list is a YAML list, and ` + "`${VAR}`" + ` in a value is replaced from the environment.
+- **YAML file.** The same name in lower case, with a dot where the name has ` + "`__`" + `: ` + "`RUMBUFS_STORES__DOCS__BUCKET`" + ` is ` + "`stores.docs.bucket`" + `. Start with ` + "`rumbufs serve --config <path>`" + ` or set ` + "`RUMBUFS_CONFIG`" + `. A list is a YAML list, and ` + "`${VAR}`" + ` in a value is replaced from the environment.
 - **Both.** The environment wins, setting by setting.
 - **From a file.** A name marked *file* also exists with ` + "`_FILE`" + ` at the end, which names a file that holds the value. Set one of the two.
-- **Mistakes refuse startup.** An unknown name or a bad value stops Rumbu with a message that names it.
+- **Mistakes refuse startup.** An unknown name or a bad value stops RumbuFS with a message that names it.
 - **Durations** are written like ` + "`30s`, `5m` or `1h30m`" + `.
 
 `)

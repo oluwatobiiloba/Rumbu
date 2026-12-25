@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Memory gate: runs rumbu:ci in a 128 MiB container and streams several GiB through it.
-# Needs the image built as rumbu:ci. Outputs go to ${GATE_OUT:-test/gate/out}.
+# Memory gate: runs rumbufs:ci in a 128 MiB container and streams several GiB through it.
+# Needs the image built as rumbufs:ci. Outputs go to ${GATE_OUT:-test/gate/out}.
 # When BASELINE_IMAGE is set (the alpha.2 image), the bench also runs 3 times against each of
 # COMPARE_CONTAINERS (5) fresh containers of each image, in turns, and `bench -compare` writes
 # $OUT/bench-compare.json (15% limit; peak RSS is the median over the containers, R215).
-# Both containers get PRESET=garage: alpha.2 and later require a store preset.
+# That version was called Rumbu, so its settings start with RUMBU_ (R232).
 # Secrets are sourced into the environment and never printed; do not add `set -x`.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -12,7 +12,7 @@ ROOT=$PWD
 OUT=${GATE_OUT:-$ROOT/test/gate/out}
 case "$OUT" in /*) ;; *) OUT=$ROOT/$OUT ;; esac
 export GATE_OUT=$OUT
-NAME=rumbu-gate
+NAME=rumbufs-gate
 PORT=${GATE_PORT:-18080}
 CONTAINERS=${COMPARE_CONTAINERS:-5}
 LIMIT=134217728
@@ -24,7 +24,7 @@ cleanup() {
   rc=$?
   [ -n "$SAMPLER" ] && kill "$SAMPLER" >/dev/null 2>&1 || true
   if [ "$rc" -ne 0 ]; then
-    echo "--- gate failed (exit $rc); rumbu logs (tail) ---" >&2
+    echo "--- gate failed (exit $rc); rumbufs logs (tail) ---" >&2
     docker logs --tail 40 "$NAME" >&2 2>&1 || true
   fi
   docker rm -f "$NAME" "$NAME-new" "$NAME-base" >/dev/null 2>&1 || true
@@ -41,29 +41,29 @@ set -a
 . test/backends/.env.backends
 set +a
 
-eval "$(docker run --rm rumbu:ci apikey new)"
-export RUMBU_GATE_URL="http://127.0.0.1:$PORT"
-export RUMBU_GATE_API_KEY="$API_KEY"
+eval "$(docker run --rm rumbufs:ci apikey new)"
+export RUMBUFS_GATE_URL="http://127.0.0.1:$PORT"
+export RUMBUFS_GATE_API_KEY="$API_KEY"
 
-# start_rumbu NAME IMAGE PORT [EXTRA docker run args]: a 128 MiB container on the backend network.
-start_rumbu() {
-  local name=$1 image=$2 port=$3
-  shift 3
+# start_rumbufs NAME IMAGE PORT: a 128 MiB container on the backend network.
+start_rumbufs() {
+  local name=$1 image=$2 port=$3 p=RUMBUFS
+  [ "$image" != "${BASELINE_IMAGE:-}" ] || p=RUMBU
   docker rm -f "$name" >/dev/null 2>&1 || true
-  docker run -d --name "$name" --network rumbu-backends_default \
+  docker run -d --name "$name" --network rumbufs-backends_default \
     --memory=128m --memory-swap=128m -e GOMEMLIMIT=100MiB \
     -p "127.0.0.1:$port:8080" \
-    -e RUMBU_DEV=true \
-    -e RUMBU_STORES__FILES__ENDPOINT=http://garage:3900 \
-    -e RUMBU_STORES__FILES__REGION="$RUMBU_COMPAT_GARAGE_REGION" \
-    -e RUMBU_STORES__FILES__BUCKET="$RUMBU_COMPAT_GARAGE_BUCKET" \
-    -e RUMBU_STORES__FILES__PATH_STYLE=true \
-    -e RUMBU_STORES__FILES__ACCESS_KEY_ID="$RUMBU_COMPAT_GARAGE_ACCESS_KEY" \
-    -e RUMBU_STORES__FILES__SECRET_ACCESS_KEY="$RUMBU_COMPAT_GARAGE_SECRET_KEY" \
-    -e RUMBU_API_KEYS__GATE__HASH="$API_KEY_HASH" \
-    -e RUMBU_API_KEYS__GATE__SCOPES=objects:read,objects:write,objects:delete \
-    -e RUMBU_API_KEYS__GATE__PREFIXES='*' \
-    ${1+"$@"} \
+    -e "$p"_DEV=true \
+    -e "$p"_STORES__FILES__PRESET=garage \
+    -e "$p"_STORES__FILES__ENDPOINT=http://garage:3900 \
+    -e "$p"_STORES__FILES__REGION="$RUMBUFS_COMPAT_GARAGE_REGION" \
+    -e "$p"_STORES__FILES__BUCKET="$RUMBUFS_COMPAT_GARAGE_BUCKET" \
+    -e "$p"_STORES__FILES__PATH_STYLE=true \
+    -e "$p"_STORES__FILES__ACCESS_KEY_ID="$RUMBUFS_COMPAT_GARAGE_ACCESS_KEY" \
+    -e "$p"_STORES__FILES__SECRET_ACCESS_KEY="$RUMBUFS_COMPAT_GARAGE_SECRET_KEY" \
+    -e "$p"_API_KEYS__GATE__HASH="$API_KEY_HASH" \
+    -e "$p"_API_KEYS__GATE__SCOPES=objects:read,objects:write,objects:delete \
+    -e "$p"_API_KEYS__GATE__PREFIXES='*' \
     "$image" >/dev/null
 }
 
@@ -77,8 +77,7 @@ wait_ready() {
   return 1
 }
 
-# The alpha.2 binary requires a store preset.
-start_rumbu "$NAME" rumbu:ci "$PORT" -e RUMBU_STORES__FILES__PRESET=garage
+start_rumbufs "$NAME" rumbufs:ci "$PORT"
 ID=$(docker inspect -f '{{.Id}}' "$NAME")
 CG=/sys/fs/cgroup/system.slice/docker-$ID.scope
 
@@ -101,7 +100,7 @@ if [ -d "$CG" ]; then
   SAMPLER=$!
 fi
 
-wait_ready "$RUMBU_GATE_URL" || { echo "rumbu did not become ready" >&2; exit 1; }
+wait_ready "$RUMBUFS_GATE_URL" || { echo "rumbufs did not become ready" >&2; exit 1; }
 
 # The report is written even when a step fails, so each step records its own result.
 set +e
@@ -111,16 +110,15 @@ go run -tags bench ./test/bench
 BENCH_RC=$?
 set -e
 
-# bench_runs NAME IMAGE PORT PREFIX [EXTRA docker run args]: 3 bench runs against a fresh container,
+# bench_runs NAME IMAGE PORT PREFIX: 3 bench runs against a fresh container,
 # so RSS is not inflated by the gate cases or by earlier runs. Writes $OUT/compare/PREFIX-{1,2,3}.json.
 bench_runs() {
   local name=$1 image=$2 port=$3 prefix=$4 i rc=0
-  shift 4
   mkdir -p "$OUT/compare"
-  start_rumbu "$name" "$image" "$port" ${1+"$@"} || return 1
+  start_rumbufs "$name" "$image" "$port" || return 1
   wait_ready "http://127.0.0.1:$port" || { echo "$name did not become ready" >&2; docker logs --tail 20 "$name" >&2 2>&1 || true; return 1; }
   for i in 1 2 3; do
-    RUMBU_GATE_URL="http://127.0.0.1:$port" GATE_OUT="$OUT/compare/$prefix-$i" go run -tags bench ./test/bench || rc=1
+    RUMBUFS_GATE_URL="http://127.0.0.1:$port" GATE_OUT="$OUT/compare/$prefix-$i" go run -tags bench ./test/bench || rc=1
     mv -f "$OUT/compare/$prefix-$i/bench.json" "$OUT/compare/$prefix-$i.json" || rc=1
   done
   docker rm -f "$name" >/dev/null 2>&1 || true
@@ -132,8 +130,8 @@ if [ -n "${BASELINE_IMAGE:-}" ]; then
   set +e
   NEW_RC=0; BASE_RC=0; NEW_FILES=; BASE_FILES=
   for c in $(seq 1 "$CONTAINERS"); do
-    bench_runs "$NAME-new" rumbu:ci "$((PORT + 1))" "new-$c" -e RUMBU_STORES__FILES__PRESET=garage || NEW_RC=1
-    bench_runs "$NAME-base" "$BASELINE_IMAGE" "$((PORT + 2))" "base-$c" -e RUMBU_STORES__FILES__PRESET=garage || BASE_RC=1
+    bench_runs "$NAME-new" rumbufs:ci "$((PORT + 1))" "new-$c" || NEW_RC=1
+    bench_runs "$NAME-base" "$BASELINE_IMAGE" "$((PORT + 2))" "base-$c" || BASE_RC=1
     for i in 1 2 3; do
       NEW_FILES=$NEW_FILES${NEW_FILES:+,}$OUT/compare/new-$c-$i.json
       BASE_FILES=$BASE_FILES${BASE_FILES:+,}$OUT/compare/base-$c-$i.json
@@ -170,11 +168,11 @@ OOM_OK=false; [ "$OOM" = false ] && OOM_OK=true
 RUN_OK=false; [ "$RUNNING" = true ] && RUN_OK=true
 LIMITS_OK=false; { [ "$MEM" = "$LIMIT" ] && [ "$SWAP" = "$LIMIT" ]; } && LIMITS_OK=true
 
-RSS=$(curl -fs "$RUMBU_GATE_URL/metrics" | awk '$1=="rumbu_process_max_rss_bytes"{printf "%d", $2}' || true)
+RSS=$(curl -fs "$RUMBUFS_GATE_URL/metrics" | awk '$1=="rumbufs_process_max_rss_bytes"{printf "%d", $2}' || true)
 REQUIRE=${REQUIRE_MEMORY_PEAK:-0}
 RSS_OK=true
 if [ -z "$RSS" ]; then
-  echo "rumbu_process_max_rss_bytes could not be scraped"
+  echo "rumbufs_process_max_rss_bytes could not be scraped"
   RSS=null
   [ "$REQUIRE" = 1 ] && RSS_OK=false
 fi
@@ -193,7 +191,7 @@ elif [ "$REQUIRE" = 1 ]; then
 else
   echo "skip: $PEAKFILE not present (not cgroup v2 with the systemd driver); memory.peak left null"
 fi
-echo "rumbu_process_max_rss_bytes = $RSS"
+echo "rumbufs_process_max_rss_bytes = $RSS"
 
 CASES=$(cat "$OUT/gate-cases.json" 2>/dev/null || true)
 [ -n "$CASES" ] || CASES='[]'
@@ -201,7 +199,7 @@ echo "retries after 503 per case:"
 printf '%s' "$CASES" | grep -oE '"name":"[^"]+"|"retries_after_503":[0-9]+' | paste - - | sed 's/"name":"\([^"]*\)"[[:space:]]*"retries_after_503":/  \1: /' || true
 
 GATE_OK=$(ok "$GATE_RC"); BENCH_OK=$(ok "$BENCH_RC"); COMPARE_OK=$(ok "$COMPARE_RC")
-printf '{\n  "memory_limit_bytes": %s,\n  "oom_killed": %s,\n  "memory_peak_bytes": %s,\n  "rumbu_process_max_rss_bytes": %s,\n  "cgroup_max_anon_bytes": %s,\n  "cgroup_max_sock_bytes": %s,\n  "cgroup_oom_kill_events": %s,\n  "checks": {\n    "gate_tests_passed": %s,\n    "bench_ran": %s,\n    "bench_compare_passed_or_not_requested": %s,\n    "not_oom_killed": %s,\n    "still_running": %s,\n    "host_config_memory_and_swap_128m": %s,\n    "memory_peak_below_limit": "%s",\n    "rss_scraped_or_not_required": %s\n  },\n  "cases": %s\n}\n' \
+printf '{\n  "memory_limit_bytes": %s,\n  "oom_killed": %s,\n  "memory_peak_bytes": %s,\n  "rumbufs_process_max_rss_bytes": %s,\n  "cgroup_max_anon_bytes": %s,\n  "cgroup_max_sock_bytes": %s,\n  "cgroup_oom_kill_events": %s,\n  "checks": {\n    "gate_tests_passed": %s,\n    "bench_ran": %s,\n    "bench_compare_passed_or_not_requested": %s,\n    "not_oom_killed": %s,\n    "still_running": %s,\n    "host_config_memory_and_swap_128m": %s,\n    "memory_peak_below_limit": "%s",\n    "rss_scraped_or_not_required": %s\n  },\n  "cases": %s\n}\n' \
   "$LIMIT" "$OOM" "$PEAK" "$RSS" "$CG_ANON" "$CG_SOCK" "$CG_OOM" "$GATE_OK" "$BENCH_OK" "$COMPARE_OK" "$OOM_OK" "$RUN_OK" "$LIMITS_OK" "$PEAK_STATE" "$RSS_OK" "$CASES" >"$OUT/gate-report.json"
 echo "report written to $OUT/gate-report.json"
 

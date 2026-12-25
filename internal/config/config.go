@@ -1,4 +1,4 @@
-// Package config loads Rumbu's strict configuration from an optional YAML
+// Package config loads RumbuFS's strict configuration from an optional YAML
 // file and the environment.
 package config
 
@@ -15,11 +15,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbu/internal/access"
-	"github.com/oluwatobiiloba/rumbu/internal/auth"
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/ratelimit"
-	"github.com/oluwatobiiloba/rumbu/internal/token"
+	"github.com/oluwatobiiloba/rumbufs/internal/access"
+	"github.com/oluwatobiiloba/rumbufs/internal/auth"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/ratelimit"
+	"github.com/oluwatobiiloba/rumbufs/internal/token"
 )
 
 // Config is the loaded configuration.
@@ -159,7 +159,7 @@ func (l *loader) ref(section, name, fld string) string {
 	if l.yamlNames[section+"/"+name] {
 		return strings.ToLower(section) + "." + name + "." + strings.ToLower(strings.ReplaceAll(fld, "__", "."))
 	}
-	return "RUMBU_" + section + "__" + EnvName(name) + "__" + fld
+	return "RUMBUFS_" + section + "__" + EnvName(name) + "__" + fld
 }
 
 func (l *loader) store(name, fld string) *Store {
@@ -185,14 +185,14 @@ func envErr(env string, err error) error { return fmt.Errorf("%s: %w", env, err)
 
 // Sources is where Load reads configuration from.
 type Sources struct {
-	// Environ holds "KEY=value" entries. RUMBU_ variables are settings; any
+	// Environ holds "KEY=value" entries. RUMBUFS_ variables are settings; any
 	// variable can be named in a ${VAR} reference in the config file.
 	Environ []string
 	// ReadFile serves the config file and the _FILE forms.
 	ReadFile func(string) ([]byte, error)
 	// Hostname is the default audit replica.
 	Hostname string
-	// ConfigFile is the --config path; it wins over RUMBU_CONFIG.
+	// ConfigFile is the --config path; it wins over RUMBUFS_CONFIG.
 	ConfigFile string
 }
 
@@ -234,16 +234,16 @@ func Load(s Sources) (_ *Config, warned []string, loadErr error) {
 			vars[k] = v
 		}
 	}
-	// RUMBU_CONFIG names the file; it is not a setting.
+	// RUMBUFS_CONFIG names the file; it is not a setting.
 	cfgPath, cfgName := s.ConfigFile, "the config file "+strconv.Quote(s.ConfigFile)
-	if v, ok := vars["RUMBU_CONFIG"]; ok {
+	if v, ok := vars["RUMBUFS_CONFIG"]; ok {
 		if v == "" {
-			return nil, nil, errors.New("RUMBU_CONFIG: must not be empty")
+			return nil, nil, errors.New("RUMBUFS_CONFIG: must not be empty")
 		}
 		if cfgPath == "" {
-			cfgPath, cfgName = v, "the file that RUMBU_CONFIG names"
+			cfgPath, cfgName = v, "the file that RUMBUFS_CONFIG names"
 		}
-		delete(vars, "RUMBU_CONFIG")
+		delete(vars, "RUMBUFS_CONFIG")
 	}
 	names := make([]string, 0, len(vars))
 	for k := range vars {
@@ -361,7 +361,7 @@ func Load(s Sources) (_ *Config, warned []string, loadErr error) {
 	cfg := l.cfg
 	var warnings []string
 	if cfg.Dev {
-		warnings = append(warnings, "RUMBU_DEV is true: development mode is on; never use it in production")
+		warnings = append(warnings, "RUMBUFS_DEV is true: development mode is on; never use it in production")
 	}
 	if err := l.requireSecrets(); err != nil {
 		return nil, nil, err
@@ -381,7 +381,7 @@ func Load(s Sources) (_ *Config, warned []string, loadErr error) {
 	warnings = append(warnings, kw...)
 	if !cfg.Server.AllowPlainHTTP && !loopback(cfg.Server.Addr) {
 		warnings = append(warnings, fmt.Sprintf(
-			"listening in plain HTTP on %s, which is not a loopback address; terminate TLS in front of Rumbu or set RUMBU_SERVER__ALLOW_PLAIN_HTTP=true to acknowledge", cfg.Server.Addr))
+			"listening in plain HTTP on %s, which is not a loopback address; terminate TLS in front of RumbuFS or set RUMBUFS_SERVER__ALLOW_PLAIN_HTTP=true to acknowledge", cfg.Server.Addr))
 	}
 	return cfg, warnings, nil
 }
@@ -406,7 +406,7 @@ func (l *loader) requireSecrets() error {
 		return b, nil
 	}
 	if c.LogHMACKey.b == nil {
-		b, err := gen("RUMBU_LOG_HMAC_KEY")
+		b, err := gen("RUMBUFS_LOG_HMAC_KEY")
 		if err != nil {
 			return err
 		}
@@ -415,7 +415,7 @@ func (l *loader) requireSecrets() error {
 	for _, r := range []struct {
 		name string
 		dst  *Ring
-	}{{"RUMBU_SIGNING_KEYS", &c.SigningKeys}, {"RUMBU_CURSOR_KEY", &c.CursorKeys}} {
+	}{{"RUMBUFS_SIGNING_KEYS", &c.SigningKeys}, {"RUMBUFS_CURSOR_KEY", &c.CursorKeys}} {
 		if *r.dst != nil {
 			continue
 		}
@@ -431,7 +431,7 @@ func (l *loader) requireSecrets() error {
 func (l *loader) buildStores() ([]string, error) {
 	c := l.cfg
 	if len(l.stores) == 0 {
-		return nil, errors.New("at least one store is required: set stores.<name> in the config file or RUMBU_STORES__<NAME>__* variables")
+		return nil, errors.New("at least one store is required: set stores.<name> in the config file or RUMBUFS_STORES__<NAME>__* variables")
 	}
 	names := make([]string, 0, len(l.stores))
 	for n := range l.stores {
@@ -453,7 +453,7 @@ func (l *loader) buildStores() ([]string, error) {
 		}
 		for _, e := range []struct{ field, value string }{{"ENDPOINT", p.Endpoint}, {"PRESIGN_ENDPOINT", p.PresignEndpoint}} {
 			if strings.HasPrefix(e.value, "http://") && !c.Dev {
-				return nil, fmt.Errorf("%s: plain-HTTP endpoints are only allowed in dev mode (RUMBU_DEV=true)", ref(e.field))
+				return nil, fmt.Errorf("%s: plain-HTTP endpoints are only allowed in dev mode (RUMBUFS_DEV=true)", ref(e.field))
 			}
 		}
 		st := p.Store

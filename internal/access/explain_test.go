@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
 )
 
 var update = flag.Bool("update", false, "rewrite the explain golden files")
@@ -188,7 +188,7 @@ func TestExplainSubSecondTTL(t *testing.T) {
 	}
 }
 
-// TestExplainWholeSeconds: Rumbu sends and grants whole seconds.
+// TestExplainWholeSeconds: RumbuFS sends and grants whole seconds.
 func TestExplainWholeSeconds(t *testing.T) {
 	p, _, err := NewPolicy(DefaultAuto, []Rule{{
 		Match: "p/**", Visibility: vp(backend.Public), PublicCacheTTL: dp(1500 * time.Millisecond), SignedURLMaxTTL: 90*time.Second + 999*time.Millisecond,
@@ -220,7 +220,7 @@ func TestExplainADRExamplesMatchGoldens(t *testing.T) {
 		}
 		byText[string(b)] = g
 	}
-	blocks := regexp.MustCompile("(?s)```\n\\$ rumbu policy explain [^\n]*\n(.*?)```").FindAllStringSubmatch(string(adr), -1)
+	blocks := regexp.MustCompile("(?s)```\n\\$ rumbufs policy explain [^\n]*\n(.*?)```").FindAllStringSubmatch(string(adr), -1)
 	if len(blocks) != 8 {
 		t.Fatalf("found %d ADR example blocks, want 8", len(blocks))
 	}

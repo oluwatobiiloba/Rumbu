@@ -1,18 +1,18 @@
 {
   "identities": [
     {
-      "name": "rumbu-ci",
+      "name": "rumbufs-ci",
       "credentials": [
-        { "accessKey": "rumbu-ci", "secretKey": "rumbu-ci-secret-not-real" }
+        { "accessKey": "rumbufs-ci", "secretKey": "rumbufs-ci-secret-not-real" }
       ],
       "actions": ["Admin", "Read", "Write", "List", "Tagging"]
     },
     {
-      "name": "rumbu-ci-min",
+      "name": "rumbufs-ci-min",
       "credentials": [
-        { "accessKey": "rumbu-ci-min", "secretKey": "rumbu-ci-min-secret-not-real" }
+        { "accessKey": "rumbufs-ci-min", "secretKey": "rumbufs-ci-min-secret-not-real" }
       ],
-      "actions": ["Read:rumbu-ci", "Write:rumbu-ci", "List:rumbu-ci"]
+      "actions": ["Read:rumbufs-ci", "Write:rumbufs-ci", "List:rumbufs-ci"]
     }
   ]
 }

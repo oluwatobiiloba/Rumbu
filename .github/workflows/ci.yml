@@ -92,7 +92,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
-      - name: Check size, user and RUMBU_DEV on amd64 and arm64
+      - name: Check size, user and RUMBUFS_DEV on amd64 and arm64
         run: bash scripts/image-check.sh
 
   gate:
@@ -105,16 +105,16 @@ jobs:
           go-version-file: go.mod
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - name: Build the image
-        run: docker buildx build --load -t rumbu:ci .
+        run: docker buildx build --load -t rumbufs:ci .
       - name: Build the alpha.2 baseline image
         run: |
           git fetch --depth=1 origin tag v0.1.0-alpha.2
           git worktree add ../a2 v0.1.0-alpha.2
-          docker buildx build --load -t rumbu:a2 ../a2
+          docker buildx build --load -t rumbufs:a2 ../a2
       - name: Memory gate, S5 cases and benchmark (128 MiB container)
         env:
           REQUIRE_MEMORY_PEAK: "1"
-          BASELINE_IMAGE: rumbu:a2
+          BASELINE_IMAGE: rumbufs:a2
         run: bash test/gate/run.sh
       - name: Upload the gate and benchmark reports
         if: always()
@@ -167,7 +167,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - name: Build the image
-        run: docker buildx build --load -t rumbu:ci .
+        run: docker buildx build --load -t rumbufs:ci .
       - name: Run the quickstart against Garage
         run: bash test/quickstart/run.sh
       - name: Follow the README, within five minutes

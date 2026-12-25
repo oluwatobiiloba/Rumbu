@@ -1,4 +1,4 @@
-module github.com/oluwatobiiloba/rumbu
+module github.com/oluwatobiiloba/rumbufs
 
 go 1.27
 

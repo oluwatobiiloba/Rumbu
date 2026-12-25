@@ -7,11 +7,11 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/oluwatobiiloba/rumbu/internal/access"
-	"github.com/oluwatobiiloba/rumbu/internal/audit"
-	"github.com/oluwatobiiloba/rumbu/internal/auth"
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/access"
+	"github.com/oluwatobiiloba/rumbufs/internal/audit"
+	"github.com/oluwatobiiloba/rumbufs/internal/auth"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
 )
 
 func (hn *harness) onlyAudit(want int) []map[string]any {
@@ -57,7 +57,7 @@ func TestAudit(t *testing.T) {
 	hn.obj(http.MethodHead, objBase+"docs/a.txt", nil)
 	hn.obj(http.MethodGet, objBase+"missing", nil)
 	hn.obj(http.MethodGet, objBase+"..", nil)
-	hn.put("docs/a.txt", "x", "Rumbu-Visibility", "pubic")
+	hn.put("docs/a.txt", "x", "Rumbufs-Visibility", "pubic")
 	hn.onlyAudit(0)
 
 	hn.obj(http.MethodDelete, objBase+"docs/a.txt", nil)
@@ -92,17 +92,17 @@ func TestAuditPolicyDeny(t *testing.T) {
 		do           func()
 	}{
 		{"scope", "scope_missing", func() { hn.put("a", "x", "Authorization", readOnly) }},
-		{"reserved", "reserved_prefix", func() { hn.put(".rumbu/x", "x") }},
+		{"reserved", "reserved_prefix", func() { hn.put(".rumbufs/x", "x") }},
 		{"prefix", "prefix_not_allowed", func() { hn.put("other", "x", "Authorization", docs) }},
-		{"access scope", "scope_missing", func() { hn.put("a", "x", "Rumbu-Visibility", "public") }},
+		{"access scope", "scope_missing", func() { hn.put("a", "x", "Rumbufs-Visibility", "public") }},
 		{"ceiling", "visibility_above_ceiling", func() {
 			hn.setRules(access.Rule{Match: "**", MaxVisibility: visPtr(backend.Private)})
-			hn.put("a", "x", "Authorization", hn.writeKey(auth.AccessWrite), "Rumbu-Visibility", "public")
+			hn.put("a", "x", "Authorization", hn.writeKey(auth.AccessWrite), "Rumbufs-Visibility", "public")
 		}},
 		{"lowered", "class_cannot_be_lowered", func() {
-			hn.put("c", "x", "Rumbu-Classification", "sensitive")
+			hn.put("c", "x", "Rumbufs-Classification", "sensitive")
 			hn.audit.Reset()
-			hn.put("c", "x", "Rumbu-Classification", "none")
+			hn.put("c", "x", "Rumbufs-Classification", "none")
 		}},
 	}
 	for _, c := range cases {

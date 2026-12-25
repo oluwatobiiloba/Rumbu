@@ -7,10 +7,10 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 
-	"github.com/oluwatobiiloba/rumbu/internal/frozen"
+	"github.com/oluwatobiiloba/rumbufs/internal/frozen"
 )
 
-var descForm = regexp.MustCompile(`fqName: "(rumbu_[a-z_]+)".*variableLabels: \{([a-z_,]*)\}`)
+var descForm = regexp.MustCompile(`fqName: "(rumbufs_[a-z_]+)".*variableLabels: \{([a-z_,]*)\}`)
 
 // TestFrozenMetrics holds the metric names and labels dashboards and alerts use.
 func TestFrozenMetrics(t *testing.T) {
@@ -21,7 +21,7 @@ func TestFrozenMetrics(t *testing.T) {
 	for d := range ch {
 		m := descForm.FindStringSubmatch(d.String())
 		if m == nil {
-			if strings.Contains(d.String(), "rumbu_") {
+			if strings.Contains(d.String(), "rumbufs_") {
 				t.Errorf("cannot read %s", d)
 			}
 			continue // the Go and process collectors.

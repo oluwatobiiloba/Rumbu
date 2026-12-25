@@ -10,11 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbu/internal/audit"
-	"github.com/oluwatobiiloba/rumbu/internal/auth"
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/backend/memfake"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/audit"
+	"github.com/oluwatobiiloba/rumbufs/internal/auth"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend/memfake"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
 )
 
 func (hn *harness) batch(keys []string, hdr ...string) resp {
@@ -27,8 +27,8 @@ func TestBatchDeleteMixed(t *testing.T) {
 	hn := newHarness(t)
 	hn.put("docs/a", "x")
 	hn.audit.Reset()
-	r := hn.batch([]string{"docs/a", "docs/missing", "a/../b", ".rumbu/x", "docs/a"}, "Idempotency-Key", "k")
-	want := `{"deleted":["docs/a","docs/missing"],"errors":[{"key":"a/../b","code":"invalid_key"},{"key":".rumbu/x","code":"reserved_prefix"}]}`
+	r := hn.batch([]string{"docs/a", "docs/missing", "a/../b", ".rumbufs/x", "docs/a"}, "Idempotency-Key", "k")
+	want := `{"deleted":["docs/a","docs/missing"],"errors":[{"key":"a/../b","code":"invalid_key"},{"key":".rumbufs/x","code":"reserved_prefix"}]}`
 	if r.Status != 200 || string(r.Body) != want {
 		t.Fatalf("batch = %d %s, want %s", r.Status, r.Body, want)
 	}

@@ -3,8 +3,8 @@ package config
 import (
 	"testing"
 
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/frozen"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/frozen"
 )
 
 // TestFrozenNames holds the names an operator writes in the environment or in
@@ -12,7 +12,7 @@ import (
 func TestFrozenNames(t *testing.T) {
 	var lines []string
 	for _, f := range fieldList {
-		l := "RUMBU_" + f.tmpl
+		l := "RUMBUFS_" + f.tmpl
 		if f.file {
 			l += " and _FILE"
 		}

@@ -1,6 +1,6 @@
 //go:build gate
 
-// Package gate holds the Phase 1 memory gate. It streams several GiB through a running Rumbu
+// Package gate holds the Phase 1 memory gate. It streams several GiB through a running RumbuFS
 // container (limited to 128 MiB by run.sh) and checks every byte with a streaming SHA-256.
 // Case names follow ADR 0013 section 6.
 package gate
@@ -87,7 +87,7 @@ type client struct {
 
 func newClient(t *testing.T) *client {
 	t.Helper()
-	return &client{base: getenv(t, "RUMBU_GATE_URL"), key: getenv(t, "RUMBU_GATE_API_KEY"), http: &http.Client{}}
+	return &client{base: getenv(t, "RUMBUFS_GATE_URL"), key: getenv(t, "RUMBUFS_GATE_API_KEY"), http: &http.Client{}}
 }
 
 func (c *client) url(k string) string { return c.base + "/v1/stores/files/objects/" + k }
@@ -303,19 +303,19 @@ func (r *cutReader) Read(b []byte) (int, error) {
 func garageClient(t *testing.T) (*s3.Client, string) {
 	t.Helper()
 	return s3.New(s3.Options{
-		BaseEndpoint: aws.String(getenv(t, "RUMBU_COMPAT_GARAGE_ENDPOINT")),
-		Region:       getenv(t, "RUMBU_COMPAT_GARAGE_REGION"),
+		BaseEndpoint: aws.String(getenv(t, "RUMBUFS_COMPAT_GARAGE_ENDPOINT")),
+		Region:       getenv(t, "RUMBUFS_COMPAT_GARAGE_REGION"),
 		Credentials: credentials.NewStaticCredentialsProvider(
-			getenv(t, "RUMBU_COMPAT_GARAGE_ACCESS_KEY"), getenv(t, "RUMBU_COMPAT_GARAGE_SECRET_KEY"), ""),
+			getenv(t, "RUMBUFS_COMPAT_GARAGE_ACCESS_KEY"), getenv(t, "RUMBUFS_COMPAT_GARAGE_SECRET_KEY"), ""),
 		UsePathStyle:               true,
 		RequestChecksumCalculation: aws.RequestChecksumCalculationWhenRequired,
 		ResponseChecksumValidation: aws.ResponseChecksumValidationWhenRequired,
-	}), getenv(t, "RUMBU_COMPAT_GARAGE_BUCKET")
+	}), getenv(t, "RUMBUFS_COMPAT_GARAGE_BUCKET")
 }
 
 // TestS5Abort: the client drops at 300 MiB. It proves that (1) the cut point was reached, (2) the
 // client error is context.Canceled, (3) a multipart upload was open before the drop, and then that
-// (4) Garage holds no object (SDK HeadObject NotFound), (5) Rumbu answers GET 404 and (6) no
+// (4) Garage holds no object (SDK HeadObject NotFound), (5) RumbuFS answers GET 404 and (6) no
 // multipart upload is left for the key.
 func TestS5Abort(t *testing.T) {
 	c := newClient(t)

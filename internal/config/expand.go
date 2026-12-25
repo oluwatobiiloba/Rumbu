@@ -78,7 +78,7 @@ var quoted = regexp.MustCompile(`"(?:[^"\\]|\\.)*"`)
 var gotValue = regexp.MustCompile(`got ` + quoted.String())
 
 // maxShown is the longest value a message repeats, enough to see a typing
-// error. The shortest secret Rumbu takes for itself has 44 characters, an S3
+// error. The shortest secret RumbuFS takes for itself has 44 characters, an S3
 // secret about 40.
 const maxShown = 16
 

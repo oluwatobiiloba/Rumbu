@@ -29,10 +29,10 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
-	"github.com/oluwatobiiloba/rumbu/internal/auth"
+	"github.com/oluwatobiiloba/rumbufs/internal/auth"
 )
 
-// server is the rumbu binary started once for all HTTP cases, with one store
+// server is the rumbufs binary started once for all HTTP cases, with one store
 // per target.
 type server struct {
 	base       string // http://127.0.0.1:<port>
@@ -52,7 +52,7 @@ type server struct {
 type capture struct {
 	mu  sync.Mutex
 	buf bytes.Buffer
-	tee io.Writer // RUMBU_COMPAT_SERVER_LOG, when set
+	tee io.Writer // RUMBUFS_COMPAT_SERVER_LOG, when set
 }
 
 func (c *capture) Write(p []byte) (int, error) {
@@ -119,7 +119,7 @@ func httpServer(t *testing.T) *server {
 	t.Helper()
 	srvOnce.Do(func() { srvVal, srvErr = startServer(t) })
 	if srvErr != nil {
-		t.Fatalf("the rumbu binary did not start: %v", srvErr)
+		t.Fatalf("the rumbufs binary did not start: %v", srvErr)
 	}
 	return srvVal
 }
@@ -149,7 +149,7 @@ func randB64(n int) string {
 
 // startServer writes the config, starts the binary on a free port and waits
 // for /ready. The config holds only ${VAR} references; the values reach the
-// child through an environment with every RUMBU_* variable dropped (the
+// child through an environment with every RUMBUFS_* variable dropped (the
 // config refuses unknown ones), the needed values renamed without the prefix.
 func startServer(t *testing.T) (*server, error) {
 	t.Helper()
@@ -176,7 +176,7 @@ func startServer(t *testing.T) (*server, error) {
 
 	var childEnv []string
 	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "RUMBU_") {
+		if !strings.HasPrefix(kv, "RUMBUFS_") {
 			childEnv = append(childEnv, kv)
 		}
 	}
@@ -214,7 +214,7 @@ func startServer(t *testing.T) (*server, error) {
 		}
 		fmt.Fprintf(&y, "  %s:\n    preset: %s\n    endpoint: ${COMPAT_%s_ENDPOINT}\n    region: ${COMPAT_%s_REGION}\n    bucket: ${COMPAT_%s_BUCKET}\n    path_style: true\n    sweep_multipart: false\n    allow_reusable_upload_urls: true\n    access_key_id: ${COMPAT_%s_ACCESS_KEY}\n    secret_access_key: ${COMPAT_%s_SECRET_KEY}\n",
 			target, target, up, up, up, up, up)
-		if v := os.Getenv("RUMBU_COMPAT_CHECKSUMS"); v != "" {
+		if v := os.Getenv("RUMBUFS_COMPAT_CHECKSUMS"); v != "" {
 			fmt.Fprintf(&y, "    checksums: %s\n", v)
 		}
 		// Rules are YAML only, and only for keys under this run's prefix. Every
@@ -228,17 +228,17 @@ func startServer(t *testing.T) (*server, error) {
 	y.WriteString("api_keys:\n  full:\n    hash: ${COMPAT_FULL_HASH}\n    scopes: [objects:read, objects:write, objects:delete, access:write]\n    prefixes: \"*\"\n    stores: \"*\"\n")
 	fmt.Fprintf(&y, "  limited:\n    hash: ${COMPAT_LIMITED_HASH}\n    scopes: [objects:read, objects:write, objects:delete]\n    prefixes: \"*\"\n    stores: [%s]\n", targets[0])
 
-	cfg := filepath.Join(t.TempDir(), "rumbu.yaml")
+	cfg := filepath.Join(t.TempDir(), "rumbufs.yaml")
 	if err := os.WriteFile(cfg, []byte(y.String()), 0o600); err != nil {
 		return nil, err
 	}
 
-	cmd := exec.Command(rumbuBin, "serve", "--config", cfg) //nolint:gosec // the binary this run just built.
+	cmd := exec.Command(rumbufsBin, "serve", "--config", cfg) //nolint:gosec // the binary this run just built.
 	cmd.Env = childEnv
 	// The output is kept in memory for the cases, and also written to the file
-	// RUMBU_COMPAT_SERVER_LOG names, when it is set.
+	// RUMBUFS_COMPAT_SERVER_LOG names, when it is set.
 	stdout, stderr := &capture{}, &capture{}
-	if path := os.Getenv("RUMBU_COMPAT_SERVER_LOG"); path != "" {
+	if path := os.Getenv("RUMBUFS_COMPAT_SERVER_LOG"); path != "" {
 		if f, err := os.Create(path); err == nil { //nolint:gosec // a path the operator chose.
 			stdout.tee, stderr.tee = f, f
 		}
@@ -254,7 +254,7 @@ func startServer(t *testing.T) (*server, error) {
 	for time.Now().Before(deadline) {
 		select {
 		case <-s.done:
-			return nil, fmt.Errorf("the binary exited (%v) before it was ready; set RUMBU_COMPAT_SERVER_LOG to see why", cmd.ProcessState)
+			return nil, fmt.Errorf("the binary exited (%v) before it was ready; set RUMBUFS_COMPAT_SERVER_LOG to see why", cmd.ProcessState)
 		default:
 		}
 		if resp, err := http.Get(s.base + "/ready"); err == nil {
@@ -270,7 +270,7 @@ func startServer(t *testing.T) (*server, error) {
 		time.Sleep(200 * time.Millisecond)
 	}
 	stopServer()
-	return nil, fmt.Errorf("not ready within 90s; set RUMBU_COMPAT_SERVER_LOG to see why")
+	return nil, fmt.Errorf("not ready within 90s; set RUMBUFS_COMPAT_SERVER_LOG to see why")
 }
 
 // httpEnv is what an HTTP case works with.

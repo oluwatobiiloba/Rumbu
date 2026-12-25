@@ -12,9 +12,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbu/internal/audit"
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/audit"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
 )
 
 const (
@@ -26,7 +26,7 @@ const (
 	// maxPages bounds one sweep, so a listing that never ends cannot hold it.
 	maxPages = 1000
 	// maxFailures is how many aborts in a row may fail before a sweep gives
-	// up. The store is then down, or Rumbu may not abort. The next sweep leaves
+	// up. The store is then down, or RumbuFS may not abort. The next sweep leaves
 	// these uploads out, so that they cannot hide the ones behind them.
 	maxFailures = 5
 )
@@ -35,7 +35,7 @@ const (
 const (
 	ResultAborted = "aborted"
 	ResultFailed  = "failed"
-	// ResultSkipped is an upload that Rumbu cannot judge or cannot name: it has
+	// ResultSkipped is an upload that RumbuFS cannot judge or cannot name: it has
 	// no start date, or it is old and its key is not a valid one.
 	ResultSkipped = "skipped"
 )

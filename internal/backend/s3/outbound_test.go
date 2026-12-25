@@ -14,8 +14,8 @@ import (
 
 	awss3 "github.com/aws/aws-sdk-go-v2/service/s3"
 
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
 )
 
 // recorder answers every request itself and keeps where it was going.
@@ -35,7 +35,7 @@ func everyCall(t *testing.T, d *Driver, k key.Key) (presigned []string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	put := backend.PutOptions{ContentType: "text/plain", Metadata: map[string]string{"rumbu-filename": "http://evil.example/"}}
+	put := backend.PutOptions{ContentType: "text/plain", Metadata: map[string]string{"rumbufs-filename": "http://evil.example/"}}
 	_, _ = d.Head(ctx, k, backend.Conditions{})
 	_, _ = d.Get(ctx, k, backend.GetOptions{})
 	_, _ = d.Put(ctx, k, body(), 1, put)
@@ -124,7 +124,7 @@ func TestOutboundAddress(t *testing.T) {
 }
 
 // TestRedirectsNotFollowed: a store that answers with a redirect does not
-// choose where Rumbu connects next.
+// choose where RumbuFS connects next.
 func TestRedirectsNotFollowed(t *testing.T) {
 	var elsewhere atomic.Int32
 	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

@@ -5,10 +5,10 @@ import (
 	"errors"
 	"io"
 
-	"github.com/oluwatobiiloba/rumbu/internal/access"
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
-	"github.com/oluwatobiiloba/rumbu/internal/sniff"
+	"github.com/oluwatobiiloba/rumbufs/internal/access"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/sniff"
 )
 
 // MaxDirectPut is the largest file one presigned PUT may store. It is also the
@@ -39,7 +39,7 @@ func (e *KeptPrivateError) Unwrap() error { return e.Err }
 
 // Direct is what the token of a direct upload says about its object.
 type Direct struct {
-	// ObjectID is the rumbu-id stamped on the upload. An object at the key
+	// ObjectID is the rumbufs-id stamped on the upload. An object at the key
 	// with another ID belongs to somebody else.
 	ObjectID string
 	// Class is the stamped class; ClassUnset when none was stamped.
@@ -128,7 +128,7 @@ func (s *Service) checkDirect(ctx context.Context, be backend.Backend, k key.Key
 	case d.SizeSet && info.Size != d.Size:
 		return ErrUploadMismatch
 	case meta.Class < d.Class || meta.KeyGenerated:
-		// The signature covers these names and Rumbu only raises a class, so
+		// The signature covers these names and RumbuFS only raises a class, so
 		// the store let a client change them.
 		return ErrUploadMismatch
 	case len(d.Types) == 0:

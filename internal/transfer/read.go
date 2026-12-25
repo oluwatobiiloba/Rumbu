@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
 )
 
 // ReadRequest is a normalised GET. RangeSet is true for a RangeOK range,

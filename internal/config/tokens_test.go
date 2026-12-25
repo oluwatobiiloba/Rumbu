@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbu/internal/ratelimit"
-	"github.com/oluwatobiiloba/rumbu/internal/token"
+	"github.com/oluwatobiiloba/rumbufs/internal/ratelimit"
+	"github.com/oluwatobiiloba/rumbufs/internal/token"
 )
 
 func TestTokenSettings(t *testing.T) {
@@ -16,8 +16,8 @@ func TestTokenSettings(t *testing.T) {
 		t.Fatalf("defaults = %+v", c.Tokens)
 	}
 	c, _ = mustLoad(t, with(devEnv(),
-		"RUMBU_TOKENS__TTL_CAP__NONE=12h", "RUMBU_TOKENS__TTL_CAP__INTERNAL=24h", "RUMBU_TOKENS__TTL_CAP__PII=10m",
-		"RUMBU_TOKENS__TTL_CAP__SENSITIVE=1s", "RUMBU_TOKENS__INTAKE_DEFAULT_TTL=5m")...)
+		"RUMBUFS_TOKENS__TTL_CAP__NONE=12h", "RUMBUFS_TOKENS__TTL_CAP__INTERNAL=24h", "RUMBUFS_TOKENS__TTL_CAP__PII=10m",
+		"RUMBUFS_TOKENS__TTL_CAP__SENSITIVE=1s", "RUMBUFS_TOKENS__INTAKE_DEFAULT_TTL=5m")...)
 	want := Tokens{
 		Caps:             token.Caps{None: 12 * time.Hour, Internal: 24 * time.Hour, PII: 10 * time.Minute, Sensitive: time.Second},
 		IntakeDefaultTTL: 5 * time.Minute,
@@ -28,17 +28,17 @@ func TestTokenSettings(t *testing.T) {
 		t.Fatalf("tokens = %+v, want %+v", c.Tokens, want)
 	}
 	for _, kv := range [][2]string{
-		{"RUMBU_TOKENS__TTL_CAP__NONE", "24h1s"},
-		{"RUMBU_TOKENS__TTL_CAP__INTERNAL", "25h"},
-		{"RUMBU_TOKENS__TTL_CAP__PII", "16m"},
-		{"RUMBU_TOKENS__TTL_CAP__SENSITIVE", "6m"},
-		{"RUMBU_TOKENS__TTL_CAP__SENSITIVE", "0s"},
-		{"RUMBU_TOKENS__TTL_CAP__SENSITIVE", "999ms"},
-		{"RUMBU_TOKENS__TTL_CAP__PII", "-1m"},
-		{"RUMBU_TOKENS__TTL_CAP__PII", "15"},
-		{"RUMBU_TOKENS__INTAKE_DEFAULT_TTL", "16m"},
-		{"RUMBU_TOKENS__INTAKE_DEFAULT_TTL", ""},
-		{"RUMBU_TOKENS__TTL_CAP__SECRET", "1m"},
+		{"RUMBUFS_TOKENS__TTL_CAP__NONE", "24h1s"},
+		{"RUMBUFS_TOKENS__TTL_CAP__INTERNAL", "25h"},
+		{"RUMBUFS_TOKENS__TTL_CAP__PII", "16m"},
+		{"RUMBUFS_TOKENS__TTL_CAP__SENSITIVE", "6m"},
+		{"RUMBUFS_TOKENS__TTL_CAP__SENSITIVE", "0s"},
+		{"RUMBUFS_TOKENS__TTL_CAP__SENSITIVE", "999ms"},
+		{"RUMBUFS_TOKENS__TTL_CAP__PII", "-1m"},
+		{"RUMBUFS_TOKENS__TTL_CAP__PII", "15"},
+		{"RUMBUFS_TOKENS__INTAKE_DEFAULT_TTL", "16m"},
+		{"RUMBUFS_TOKENS__INTAKE_DEFAULT_TTL", ""},
+		{"RUMBUFS_TOKENS__TTL_CAP__SECRET", "1m"},
 	} {
 		wantErr(t, kv[0], with(devEnv(), kv[0]+"="+kv[1])...)
 	}
@@ -50,13 +50,13 @@ func TestTokenRouteSettings(t *testing.T) {
 		t.Fatalf("defaults = %+v", c.Tokens)
 	}
 	c, _ = mustLoad(t, with(devEnv(),
-		"RUMBU_TOKENS__RATE_LIMIT__PER_SECOND=0.5", "RUMBU_TOKENS__RATE_LIMIT__BURST=3", "RUMBU_TOKENS__RATE_LIMIT__CLIENTS=4",
-		"RUMBU_TOKENS__CORS_ORIGINS=https://app.example.com, http://localhost:3000,https://[2001:db8::1]:8443")...)
+		"RUMBUFS_TOKENS__RATE_LIMIT__PER_SECOND=0.5", "RUMBUFS_TOKENS__RATE_LIMIT__BURST=3", "RUMBUFS_TOKENS__RATE_LIMIT__CLIENTS=4",
+		"RUMBUFS_TOKENS__CORS_ORIGINS=https://app.example.com, http://localhost:3000,https://[2001:db8::1]:8443")...)
 	want := []string{"https://app.example.com", "http://localhost:3000", "https://[2001:db8::1]:8443"}
 	if c.Tokens.RateLimit != (ratelimit.Config{PerSecond: 0.5, Burst: 3, Clients: 4}) || !slices.Equal(c.Tokens.CORSOrigins, want) {
 		t.Fatalf("env = %+v", c.Tokens)
 	}
-	c, _ = mustLoad(t, with(devEnv(), "RUMBU_TOKENS__CORS_ORIGINS=*")...)
+	c, _ = mustLoad(t, with(devEnv(), "RUMBUFS_TOKENS__CORS_ORIGINS=*")...)
 	if !slices.Equal(c.Tokens.CORSOrigins, []string{"*"}) {
 		t.Fatalf("star = %q", c.Tokens.CORSOrigins)
 	}
@@ -69,8 +69,8 @@ func TestTokenRouteSettings(t *testing.T) {
 	if !slices.Equal(c.Tokens.CORSOrigins, []string{"*"}) {
 		t.Fatalf("yaml star = %q", c.Tokens.CORSOrigins)
 	}
-	c, _ = mustLoad(t, with(devEnv(), "RUMBU_TOKENS__UPLOAD_RATE_LIMIT__PER_SECOND=0.5",
-		"RUMBU_TOKENS__UPLOAD_RATE_LIMIT__BURST=3", "RUMBU_TOKENS__UPLOAD_RATE_LIMIT__TOKENS=4")...)
+	c, _ = mustLoad(t, with(devEnv(), "RUMBUFS_TOKENS__UPLOAD_RATE_LIMIT__PER_SECOND=0.5",
+		"RUMBUFS_TOKENS__UPLOAD_RATE_LIMIT__BURST=3", "RUMBUFS_TOKENS__UPLOAD_RATE_LIMIT__TOKENS=4")...)
 	if c.Tokens.UploadRateLimit != (ratelimit.Config{PerSecond: 0.5, Burst: 3, Clients: 4}) ||
 		c.Tokens.RateLimit != (ratelimit.Config{PerSecond: 50, Burst: 100, Clients: 10000}) {
 		t.Fatalf("upload limit = %+v", c.Tokens)
@@ -80,31 +80,31 @@ func TestTokenRouteSettings(t *testing.T) {
 		t.Fatalf("yaml upload limit = %+v", c.Tokens)
 	}
 	for _, kv := range [][2]string{
-		{"RUMBU_TOKENS__UPLOAD_RATE_LIMIT__PER_SECOND", "0"},
-		{"RUMBU_TOKENS__UPLOAD_RATE_LIMIT__BURST", "0"},
-		{"RUMBU_TOKENS__UPLOAD_RATE_LIMIT__TOKENS", "0"},
-		{"RUMBU_TOKENS__UPLOAD_RATE_LIMIT__CLIENTS", "5"},
-		{"RUMBU_TOKENS__RATE_LIMIT__PER_SECOND", "0"},
-		{"RUMBU_TOKENS__RATE_LIMIT__PER_SECOND", "NaN"},
-		{"RUMBU_TOKENS__RATE_LIMIT__BURST", "0"},
-		{"RUMBU_TOKENS__RATE_LIMIT__CLIENTS", "0"},
-		{"RUMBU_TOKENS__CORS_ORIGINS", ""},
-		{"RUMBU_TOKENS__CORS_ORIGINS", "null"},
-		{"RUMBU_TOKENS__CORS_ORIGINS", "app.example.com"},
-		{"RUMBU_TOKENS__CORS_ORIGINS", "https://app.example.com/"},
-		{"RUMBU_TOKENS__CORS_ORIGINS", "https://app.example.com/x"},
-		{"RUMBU_TOKENS__CORS_ORIGINS", "https://*.example.com"},
-		{"RUMBU_TOKENS__CORS_ORIGINS", "https://App.example.com"},
-		{"RUMBU_TOKENS__CORS_ORIGINS", "HTTPS://app.example.com"},
-		{"RUMBU_TOKENS__CORS_ORIGINS", "https://app.example.com:443"},
-		{"RUMBU_TOKENS__CORS_ORIGINS", "http://app.example.com:80"},
-		{"RUMBU_TOKENS__CORS_ORIGINS", "https://app.example.com:"},
-		{"RUMBU_TOKENS__CORS_ORIGINS", "https://user@app.example.com"},
-		{"RUMBU_TOKENS__CORS_ORIGINS", "https://app.example.com?x"},
-		{"RUMBU_TOKENS__CORS_ORIGINS", "https://b\u00fccher.example"},
-		{"RUMBU_TOKENS__CORS_ORIGINS", "ftp://app.example.com"},
-		{"RUMBU_TOKENS__CORS_ORIGINS", "https://a.example.com,*"},
-		{"RUMBU_TOKENS__CORS_ORIGINS", "https://a.example.com,"},
+		{"RUMBUFS_TOKENS__UPLOAD_RATE_LIMIT__PER_SECOND", "0"},
+		{"RUMBUFS_TOKENS__UPLOAD_RATE_LIMIT__BURST", "0"},
+		{"RUMBUFS_TOKENS__UPLOAD_RATE_LIMIT__TOKENS", "0"},
+		{"RUMBUFS_TOKENS__UPLOAD_RATE_LIMIT__CLIENTS", "5"},
+		{"RUMBUFS_TOKENS__RATE_LIMIT__PER_SECOND", "0"},
+		{"RUMBUFS_TOKENS__RATE_LIMIT__PER_SECOND", "NaN"},
+		{"RUMBUFS_TOKENS__RATE_LIMIT__BURST", "0"},
+		{"RUMBUFS_TOKENS__RATE_LIMIT__CLIENTS", "0"},
+		{"RUMBUFS_TOKENS__CORS_ORIGINS", ""},
+		{"RUMBUFS_TOKENS__CORS_ORIGINS", "null"},
+		{"RUMBUFS_TOKENS__CORS_ORIGINS", "app.example.com"},
+		{"RUMBUFS_TOKENS__CORS_ORIGINS", "https://app.example.com/"},
+		{"RUMBUFS_TOKENS__CORS_ORIGINS", "https://app.example.com/x"},
+		{"RUMBUFS_TOKENS__CORS_ORIGINS", "https://*.example.com"},
+		{"RUMBUFS_TOKENS__CORS_ORIGINS", "https://App.example.com"},
+		{"RUMBUFS_TOKENS__CORS_ORIGINS", "HTTPS://app.example.com"},
+		{"RUMBUFS_TOKENS__CORS_ORIGINS", "https://app.example.com:443"},
+		{"RUMBUFS_TOKENS__CORS_ORIGINS", "http://app.example.com:80"},
+		{"RUMBUFS_TOKENS__CORS_ORIGINS", "https://app.example.com:"},
+		{"RUMBUFS_TOKENS__CORS_ORIGINS", "https://user@app.example.com"},
+		{"RUMBUFS_TOKENS__CORS_ORIGINS", "https://app.example.com?x"},
+		{"RUMBUFS_TOKENS__CORS_ORIGINS", "https://b\u00fccher.example"},
+		{"RUMBUFS_TOKENS__CORS_ORIGINS", "ftp://app.example.com"},
+		{"RUMBUFS_TOKENS__CORS_ORIGINS", "https://a.example.com,*"},
+		{"RUMBUFS_TOKENS__CORS_ORIGINS", "https://a.example.com,"},
 	} {
 		wantErr(t, kv[0], with(devEnv(), kv[0]+"="+kv[1])...)
 	}

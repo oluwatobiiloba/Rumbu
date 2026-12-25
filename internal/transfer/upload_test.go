@@ -19,10 +19,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/oluwatobiiloba/rumbu/internal/access"
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/backend/memfake"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/access"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend/memfake"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
 )
 
 func newID() string { return uuid.Must(uuid.NewV7()).String() }
@@ -223,18 +223,18 @@ func TestPutStampsMetadata(t *testing.T) {
 	_, meta, _ := be.Object("m")
 	n := 0
 	for name := range meta {
-		if strings.HasPrefix(name, "rumbu-") {
+		if strings.HasPrefix(name, "rumbufs-") {
 			n++
 		}
 	}
-	if n != 3 || meta["rumbu-visibility"] != "private" || meta["rumbu-v"] != "1" {
+	if n != 3 || meta["rumbufs-visibility"] != "private" || meta["rumbufs-v"] != "1" {
 		t.Fatalf("meta = %v", meta)
 	}
-	id, err := uuid.Parse(meta["rumbu-id"])
-	if err != nil || id.Version() != 7 || meta["rumbu-id"] != id.String() {
-		t.Fatalf("id = %q", meta["rumbu-id"])
+	id, err := uuid.Parse(meta["rumbufs-id"])
+	if err != nil || id.Version() != 7 || meta["rumbufs-id"] != id.String() {
+		t.Fatalf("id = %q", meta["rumbufs-id"])
 	}
-	if res.Meta.ID != meta["rumbu-id"] {
+	if res.Meta.ID != meta["rumbufs-id"] {
 		t.Errorf("result id = %q", res.Meta.ID)
 	}
 	if res.Class != backend.ClassPII || res.Visibility != backend.Private {
@@ -248,9 +248,9 @@ func TestPutKeepsExistingExplicitClass(t *testing.T) {
 		existing map[string]string
 		want     string
 	}{
-		{"pii kept", map[string]string{"rumbu-classification": "pii", "rumbu-v": "1"}, "pii"},
-		{"malformed gives sensitive", map[string]string{"rumbu-classification": "PII", "rumbu-v": "1"}, "sensitive"},
-		{"v2 gives sensitive", map[string]string{"rumbu-v": "2"}, "sensitive"},
+		{"pii kept", map[string]string{"rumbufs-classification": "pii", "rumbufs-v": "1"}, "pii"},
+		{"malformed gives sensitive", map[string]string{"rumbufs-classification": "PII", "rumbufs-v": "1"}, "sensitive"},
+		{"v2 gives sensitive", map[string]string{"rumbufs-v": "2"}, "sensitive"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -264,8 +264,8 @@ func TestPutKeepsExistingExplicitClass(t *testing.T) {
 				t.Fatal(err)
 			}
 			_, meta, _ := be.Object("x")
-			if meta["rumbu-classification"] != tc.want {
-				t.Errorf("class = %q, want %q", meta["rumbu-classification"], tc.want)
+			if meta["rumbufs-classification"] != tc.want {
+				t.Errorf("class = %q, want %q", meta["rumbufs-classification"], tc.want)
 			}
 		})
 	}
@@ -284,7 +284,7 @@ func TestPutRefusalsMakeNoWrite(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			be := memfake.New()
 			k := mustKey(t, "r")
-			_, _ = be.Put(context.Background(), k, strings.NewReader("old"), 3, backend.PutOptions{Metadata: map[string]string{"rumbu-classification": "pii", "rumbu-v": "1"}})
+			_, _ = be.Put(context.Background(), k, strings.NewReader("old"), 3, backend.PutOptions{Metadata: map[string]string{"rumbufs-classification": "pii", "rumbufs-v": "1"}})
 			s, _ := newSvc(testLimits(), Hooks{})
 			before := len(be.Calls())
 			_, err := s.Put(context.Background(), be, access.DefaultPolicy(), k, strings.NewReader("new"), 3, "", tc.req, nil)
@@ -912,7 +912,7 @@ func TestPutGeneratedSkipsHead(t *testing.T) {
 		t.Error("KeyGenerated not set")
 	}
 	_, meta, _ := fake.Object("gen")
-	if meta["rumbu-key"] != "generated" {
+	if meta["rumbufs-key"] != "generated" {
 		t.Errorf("metadata = %v", meta)
 	}
 }
@@ -1078,7 +1078,7 @@ func TestPutStampsRuleClass(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, meta, _ := be.Object("kyc/a")
-	if meta["rumbu-classification"] != "sensitive" || res.Class != backend.ClassSensitive {
+	if meta["rumbufs-classification"] != "sensitive" || res.Class != backend.ClassSensitive {
 		t.Errorf("meta = %v, class = %v", meta, res.Class)
 	}
 }
@@ -1408,7 +1408,7 @@ func TestLostCompleteIsOurs(t *testing.T) {
 
 		// The upload is really gone, and an older object is still at the key.
 		fake = memfake.NewWithCaps(caps)
-		fake.PutRaw("a", []byte("old"), map[string]string{"rumbu-id": "older"})
+		fake.PutRaw("a", []byte("old"), map[string]string{"rumbufs-id": "older"})
 		if _, err := put(&condRec{Backend: fake, lostUpload: true}); !errors.Is(err, backend.ErrNoSuchUpload) {
 			t.Errorf("conditional %v, vanished upload: %v", conditional, err)
 		}
@@ -1432,10 +1432,10 @@ func TestLostCompleteIsOurs(t *testing.T) {
 
 func TestPreconditionFailedWithForeignIDIsConflict(t *testing.T) {
 	fake := memfake.New()
-	fake.PutRaw("fx", []byte("theirs"), map[string]string{"rumbu-id": "someone-else"})
+	fake.PutRaw("fx", []byte("theirs"), map[string]string{"rumbufs-id": "someone-else"})
 	cr := &condRec{Backend: fake}
 	s, _ := newSvc(testLimits(), Hooks{})
-	cr.race = racer(t, fake, "fx", "x") // the racer's object has no rumbu-id
+	cr.race = racer(t, fake, "fx", "x") // the racer's object has no rumbufs-id
 	_, err := s.Put(context.Background(), cr, access.DefaultPolicy(), mustKey(t, "fx"), strings.NewReader("mine"), 4, "", access.WriteRequest{}, nil)
 	if !errors.Is(err, ErrWriteConflict) {
 		t.Fatalf("err = %v", err)

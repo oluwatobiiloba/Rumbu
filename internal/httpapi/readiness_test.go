@@ -95,14 +95,14 @@ func TestReady(t *testing.T) {
 		t.Fatalf("degraded: %d %+v", code, rb)
 	}
 	_, metrics := hn.do(http.MethodGet, "/metrics", "")
-	if !strings.Contains(string(metrics), `rumbu_store_degraded{store="files"} 1`) {
+	if !strings.Contains(string(metrics), `rumbufs_store_degraded{store="files"} 1`) {
 		t.Errorf("gauge not 1:\n%s", metrics)
 	}
 
 	fail.Store(false)
 	eventually(t, "recovery", func() bool { _, d := hn.ready.Status(); return len(d) == 0 })
 	_, metrics = hn.do(http.MethodGet, "/metrics", "")
-	if !strings.Contains(string(metrics), `rumbu_store_degraded{store="files"} 0`) {
+	if !strings.Contains(string(metrics), `rumbufs_store_degraded{store="files"} 0`) {
 		t.Errorf("gauge not 0 after recovery:\n%s", metrics)
 	}
 

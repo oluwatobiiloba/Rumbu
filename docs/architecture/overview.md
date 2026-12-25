@@ -1,4 +1,4 @@
-# Rumbu architecture overview
+# RumbuFS architecture overview
 
 - **Status:** The design up to v1.0, written on 2026-12-07 and amended since. v0.1 has the parts marked alpha.1 to beta.1; a part marked with a later release does not exist yet.
 - **Related:**
@@ -7,9 +7,9 @@
   - [PII and visibility](pii-and-visibility.md);
   - [Compliance and HIPAA readiness](compliance-and-hipaa.md).
 
-Rumbu is one stateless Go binary that puts a REST file API in front of S3-compatible buckets.
+RumbuFS is one stateless Go binary that puts a REST file API in front of S3-compatible buckets.
 
-**The bucket is the source of truth.** Access state lives on each object as metadata: `rumbu-visibility`, `rumbu-classification`, `rumbu-key`. With `index: none`, the default, Rumbu keeps nothing durable, and any number of identical replicas can run behind a load balancer.
+**The bucket is the source of truth.** Access state lives on each object as metadata: `rumbufs-visibility`, `rumbufs-classification`, `rumbufs-key`. With `index: none`, the default, RumbuFS keeps nothing durable, and any number of identical replicas can run behind a load balancer.
 
 **State that cannot be rebuilt from the bucket arrives in stages.** It has to be backed up, and its release gates say how it is handled.
 
@@ -32,7 +32,7 @@ flowchart LR
     P[Public visitor<br/>no credentials]
   end
 
-  subgraph Rumbu["rumbu serve"]
+  subgraph RumbuFS["rumbufs serve"]
     H[HTTP layer<br/>router, limits, problem errors]
     A[auth<br/>API keys, scopes, prefixes]
     AC[access<br/>rules, visibility, class]
@@ -75,9 +75,9 @@ flowchart LR
   PR -.-> AU
 ```
 
-- **`access` decides before any byte or header reaches the client, and before any write or mint.** Where the decision needs the object's metadata, Rumbu reads it from the backend first. On reads, the metadata arrives with the GET itself, and the body is released only after the decision.
+- **`access` decides before any byte or header reaches the client, and before any write or mint.** Where the decision needs the object's metadata, RumbuFS reads it from the backend first. On reads, the metadata arrives with the GET itself, and the body is released only after the decision.
 - **`access` is pure:** it takes the request, the store config and the object's metadata, and returns a decision. It never does I/O, so it can be tested and fuzzed with no backend.
-- **Direct transfers bypass Rumbu for the bytes only.** Presigned URLs carry the access headers signed in (spike S1), and the finalise step checks what landed.
+- **Direct transfers bypass RumbuFS for the bytes only.** Presigned URLs carry the access headers signed in (spike S1), and the finalise step checks what landed.
 
 ## 2. Packages and dependency rule
 
@@ -85,9 +85,9 @@ One Go module. Everything starts under `internal/` and is promoted to `pkg/` onl
 
 | Package | Owns | First release |
 | --- | --- | --- |
-| `cmd/rumbu` | Subcommands: `serve`, `healthcheck` (alpha.1); `probe` (alpha.2); `policy explain` (alpha.3); `audit-public` (v0.2); `reindex` (v0.3); `audit verify` (v0.7) | alpha.1 |
+| `cmd/rumbufs` | Subcommands: `serve`, `healthcheck` (alpha.1); `probe` (alpha.2); `policy explain` (alpha.3); `audit-public` (v0.2); `reindex` (v0.3); `audit verify` (v0.7) | alpha.1 |
 | `internal/key` | The only `Key` type and `Ref` (store plus key), the fuzzed constructor, the reserved internal prefix, the generated-key format (`<prefix><UUIDv7>`), log redaction (section 8) | alpha.1; generated keys alpha.3 |
-| `internal/config` | koanf: flags and `RUMBU_*` env with one store (alpha.1); YAML and multiple stores (alpha.2); per-store rules (YAML only), `default_classification`, `trusted_proxies`, `client_ip_header` and the `public` settings (alpha.3). `${VAR}`, `*_FILE`; unknown keys refuse startup | alpha.1 |
+| `internal/config` | koanf: flags and `RUMBUFS_*` env with one store (alpha.1); YAML and multiple stores (alpha.2); per-store rules (YAML only), `default_classification`, `trusted_proxies`, `client_ip_header` and the `public` settings (alpha.3). `${VAR}`, `*_FILE`; unknown keys refuse startup | alpha.1 |
 | `internal/backend` | `Backend` interface, one error model, logical-to-provider metadata codec (alpha.1); capability flags and provider presets (alpha.2) | alpha.1 |
 | `internal/backend/s3`, `…/memfake` | AWS SDK for Go v2 driver; an in-memory fake for unit tests | alpha.1 |
 | `internal/backend/local`, `…/azure` | Drivers that prove the interface is not S3-shaped | v0.6 |
@@ -142,7 +142,7 @@ type Backend interface {
 
 The interface takes `key.Key`, never `string`. This is security blocker 1 from the plan: no path can reach a provider without going through the one validated constructor.
 
-**Object ID.** Audit records, intake receipts and the host application's filename lookup all name objects by an `object_id` ([ADR 0001](../decisions/0001-classification-defaults-and-public-pii.md), [ADR 0004](../decisions/0004-compliance-readiness-and-audit-integrity.md)). What it is with no index, especially for caller-chosen keys, is open. It becomes a permanent format, so the Phase 0 metadata-format record settles it. My proposal: a UUIDv7 stamped as one more `rumbu-*` metadata value on every Rumbu write.
+**Object ID.** Audit records, intake receipts and the host application's filename lookup all name objects by an `object_id` ([ADR 0001](../decisions/0001-classification-defaults-and-public-pii.md), [ADR 0004](../decisions/0004-compliance-readiness-and-audit-integrity.md)). What it is with no index, especially for caller-chosen keys, is open. It becomes a permanent format, so the Phase 0 metadata-format record settles it. My proposal: a UUIDv7 stamped as one more `rumbufs-*` metadata value on every RumbuFS write.
 
 ## 3. Request flows
 
@@ -153,7 +153,7 @@ The URL shape (key in the path or in a query parameter) is a Phase 0 decision (s
 ```mermaid
 sequenceDiagram
   participant C as Server app
-  participant R as Rumbu
+  participant R as RumbuFS
   participant B as Bucket
   C->>R: PUT object (API key)
   R->>R: auth: scope objects:write, prefix allowed
@@ -162,7 +162,7 @@ sequenceDiagram
   alt public pii without generated key, or public sensitive
     R-->>C: 409 public_pii_needs_opaque_key or 409
   else allowed
-    R->>B: PutObject streaming, rumbu-* set by Rumbu, If-Match ETag where supported
+    R->>B: PutObject streaming, rumbufs-* set by RumbuFS, If-Match ETag where supported
     B-->>R: ETag
     R->>R: audit write (object id, HMAC key)
     R-->>C: 201 + object info
@@ -176,7 +176,7 @@ Where the provider lacks conditional writes, the last writer wins, as documented
 ```mermaid
 sequenceDiagram
   participant C as Server app
-  participant R as Rumbu
+  participant R as RumbuFS
   participant B as Bucket
   C->>R: GET object (API key, Range, If-None-Match)
   R->>R: auth: scope objects:read, prefix allowed
@@ -194,12 +194,12 @@ On the authenticated route, a 304, 412 or 416 reveals nothing the caller is not 
 sequenceDiagram
   participant A as Server app
   participant W as Browser
-  participant R as Rumbu
+  participant R as RumbuFS
   participant B as Bucket
   A->>R: POST presign PUT (API key, scope objects:write)
   R->>R: access: refuse for sensitive or presign_direct false
   R->>B: HeadObject: the key must be new (409 object_exists)
-  R->>R: presign PutObject with rumbu-* headers signed in, always private
+  R->>R: presign PutObject with rumbufs-* headers signed in, always private
   R-->>A: URL, required headers, signed upload token for complete
   A-->>W: URL and token
   W->>B: PUT bytes (tampered headers fail the signature, spike S1)
@@ -227,13 +227,13 @@ Presigned multipart works the same way: the upload token carries the upload ID a
 sequenceDiagram
   participant A as Server app
   participant W as Browser
-  participant R as Rumbu
+  participant R as RumbuFS
   participant B as Bucket
   A->>R: POST download URL (API key, objects:read, prefix allowed)
   R->>B: HeadObject (class, visibility)
   R->>R: access: max TTL for this class, audit the mint
   R->>R: token: sign store, key, expiry, key version
-  R-->>A: Rumbu URL, never a provider URL for pii or sensitive
+  R-->>A: RumbuFS URL, never a provider URL for pii or sensitive
   W->>R: GET signed URL
   R->>R: rate limit, verify signature, expiry, key version not revoked, current rules
   R->>B: HeadObject, then GetObject
@@ -247,7 +247,7 @@ sequenceDiagram
 sequenceDiagram
   participant A as Server app
   participant W as Public form
-  participant R as Rumbu
+  participant R as RumbuFS
   participant B as Bucket
   A->>R: mint intake token (prefix, class, max_bytes, MIME, expiry, bound_meta)
   R->>R: access: class not below the prefix class, expiry within class cap
@@ -268,7 +268,7 @@ Before v0.4 the only event sink is the log line, which is for operators. To matc
 ```mermaid
 sequenceDiagram
   participant P as Visitor
-  participant R as Rumbu
+  participant R as RumbuFS
   participant B as Bucket
   P->>R: GET /p/store/key
   R->>R: client address, rate limit (429), GET only, store, key, reserved prefix, negative cache (404)
@@ -301,7 +301,7 @@ sequenceDiagram
 **Conditions are settled by spike S2 ([ADR 0011](../decisions/0011-overwrite-and-copy.md) section 6, [ADR 0017](../decisions/0017-state-rule-and-errors.md) section 4).**
 - The AWS SDK for Go v2 returns 304, 412 and 416 as errors with no `x-amz-meta-*`, so visibility cannot be checked on those responses.
 - A 412 or 416 on a private object would also reveal that it exists.
-- Rumbu sends no `If-*` header to the backend, and evaluates them against the returned ETag and Last-Modified once visibility is known.
+- RumbuFS sends no `If-*` header to the backend, and evaluates them against the returned ETag and Last-Modified once visibility is known.
 - Range handling is settled by the same spike: an out-of-range request must look the same as a missing object.
 
 ## 4. State and deployment
@@ -314,7 +314,7 @@ The state rule in the [delivery plan](../delivery-plan.md#phase-0-bootstrap-deci
 | `index: sqlite` | Exactly one | SQLite file on a volume | Simplest durable setup; back up the file |
 | `index: postgres` | Any number | Postgres | Leased-row jobs; reconcile takes a leader lock |
 
-- **Process model:** one binary. `rumbu serve` runs the API, the public route, the orphan sweeper and, with an index, the job runner.
+- **Process model:** one binary. `rumbufs serve` runs the API, the public route, the orphan sweeper and, with an index, the job runner.
 - **Health:** `/health` never calls backends; `/ready` reports degraded backends. A `healthcheck` subcommand exists because the distroless image has no curl.
 - **Image:** multi-arch distroless, non-root, `CGO_ENABLED=0`; signed provenance and SBOM. The Phase 1 gate is "30 MB or less". My call for the measure is the compressed size per architecture, as the registry reports it. The Phase 1 implementation plan confirms it.
 
@@ -331,26 +331,26 @@ Each seam is an interface in `internal/`. A second implementation proves it befo
 
 ## 6. Configuration
 
-- **Sources, in order of precedence:** flags, then `RUMBU_*` env, then YAML (YAML from alpha.2). `*_FILE` reads secrets from mounted files.
+- **Sources, in order of precedence:** flags, then `RUMBUFS_*` env, then YAML (YAML from alpha.2). `*_FILE` reads secrets from mounted files.
 - **Validation is strict.** An unknown key, a bad value or a missing required secret refuses startup.
-- **One exception, in development mode only:** `RUMBU_DEV=true` lets Rumbu generate a missing `RUMBU_LOG_HMAC_KEY`, `RUMBU_SIGNING_KEYS` or `RUMBU_CURSOR_KEY` at startup, for the life of the process, with a loud warning, and accept a plain-HTTP backend endpoint ([ADR 0015](../decisions/0015-config-health-capabilities.md) section 3; [ADR 0001](../decisions/0001-classification-defaults-and-public-pii.md), section 5). Outside dev mode a missing secret refuses startup, and every replica must share all three. It is never set in the published image.
+- **One exception, in development mode only:** `RUMBUFS_DEV=true` lets RumbuFS generate a missing `RUMBUFS_LOG_HMAC_KEY`, `RUMBUFS_SIGNING_KEYS` or `RUMBUFS_CURSOR_KEY` at startup, for the life of the process, with a loud warning, and accept a plain-HTTP backend endpoint ([ADR 0015](../decisions/0015-config-health-capabilities.md) section 3; [ADR 0001](../decisions/0001-classification-defaults-and-public-pii.md), section 5). Outside dev mode a missing secret refuses startup, and every replica must share all three. It is never set in the published image.
 - **Per store:** provider preset, bucket, `default_classification` (`auto` by default), rules (defaults and ceilings), limits.
-- **Checking the result:** `rumbu policy explain <store> <key>` prints the effective policy and the rule behind it.
+- **Checking the result:** `rumbufs policy explain <store> <key>` prints the effective policy and the rule behind it.
 
 ## 7. Performance and memory design
 
-Rumbu is network-bound ([ADR 0005](../decisions/0005-implementation-language.md)), so memory and latency depend on these rules more than on the language.
+RumbuFS is network-bound ([ADR 0005](../decisions/0005-implementation-language.md)), so memory and latency depend on these rules more than on the language.
 
-1. **Stream, never buffer whole bodies.** CI fails on `io.ReadAll` of a request or backend body, except small JSON bodies read through `http.MaxBytesReader`. Memory per proxied stream is one copy buffer: `net/http` and `io.Copy` already use pooled 32 KiB buffers when writing to an `http.ResponseWriter`, so Rumbu adds no pool of its own there.
+1. **Stream, never buffer whole bodies.** CI fails on `io.ReadAll` of a request or backend body, except small JSON bodies read through `http.MaxBytesReader`. Memory per proxied stream is one copy buffer: `net/http` and `io.Copy` already use pooled 32 KiB buffers when writing to an `http.ResponseWriter`, so RumbuFS adds no pool of its own there.
 2. **A global part-buffer budget.**
    - Multipart uploads need a buffer per part in flight. Each part buffer takes from a process-wide budget, a weighted semaphore.
    - When the budget is used up, the request waits briefly, then gets `503` with `Retry-After`. Memory never grows to absorb load.
 3. **Part size.**
    - With a known length, the part size is computed from the object size and the provider's limit (10,000 parts on S3).
    - With an unknown length, it starts at 8 MiB (my call), which allows objects up to about 78 GiB on S3. Callers who need more send `Content-Length` or use presigned multipart.
-   - Rumbu's own multipart code holds at most 2 parts in flight per upload. The default budget is **64 MiB**, set per deployment, inside a container of at least budget + 64 MiB; at most 16 concurrent part-uploading requests ([ADR 0013](../decisions/0013-streaming.md) section 3; the earlier 128 MiB proposal, sized on the SDK's concurrency of 5, did not fit a 128 MiB container).
-   - Rumbu uses its own multipart code, not the SDK's transfer manager, which failed the four-upload gate and has no shared budget (ADR 0013 section 1). It counts against the budget.
-4. **Plain HTTP backends in CI.** On a non-TLS endpoint, the AWS SDK for Go v2 refuses an unseekable `PutObject` body unless the payload is unsigned with a trailing checksum. CI's Garage and SeaweedFS run over plain HTTP. Decided in [ADR 0013](../decisions/0013-streaming.md) section 6 from spike S5: Rumbu's own multipart path needs neither TLS nor a trailing checksum, so CI stays on HTTP, and the unsigned-payload option is unusable even over TLS (aws and r2 refuse it).
+   - RumbuFS's own multipart code holds at most 2 parts in flight per upload. The default budget is **64 MiB**, set per deployment, inside a container of at least budget + 64 MiB; at most 16 concurrent part-uploading requests ([ADR 0013](../decisions/0013-streaming.md) section 3; the earlier 128 MiB proposal, sized on the SDK's concurrency of 5, did not fit a 128 MiB container).
+   - RumbuFS uses its own multipart code, not the SDK's transfer manager, which failed the four-upload gate and has no shared budget (ADR 0013 section 1). It counts against the budget.
+4. **Plain HTTP backends in CI.** On a non-TLS endpoint, the AWS SDK for Go v2 refuses an unseekable `PutObject` body unless the payload is unsigned with a trailing checksum. CI's Garage and SeaweedFS run over plain HTTP. Decided in [ADR 0013](../decisions/0013-streaming.md) section 6 from spike S5: RumbuFS's own multipart path needs neither TLS nor a trailing checksum, so CI stays on HTTP, and the unsigned-payload option is unusable even over TLS (aws and r2 refuse it).
 5. **`GOMEMLIMIT`.** The image docs set it to about 80% of the container limit, so the garbage collector works harder before the container is killed.
 6. **Backend connections.** One shared HTTP client per store, with tuned idle connections per host, dial, TLS and response-header timeouts, and per-route deadlines.
 7. **Bounded caches.** The negative cache, rate-limit buckets and in-memory idempotency are size-bounded LRUs.
@@ -362,7 +362,7 @@ Rumbu is network-bound ([ADR 0005](../decisions/0005-implementation-language.md)
 
 ## 8. Safety design
 
-Most of Rumbu's risks are logic bugs, so the code is shaped to make the unsafe state hard to write.
+Most of RumbuFS's risks are logic bugs, so the code is shaped to make the unsafe state hard to write.
 
 1. **Fail-closed enums.**
    - `Visibility` and `Class` are integer enums whose zero value is the safe one. The [`exhaustive`](https://github.com/nishanths/exhaustive) linter checks every `switch` over them, so a new value cannot be left unhandled.
@@ -409,12 +409,12 @@ Most of Rumbu's risks are logic bugs, so the code is shaped to make the unsafe s
    ```
 
 2. **Keys that redact themselves.**
-   - `key.Ref` (store plus `key.Key`) implements `slog.LogValuer`, `fmt.Stringer` and `fmt.GoStringer`. All three print `hmac:<32 hex>`, the HMAC of `store:key` with `RUMBU_LOG_HMAC_KEY`, as [ADR 0001](../decisions/0001-classification-defaults-and-public-pii.md) specifies.
+   - `key.Ref` (store plus `key.Key`) implements `slog.LogValuer`, `fmt.Stringer` and `fmt.GoStringer`. All three print `hmac:<32 hex>`, the HMAC of `store:key` with `RUMBUFS_LOG_HMAC_KEY`, as [ADR 0001](../decisions/0001-classification-defaults-and-public-pii.md) specifies.
    - `key.Init(secret)` is called once at startup. Until then, the three methods print `redacted`.
    - Drivers get the raw string through `Key.Raw()`. A `forbidigo` lint rule allows `Raw()` only in `internal/backend/...` and `internal/key`.
    - Keys stay hashed for every class, class `none` included. The `access.LogKey` exception that this overview once proposed for class `none` is not built (R175).
    - Leaking a key therefore takes extra code, not a missed step. Canary PII keys in CI check logs, problem bodies, metrics, spans and audit records.
-3. **One decision point.** Every read, write, presign, mint, flip and public serve asks `access` for a decision. Handlers never read `rumbu-*` metadata directly (enforced by the import-boundary test).
+3. **One decision point.** Every read, write, presign, mint, flip and public serve asks `access` for a decision. Handlers never read `rumbufs-*` metadata directly (enforced by the import-boundary test).
 4. **Small shared state.** Shared mutable state lives in a few owned types: the key ring, caches, rate limiters and the budget semaphore. Everything else is per request. `go test -race` runs on every CI job, which narrows Go's main gap against Rust.
 5. **Toolchain rules.** `CGO_ENABLED=0`; no `unsafe` (linter); `govulncheck` and `gosec` in CI; dependencies pinned and reviewed.
 6. **Fuzzing.** The key constructor, rule matching, Range parsing and token parsing are fuzzed: briefly on every PR, ten minutes nightly.

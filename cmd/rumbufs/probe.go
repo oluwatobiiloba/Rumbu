@@ -15,12 +15,12 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/config"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/config"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
 )
 
-const probeUsage = "usage: rumbu probe [--config <path>] <store>\n"
+const probeUsage = "usage: rumbufs probe [--config <path>] <store>\n"
 
 // probeRow is one capability flag: what the store declares and what it did.
 type probeRow struct {
@@ -80,7 +80,7 @@ func probe(ctx context.Context, args, environ []string, stdout, stderr io.Writer
 	}
 	cfg, err := loadConfig(cfgPath, environ)
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "rumbu: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "rumbufs: %v\n", err)
 		return exitFailure
 	}
 	sc, found := cfg.Stores[store]
@@ -95,7 +95,7 @@ func probe(ctx context.Context, args, environ []string, stdout, stderr io.Writer
 	be, err := newBackend(store, sc)
 	if err != nil {
 		// The driver's error may carry an endpoint; say only that it failed.
-		_, _ = fmt.Fprintln(stderr, "rumbu: probe: cannot create the backend")
+		_, _ = fmt.Fprintln(stderr, "rumbufs: probe: cannot create the backend")
 		return exitFailure
 	}
 	if c, ok := be.(interface{ Close() }); ok {
@@ -125,7 +125,7 @@ func probe(ctx context.Context, args, environ []string, stdout, stderr io.Writer
 		} else {
 			word = backendResult(err)
 		}
-		_, _ = fmt.Fprintf(stderr, "rumbu: probe: %s\n", word)
+		_, _ = fmt.Fprintf(stderr, "rumbufs: probe: %s\n", word)
 		code = max(code, exitFailure)
 	}
 	return code
@@ -138,7 +138,7 @@ type probeRun struct {
 	written []key.Key
 }
 
-const probeMeta = "rumbu-probe"
+const probeMeta = "rumbufs-probe"
 
 // newKey builds a key under the run prefix and records it for cleanup.
 func (r *probeRun) newKey(name string) (key.Key, error) {
@@ -204,7 +204,7 @@ func runProbe(ctx context.Context, be backend.Backend, declared backend.Capabili
 	if err != nil {
 		return nil, err
 	}
-	run := &probeRun{be: be, prefix: ".rumbu/probe/" + id.String() + "/"}
+	run := &probeRun{be: be, prefix: ".rumbufs/probe/" + id.String() + "/"}
 
 	rows := make([]probeRow, 0, len(backend.FlagNames()))
 	var runErr error
@@ -339,7 +339,7 @@ func checkListContinuation(ctx context.Context, r *probeRun) (verdict, error) {
 
 // checkServerSideCopy copies an object and compares the bytes.
 func checkServerSideCopy(ctx context.Context, r *probeRun) (verdict, error) {
-	src, err := r.put(ctx, "copy/src", "rumbu probe body", nil)
+	src, err := r.put(ctx, "copy/src", "rumbufs probe body", nil)
 	if err != nil {
 		return blocked(err)
 	}
@@ -358,7 +358,7 @@ func checkServerSideCopy(ctx context.Context, r *probeRun) (verdict, error) {
 	if err != nil {
 		return opErr(err, "read_failed")
 	}
-	if body != "rumbu probe body" {
+	if body != "rumbufs probe body" {
 		return fail("bytes_differ")
 	}
 	return pass()
@@ -471,7 +471,7 @@ const staleETag = `"00000000000000000000000000000000"`
 
 // checkConditionalPut writes an object, then writes the same key again with
 // If-None-Match: * and with an If-Match that names another object. The store
-// must refuse both and keep the first object: Rumbu sends the one for a new key
+// must refuse both and keep the first object: RumbuFS sends the one for a new key
 // and the other for one that exists. The probe uses a single Put: the flag covers CompleteMultipart too, and a
 // multipart probe would need a part of at least 5 MiB.
 func checkConditionalPut(ctx context.Context, r *probeRun) (verdict, error) {
@@ -563,13 +563,13 @@ func (r *probeRun) copySource(presigned, to, from string) (string, error) {
 }
 
 // checkPresign uploads and downloads through presigned requests, then tries
-// to change what was signed. The store must refuse every change: Rumbu signs
+// to change what was signed. The store must refuse every change: RumbuFS signs
 // the visibility and the class of a direct upload (S1, ADR 0011 section 4).
 // The objects lie under the probe prefix, which no route serves.
 func checkPresign(ctx context.Context, r *probeRun) (verdict, error) {
-	const body = "rumbu probe body"
+	const body = "rumbufs probe body"
 	meta := backend.Meta{Visibility: backend.Private, Class: backend.ClassPII}.Encode()
-	const visibility = "x-amz-meta-rumbu-visibility"
+	const visibility = "x-amz-meta-rumbufs-visibility"
 
 	k, err := r.newKey("presign/obj")
 	if err != nil {

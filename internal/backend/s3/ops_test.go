@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
 )
 
 func newCfgDriver(t *testing.T, endpoint string, mod func(*Config)) *Driver {
@@ -142,7 +142,7 @@ func TestCopyRequest(t *testing.T) {
 	_, err := d.Copy(context.Background(), mustKey(t, "a b+c%d?e#f"), mustKey(t, "dst/x"), backend.CopyOptions{
 		IfMatch:  `"abc"`,
 		Headers:  backend.ContentHeaders{ContentType: "text/plain", CacheControl: "no-store", Expires: "0"},
-		Metadata: map[string]string{"rumbu-v": "1"},
+		Metadata: map[string]string{"rumbufs-v": "1"},
 		Preserve: map[string]string{"storage-class": "STANDARD_IA", "sse": "aws:kms", "sse-kms-key-id": "kid", "website-redirect": "/r", "junk": "x"},
 	})
 	if err != nil {
@@ -155,7 +155,7 @@ func TestCopyRequest(t *testing.T) {
 		"X-Amz-Metadata-Directive":                    "REPLACE",
 		"Expires":                                     "0",
 		"X-Amz-Copy-Source-If-Match":                  `"abc"`,
-		"X-Amz-Meta-Rumbu-V":                          "1",
+		"X-Amz-Meta-Rumbufs-V":                        "1",
 		"X-Amz-Storage-Class":                         "STANDARD_IA",
 		"Content-Type":                                "text/plain",
 		"Cache-Control":                               "no-store",

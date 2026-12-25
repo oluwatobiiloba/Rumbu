@@ -17,7 +17,7 @@ func rejectList() []string {
 
 func acceptList() []string {
 	return []string{"a//b", "/a", "a%2Fb", strings.Repeat("a", 1024), strings.Repeat("é", 512), "café",
-		".rumbu/x", "a/", "...", ".a", "a..b", ".rumbu", "%2E"}
+		".rumbufs/x", "a/", "...", ".a", "a..b", ".rumbufs", "%2E"}
 }
 
 func TestParse(t *testing.T) {
@@ -63,7 +63,7 @@ func TestFolderMarker(t *testing.T) {
 
 func TestIsReserved(t *testing.T) {
 	for s, want := range map[string]bool{
-		".rumbu/x": true, ".rumbu/": true, ".rumbu": false, ".rumbux/y": false, "a/.rumbu/x": false,
+		".rumbufs/x": true, ".rumbufs/": true, ".rumbufs": false, ".rumbufsx/y": false, "a/.rumbufs/x": false,
 	} {
 		k, err := Parse(s)
 		if err != nil {
@@ -103,7 +103,7 @@ func TestParsePrefix(t *testing.T) {
 }
 
 func TestPrefixIsReserved(t *testing.T) {
-	for s, want := range map[string]bool{".rumbu/": true, ".rumbu/x/": true, ".rumbu": false, "": false, "a/.rumbu/": false} {
+	for s, want := range map[string]bool{".rumbufs/": true, ".rumbufs/x/": true, ".rumbufs": false, "": false, "a/.rumbufs/": false} {
 		p, err := ParsePrefix(s)
 		if err != nil {
 			t.Fatal(err)

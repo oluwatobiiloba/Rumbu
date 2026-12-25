@@ -1,4 +1,4 @@
-// Package backend defines what Rumbu needs from an object store. Drivers
+// Package backend defines what RumbuFS needs from an object store. Drivers
 // (internal/backend/s3) and the in-memory fake (memfake) implement Backend;
 // the conformance suite in backendtest holds them to the same behaviour.
 package backend
@@ -8,7 +8,7 @@ import (
 	"io"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
 )
 
 // Backend is the object-store contract. Every method takes a validated
@@ -68,7 +68,7 @@ type GetOptions struct {
 }
 
 // PutOptions describe a write. Metadata uses the logical (lowercase)
-// rumbu-* names; drivers hide the provider encoding.
+// rumbufs-* names; drivers hide the provider encoding.
 type PutOptions struct {
 	ContentType string
 	Metadata    map[string]string

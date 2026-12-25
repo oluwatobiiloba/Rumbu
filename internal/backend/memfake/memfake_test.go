@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/backend/backendtest"
-	"github.com/oluwatobiiloba/rumbu/internal/backend/memfake"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend/backendtest"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend/memfake"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
 )
 
 func TestMemfakeConformance(t *testing.T) {
@@ -184,19 +184,19 @@ func TestCopiesAreIsolated(t *testing.T) {
 	t.Parallel()
 	f := memfake.New()
 	k := mk(t, "dir/k")
-	meta := map[string]string{"Rumbu-ID": "a"}
+	meta := map[string]string{"Rumbufs-ID": "a"}
 	if _, err := f.Put(context.Background(), k, bytes.NewReader([]byte("abc")), 3, backend.PutOptions{Metadata: meta}); err != nil {
 		t.Fatal(err)
 	}
-	meta["rumbu-id"] = "changed"
+	meta["rumbufs-id"] = "changed"
 	data, got, ok := f.Object("dir/k")
-	if !ok || string(data) != "abc" || got["rumbu-id"] != "a" {
+	if !ok || string(data) != "abc" || got["rumbufs-id"] != "a" {
 		t.Fatalf("got %q %v %v", data, got, ok)
 	}
 	data[0] = 'z'
-	got["rumbu-id"] = "z"
+	got["rumbufs-id"] = "z"
 	data, got, _ = f.Object("dir/k")
-	if string(data) != "abc" || got["rumbu-id"] != "a" {
+	if string(data) != "abc" || got["rumbufs-id"] != "a" {
 		t.Fatal("Object must return copies")
 	}
 	if _, _, ok := f.Object("missing"); ok {
@@ -480,7 +480,7 @@ func TestMemfakeFailN(t *testing.T) {
 	}
 }
 
-func TestServeKeepsHooksForRumbu(t *testing.T) {
+func TestServeKeepsHooksForRumbuFS(t *testing.T) {
 	t.Parallel()
 	f := memfake.New().Serve(t)
 	ctx := context.Background()
@@ -488,7 +488,7 @@ func TestServeKeepsHooksForRumbu(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.Fail("Put", backend.ErrUnavailable) // Rumbu's writes fail, the client's do not
+	f.Fail("Put", backend.ErrUnavailable) // RumbuFS's writes fail, the client's do not
 	req, err := http.NewRequestWithContext(ctx, p.Method, p.URL, bytes.NewReader([]byte("x")))
 	if err != nil {
 		t.Fatal(err)

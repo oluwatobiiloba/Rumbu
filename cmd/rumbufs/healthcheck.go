@@ -10,18 +10,18 @@ import (
 	"time"
 )
 
-// healthcheck probes GET /health on the address in RUMBU_SERVER__ADDR. It
+// healthcheck probes GET /health on the address in RUMBUFS_SERVER__ADDR. It
 // reads nothing else, so it works without the rest of the configuration.
 func healthcheck(ctx context.Context, environ []string, stderr io.Writer) int {
 	addr := ":8080"
 	for _, kv := range environ {
-		if v, ok := strings.CutPrefix(kv, "RUMBU_SERVER__ADDR="); ok {
+		if v, ok := strings.CutPrefix(kv, "RUMBUFS_SERVER__ADDR="); ok {
 			addr = v
 		}
 	}
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
-		_, _ = fmt.Fprintln(stderr, "healthcheck: RUMBU_SERVER__ADDR is not host:port")
+		_, _ = fmt.Fprintln(stderr, "healthcheck: RUMBUFS_SERVER__ADDR is not host:port")
 		return exitFailure
 	}
 	if host == "" || host == "0.0.0.0" || host == "::" {

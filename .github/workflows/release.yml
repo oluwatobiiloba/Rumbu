@@ -21,7 +21,7 @@ jobs:
       id-token: write # the signing certificate
       attestations: write
     env:
-      IMAGE: ghcr.io/oluwatobiiloba/rumbu
+      IMAGE: ghcr.io/oluwatobiiloba/rumbufs
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -81,7 +81,7 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             VERSION=${{ steps.meta.outputs.version }}
-      - name: Check the pushed image (size, user, RUMBU_DEV, SBOM)
+      - name: Check the pushed image (size, user, RUMBUFS_DEV, SBOM)
         env:
           IMAGE_REF: ${{ env.IMAGE }}@${{ steps.image.outputs.digest }}
           WANT_SBOM: '1'

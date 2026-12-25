@@ -18,9 +18,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbu/internal/access"
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/access"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
 )
 
 var (
@@ -39,7 +39,7 @@ var (
 	ErrWorkerPanic = errors.New("a worker panicked")
 
 	// ErrWriteConflict means a conditional write lost a race (R159): the
-	// object changed between Rumbu's HEAD and its write. Nothing was stored.
+	// object changed between RumbuFS's HEAD and its write. Nothing was stored.
 	ErrWriteConflict = errors.New("object changed during the write")
 )
 
@@ -216,7 +216,7 @@ type upload struct {
 	maxBytes int64              // the body may not exceed it
 	head     func([]byte) error // judges the first peek; may be nil
 	opts     backend.PutOptions // opts.Cond applies to a single Put only
-	id       string             // the rumbu-id this write stamped
+	id       string             // the rumbufs-id this write stamped
 
 	consumed int64
 	slotHeld bool
@@ -330,7 +330,7 @@ loop:
 // settle finds out what became of a write whose error does not say. The SDK
 // retries writes, so one that landed but lost its response fails on the retry:
 // a conditional write with a failed precondition, and a multipart Complete with
-// ErrNoSuchUpload, with or without a condition. When the stored rumbu-id is the
+// ErrNoSuchUpload, with or without a condition. When the stored rumbufs-id is the
 // one this write stamped, the write is ours and succeeded. Otherwise a failed
 // precondition means the write lost a race (ErrWriteConflict), and a vanished
 // upload stays the error it is. A write that carried IfMatch and found nothing

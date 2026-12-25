@@ -1,5 +1,5 @@
 {
-  "name": "rumbu-api-ts-check",
+  "name": "rumbufs-api-ts-check",
   "version": "0.0.0",
   "private": true,
   "description": "Generates types from ../openapi.yaml and type-checks a client that calls four operations.",

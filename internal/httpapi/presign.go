@@ -8,12 +8,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbu/internal/access"
-	"github.com/oluwatobiiloba/rumbu/internal/audit"
-	"github.com/oluwatobiiloba/rumbu/internal/auth"
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/token"
-	"github.com/oluwatobiiloba/rumbu/internal/transfer"
+	"github.com/oluwatobiiloba/rumbufs/internal/access"
+	"github.com/oluwatobiiloba/rumbufs/internal/audit"
+	"github.com/oluwatobiiloba/rumbufs/internal/auth"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/token"
+	"github.com/oluwatobiiloba/rumbufs/internal/transfer"
 )
 
 // presignPutBody is the request of presignPut (spec schema PresignPutRequest).
@@ -284,7 +284,7 @@ type presignGetBody struct {
 
 // presignGet is POST /v1/stores/{store}/presign/get: a provider URL that reads
 // one object of class none. The store answers it, so the response headers that
-// Rumbu would send are signed in.
+// RumbuFS would send are signed in.
 func (s *server) presignGet(w http.ResponseWriter, r *http.Request) {
 	o, ok := s.prepareStore(w, r, auth.ObjectsRead)
 	if !ok {

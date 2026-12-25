@@ -6,7 +6,7 @@ Create a bucket. Leave "Block all public access" on and versioning off. New buck
 
 ## 2. The permissions
 
-Create an IAM user or role for Rumbu with this policy. Replace `example-files`:
+Create an IAM user or role for RumbuFS with this policy. Replace `example-files`:
 
 ```json
 {
@@ -32,7 +32,7 @@ Create an IAM user or role for Rumbu with this policy. Replace `example-files`:
 }
 ```
 
-> This list is made from the calls that Rumbu makes. It has not been run against AWS as it stands yet. Run `rumbu probe` after you set it up.
+> This list is made from the calls that RumbuFS makes. It has not been run against AWS as it stands yet. Run `rumbufs probe` after you set it up.
 
 - **Encryption with your own KMS key** also needs `kms:Decrypt` and `kms:GenerateDataKey` on that key.
 - **Files with tags,** set by another tool, also need `s3:GetObjectTagging` and `s3:PutObjectTagging`, because changing the access of a file copies it.
@@ -49,8 +49,8 @@ stores:
     secret_access_key: ${AWS_FILES_SECRET}
 ```
 
-- **No `endpoint`:** Rumbu uses the one of the region.
-- **Only fixed credentials work.** Rumbu does not read instance roles, profiles or `AWS_*` variables by itself, and does not take a session token.
+- **No `endpoint`:** RumbuFS uses the one of the region.
+- **Only fixed credentials work.** RumbuFS does not read instance roles, profiles or `AWS_*` variables by itself, and does not take a session token.
 - **A bucket name with dots** needs `path_style: true`, because the certificate of AWS does not cover it.
 
 ## Good to know

@@ -10,8 +10,8 @@ import (
 
 	"aidanwoods.dev/go-paseto"
 
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
 )
 
 var t0 = time.Date(2026, 12, 22, 10, 0, 0, 500, time.UTC)
@@ -169,7 +169,7 @@ func TestMintRefuses(t *testing.T) {
 	}
 }
 
-// forge encrypts raw claims with a ring key, as only Rumbu could.
+// forge encrypts raw claims with a ring key, as only RumbuFS could.
 func forge(t testing.TB, claims map[string]any, kid string, sec []byte, purpose string) string {
 	t.Helper()
 	b, err := json.Marshal(claims)
@@ -326,12 +326,12 @@ func TestPurposeIsBound(t *testing.T) {
 	iat, exp := "2026-12-22T10:00:00Z", "2026-12-22T10:01:00Z"
 	down := map[string]any{"store": "s", "key": "k", "cls": "pii", "disp": "attachment", "iat": iat, "exp": exp}
 	up := map[string]any{"jti": "j", "store": "s", "mode": "intake", "prefix": "", "iat": iat, "exp": exp}
-	for _, p := range []string{purposeUpload, "", "rumbu/download/v2"} {
+	for _, p := range []string{purposeUpload, "", "rumbufs/download/v2"} {
 		if _, err := r.VerifyDownload(forge(t, down, "k1", secret(1), p)); !errors.Is(err, ErrInvalid) {
 			t.Errorf("download claims sealed for %q: %v", p, err)
 		}
 	}
-	for _, p := range []string{purposeDownload, "", "rumbu/upload/v2"} {
+	for _, p := range []string{purposeDownload, "", "rumbufs/upload/v2"} {
 		if _, err := r.VerifyUpload(forge(t, up, "k1", secret(1), p)); !errors.Is(err, ErrInvalid) {
 			t.Errorf("upload claims sealed for %q: %v", p, err)
 		}

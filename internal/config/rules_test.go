@@ -4,9 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/oluwatobiiloba/rumbu/internal/access"
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/access"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
 )
 
 const mediaHead = `dev: true
@@ -133,7 +133,7 @@ func TestRulesEnvExpansion(t *testing.T) {
 }
 
 func TestRulesEnvRefused(t *testing.T) {
-	wantErr(t, "rules can only be set in the config file", with(devEnv(), "RUMBU_STORES__FILES__RULES=x")...)
+	wantErr(t, "rules can only be set in the config file", with(devEnv(), "RUMBUFS_STORES__FILES__RULES=x")...)
 }
 
 func TestDefaultPolicyWhenAbsent(t *testing.T) {
@@ -145,7 +145,7 @@ func TestDefaultPolicyWhenAbsent(t *testing.T) {
 }
 
 func TestDefaultClassification(t *testing.T) {
-	c, _ := mustLoad(t, with(devEnv(), "RUMBU_STORES__FILES__DEFAULT_CLASSIFICATION=pii")...)
+	c, _ := mustLoad(t, with(devEnv(), "RUMBUFS_STORES__FILES__DEFAULT_CLASSIFICATION=pii")...)
 	if got := c.Stores["files"].Policy.Default(); got != access.DefaultPII {
 		t.Fatalf("env: %v", got)
 	}
@@ -154,7 +154,7 @@ func TestDefaultClassification(t *testing.T) {
 		t.Fatalf("yaml: %v", got)
 	}
 	for _, bad := range []string{"Auto", "secret", ""} {
-		wantErr(t, "RUMBU_STORES__FILES__DEFAULT_CLASSIFICATION", with(devEnv(), "RUMBU_STORES__FILES__DEFAULT_CLASSIFICATION="+bad)...)
+		wantErr(t, "RUMBUFS_STORES__FILES__DEFAULT_CLASSIFICATION", with(devEnv(), "RUMBUFS_STORES__FILES__DEFAULT_CLASSIFICATION="+bad)...)
 	}
 	_, err := loadYAML(t, mediaDoc("    default_classification: Auto\n"))
 	if err == nil || !strings.Contains(err.Error(), "stores.media.default_classification") {

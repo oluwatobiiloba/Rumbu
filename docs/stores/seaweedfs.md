@@ -4,21 +4,21 @@ Tested with SeaweedFS 4.56.
 
 ## 1. The bucket and the identity
 
-Give Rumbu an identity of its own in the file that `-s3.config` names. Replace `files` with your bucket:
+Give RumbuFS an identity of its own in the file that `-s3.config` names. Replace `files` with your bucket:
 
 ```json
 {
   "identities": [
     {
-      "name": "rumbu",
-      "credentials": [{ "accessKey": "rumbu", "secretKey": "<a long random secret>" }],
+      "name": "rumbufs",
+      "credentials": [{ "accessKey": "rumbufs", "secretKey": "<a long random secret>" }],
       "actions": ["Read:files", "Write:files", "List:files"]
     }
   ]
 }
 ```
 
-These three actions are all that Rumbu needs. Checked on 2026-12-25 with `rumbu probe`, large uploads, copying, publishing, presigned uploads and the clean-up of old uploads. Without `List` or without `Write`, `rumbu probe` fails.
+These three actions are all that RumbuFS needs. Checked on 2026-12-25 with `rumbufs probe`, large uploads, copying, publishing, presigned uploads and the clean-up of old uploads. Without `List` or without `Write`, `rumbufs probe` fails.
 
 Create the bucket with an admin identity:
 
@@ -40,7 +40,7 @@ stores:
     secret_access_key: ${SEAWEEDFS_SECRET}
 ```
 
-Outside dev mode Rumbu refuses an `http://` endpoint, so serve the S3 port with TLS.
+Outside dev mode RumbuFS refuses an `http://` endpoint, so serve the S3 port with TLS.
 
 ## Good to know
 

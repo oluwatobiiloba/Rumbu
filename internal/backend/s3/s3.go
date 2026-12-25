@@ -22,9 +22,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/smithy-go/middleware"
 
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
-	"github.com/oluwatobiiloba/rumbu/internal/netx"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/netx"
 )
 
 // Config describes one store.
@@ -126,7 +126,7 @@ func newDriver(c Config, optFns ...func(*awss3.Options)) (*Driver, error) {
 }
 
 // noRedirect makes a redirect an ordinary failed answer. The store does not
-// choose where Rumbu connects: only the configuration does (R227).
+// choose where RumbuFS connects: only the configuration does (R227).
 func noRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
 func (d *Driver) bkt() *string { return aws.String(d.bucket) }

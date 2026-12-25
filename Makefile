@@ -12,10 +12,10 @@ vuln:
 	go tool govulncheck ./...
 
 build:
-	CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(VERSION)" -o rumbu ./cmd/rumbu
+	CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(VERSION)" -o rumbufs ./cmd/rumbufs
 
 image:
-	docker buildx build --build-arg VERSION=$(VERSION) --platform linux/amd64,linux/arm64 -t rumbu:dev .
+	docker buildx build --build-arg VERSION=$(VERSION) --platform linux/amd64,linux/arm64 -t rumbufs:dev .
 
 # Fetches a pinned headless Chrome once (about 100 MB).
 browser:

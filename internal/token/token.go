@@ -1,4 +1,4 @@
-// Package token mints and verifies Rumbu's own signed tokens (ADR 0012):
+// Package token mints and verifies RumbuFS's own signed tokens (ADR 0012):
 // download tokens for /v1/d and upload tokens for /v1/u. A token is a PASETO
 // v4.local token: its claims are encrypted, its footer names the key that made
 // it, and its purpose is bound into the encryption, so one kind can never pass
@@ -18,7 +18,7 @@ import (
 
 var (
 	// ErrInvalid means the token is malformed, was not made by this ring for
-	// this purpose, or holds claims Rumbu does not accept.
+	// this purpose, or holds claims RumbuFS does not accept.
 	ErrInvalid = errors.New("invalid token")
 	// ErrExpired means a token this ring made is past its expiry. It is
 	// returned only after the token has been decrypted and its claims checked.
@@ -34,8 +34,8 @@ const MaxLen = 8192
 
 const (
 	header          = "v4.local."
-	purposeDownload = "rumbu/download/v1"
-	purposeUpload   = "rumbu/upload/v1"
+	purposeDownload = "rumbufs/download/v1"
+	purposeUpload   = "rumbufs/upload/v1"
 )
 
 // Key is one key of the signing ring. Secret is exactly 32 bytes.
@@ -125,7 +125,7 @@ func (r *Ring) expired(expires time.Time) bool { return !r.now().Before(expires)
 func (r *Ring) Left(u Upload) time.Duration { return u.Expires.Sub(r.now()).Truncate(time.Second) }
 
 // canonical reports whether s is a v4.local token with a footer, written the
-// one way Rumbu writes it. The audit log names a download token by the hash of
+// one way RumbuFS writes it. The audit log names a download token by the hash of
 // its text, so a token must have one spelling. Go's base64 decoder accepts
 // line breaks and stray trailing bits; the PASETO library refuses them today,
 // and this check keeps that true whatever it does later.

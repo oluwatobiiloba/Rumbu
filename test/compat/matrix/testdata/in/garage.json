@@ -7,7 +7,7 @@
     {"id": "BE-Multipart", "capability": "", "status": "pass", "detail": ""},
     {"id": "BE-CopyNewKey", "capability": "server_side_copy", "status": "pass", "detail": ""},
     {"id": "LC-WALK", "capability": "list_continuation", "status": "fail", "detail": ""},
-    {"id": "LC-BADTOKEN", "capability": "list_continuation", "status": "observed", "detail": "junk: store error=kind=backend_error | rumbu cursor_invalid"},
+    {"id": "LC-BADTOKEN", "capability": "list_continuation", "status": "observed", "detail": "junk: store error=kind=backend_error | rumbufs cursor_invalid"},
     {"id": "KEYLIM", "capability": "", "status": "observed", "detail": "max_segment=463 max_total=479"},
     {"id": "HTTP-LIST", "capability": "list_continuation", "status": "pass", "detail": ""}
   ]

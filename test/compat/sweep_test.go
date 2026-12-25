@@ -13,8 +13,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
 )
 
 var runPrefix = regexp.MustCompile(`^rp/[A-Za-z0-9][A-Za-z0-9_-]*/$`)
@@ -23,23 +23,23 @@ var runPrefix = regexp.MustCompile(`^rp/[A-Za-z0-9][A-Za-z0-9_-]*/$`)
 // / and has a name in between.
 func validRunPrefix(p string) bool { return runPrefix.MatchString(p) }
 
-// sweepPrefix returns RUMBU_COMPAT_RUN_PREFIX after the safety checks, so a
+// sweepPrefix returns RUMBUFS_COMPAT_RUN_PREFIX after the safety checks, so a
 // sweep can never reach outside one run.
 func sweepPrefix(t *testing.T) string {
 	t.Helper()
-	p := os.Getenv("RUMBU_COMPAT_RUN_PREFIX")
+	p := os.Getenv("RUMBUFS_COMPAT_RUN_PREFIX")
 	if !validRunPrefix(p) {
-		t.Fatal("RUMBU_COMPAT_RUN_PREFIX must be rp/<run>/ for a sweep; refusing to list or delete")
+		t.Fatal("RUMBUFS_COMPAT_RUN_PREFIX must be rp/<run>/ for a sweep; refusing to list or delete")
 	}
 	return p
 }
 
-// TestSweepRunPrefix deletes everything under RUMBU_COMPAT_RUN_PREFIX on each
+// TestSweepRunPrefix deletes everything under RUMBUFS_COMPAT_RUN_PREFIX on each
 // target, then lists again and fails if anything remains. It runs only with
-// RUMBU_COMPAT_SWEEP=1 and logs counts, never keys.
+// RUMBUFS_COMPAT_SWEEP=1 and logs counts, never keys.
 func TestSweepRunPrefix(t *testing.T) {
-	if os.Getenv("RUMBU_COMPAT_SWEEP") != "1" {
-		t.Skip("RUMBU_COMPAT_SWEEP is not 1")
+	if os.Getenv("RUMBUFS_COMPAT_SWEEP") != "1" {
+		t.Skip("RUMBUFS_COMPAT_SWEEP is not 1")
 	}
 	prefix := sweepPrefix(t) // before any call
 	pfx, err := key.ParsePrefix(prefix)

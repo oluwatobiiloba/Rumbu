@@ -7,8 +7,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
 )
 
 // MaxBoundMeta is the longest bound_meta, in bytes (ADR 0012 section 4).
@@ -29,7 +29,7 @@ const (
 	// Direct uploads go to the store through presigned requests and land on
 	// the key the token names.
 	Direct Mode = iota + 1
-	// Intake uploads go through Rumbu, write-only, to a generated key.
+	// Intake uploads go through RumbuFS, write-only, to a generated key.
 	Intake
 )
 
@@ -39,7 +39,7 @@ type Download struct {
 	Key   key.Key
 	// Class is the object's effective class at mint; never ClassUnset.
 	Class backend.Class
-	// Inline asks for inline display where Rumbu allows it.
+	// Inline asks for inline display where RumbuFS allows it.
 	Inline bool
 	// Issued and Expires are set by MintDownload.
 	Issued, Expires time.Time
@@ -73,7 +73,7 @@ type Upload struct {
 	SizeSet bool
 	// UploadID names a multipart upload in the store.
 	UploadID string
-	// ObjectID is the rumbu-id stamped on a Direct upload.
+	// ObjectID is the rumbufs-id stamped on a Direct upload.
 	ObjectID string
 	// Issued and Expires are set by MintUpload.
 	Issued, Expires time.Time

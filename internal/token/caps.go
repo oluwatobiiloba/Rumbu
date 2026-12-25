@@ -4,7 +4,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
 )
 
 // DefaultTTL is the lifetime of a token whose request names none, before the

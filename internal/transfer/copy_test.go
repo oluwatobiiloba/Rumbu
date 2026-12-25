@@ -12,10 +12,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/oluwatobiiloba/rumbu/internal/access"
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/backend/memfake"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/access"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend/memfake"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
 )
 
 var testHeaders = backend.ContentHeaders{
@@ -105,15 +105,15 @@ func TestCopyStampsDestination(t *testing.T) {
 	if !ok || string(data) != "hello" {
 		t.Fatalf("destination = %q, %v", data, ok)
 	}
-	if meta["rumbu-visibility"] != "private" || meta["rumbu-classification"] != "pii" {
+	if meta["rumbufs-visibility"] != "private" || meta["rumbufs-classification"] != "pii" {
 		t.Errorf("meta = %v", meta)
 	}
-	if _, has := meta["rumbu-key"]; has {
-		t.Error("rumbu-key must not be copied")
+	if _, has := meta["rumbufs-key"]; has {
+		t.Error("rumbufs-key must not be copied")
 	}
-	id := meta["rumbu-id"]
+	id := meta["rumbufs-id"]
 	if u, err := uuid.Parse(id); err != nil || u.Version() != 7 || id == srcID {
-		t.Errorf("rumbu-id = %q, want a new UUIDv7", id)
+		t.Errorf("rumbufs-id = %q, want a new UUIDv7", id)
 	}
 	if meta["x-team"] != "a" {
 		t.Errorf("x-team = %q", meta["x-team"])
@@ -157,7 +157,7 @@ func TestCopyClassIsHigher(t *testing.T) {
 				t.Fatal(err)
 			}
 			_, meta, _ := f.Object("d")
-			got, has := meta["rumbu-classification"]
+			got, has := meta["rumbufs-classification"]
 			if got != tc.want || has != (tc.want != "") {
 				t.Errorf("classification = %q (present %v), want %q", got, has, tc.want)
 			}
@@ -203,8 +203,8 @@ func TestMoveKeepsIDAndDeletesSource(t *testing.T) {
 		t.Error("source still exists")
 	}
 	_, meta, ok := f.Object("d")
-	if !ok || meta["rumbu-id"] != id || res.Meta.ID != id {
-		t.Errorf("destination id = %q, ok %v", meta["rumbu-id"], ok)
+	if !ok || meta["rumbufs-id"] != id || res.Meta.ID != id {
+		t.Errorf("destination id = %q, ok %v", meta["rumbufs-id"], ok)
 	}
 }
 
@@ -217,8 +217,8 @@ func TestMoveWithoutSourceIDStampsOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, meta, _ := f.Object("d")
-	if u, err := uuid.Parse(meta["rumbu-id"]); err != nil || u.Version() != 7 {
-		t.Errorf("rumbu-id = %q", meta["rumbu-id"])
+	if u, err := uuid.Parse(meta["rumbufs-id"]); err != nil || u.Version() != 7 {
+		t.Errorf("rumbufs-id = %q", meta["rumbufs-id"])
 	}
 }
 
@@ -472,7 +472,7 @@ func ptr(s string) *string { return &s }
 func TestPatchHeadersMergesAndPreservesMeta(t *testing.T) {
 	f := memfake.New()
 	k := mustKey(t, "p")
-	meta := map[string]string{"x-team": "a", "rumbu-visibility": "private", "rumbu-v": "1"}
+	meta := map[string]string{"x-team": "a", "rumbufs-visibility": "private", "rumbufs-v": "1"}
 	seed(t, f, k, "x", meta, testHeaders)
 	h := &hooked{Backend: f}
 	svc, _ := newSvc(testLimits(), Hooks{})
@@ -491,8 +491,8 @@ func TestPatchHeadersMergesAndPreservesMeta(t *testing.T) {
 	if !maps.Equal(after, meta) {
 		t.Errorf("metadata = %v, want %v", after, meta)
 	}
-	if _, has := after["rumbu-id"]; has {
-		t.Error("rumbu-id must not be stamped")
+	if _, has := after["rumbufs-id"]; has {
+		t.Error("rumbufs-id must not be stamped")
 	}
 	if len(h.copies) != 1 || h.copies[0].src != k || h.copies[0].dst != k || h.copies[0].opts.IfMatch != etag {
 		t.Errorf("copies = %+v", h.copies)
@@ -520,7 +520,7 @@ func TestPatchExpiresRawPreserved(t *testing.T) {
 func TestPatchOverLimitRequiresIndex(t *testing.T) {
 	f := memfake.New()
 	k := mustKey(t, "p")
-	seed(t, f, k, "12345678901", map[string]string{"rumbu-id": "01a26acc-5f60-7000-be11-21e9f5053d8d"}, testHeaders)
+	seed(t, f, k, "12345678901", map[string]string{"rumbufs-id": "01a26acc-5f60-7000-be11-21e9f5053d8d"}, testHeaders)
 	l := testLimits()
 	l.MaxSingleCopy = 10
 	svc, _ := newSvc(l, Hooks{})
@@ -554,7 +554,7 @@ func TestPatchStaleRetriesOnceThenConflict(t *testing.T) {
 	for _, n := range []int{1, 2} {
 		f := memfake.New()
 		k := mustKey(t, "p")
-		seed(t, f, k, "x", map[string]string{"rumbu-id": "01a26acc-5f60-7000-be11-21e9f5053d8d"}, testHeaders)
+		seed(t, f, k, "x", map[string]string{"rumbufs-id": "01a26acc-5f60-7000-be11-21e9f5053d8d"}, testHeaders)
 		f.FailN("Copy", stale, n)
 		svc, _ := newSvc(testLimits(), Hooks{})
 		res, err := svc.PatchHeaders(context.Background(), f, access.DefaultPolicy(), k, HeaderPatch{CacheControl: ptr("no-cache")})
@@ -578,7 +578,7 @@ func TestCopyCarriesRuleClass(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, meta, _ := f.Object("public/a")
-	if meta["rumbu-classification"] != "sensitive" || res.Class != backend.ClassSensitive {
+	if meta["rumbufs-classification"] != "sensitive" || res.Class != backend.ClassSensitive {
 		t.Errorf("meta = %v, class = %v", meta, res.Class)
 	}
 }

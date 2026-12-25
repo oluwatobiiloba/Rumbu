@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
 )
 
 func parse(t *testing.T, p backend.PresignedRequest) (*url.URL, []string) {
@@ -34,7 +34,7 @@ func TestPresignPutSignsEverything(t *testing.T) {
 		d := newCfgDriver(t, "https://s3.example", func(c *Config) { c.Checksums = sums })
 		p, err := d.PresignPut(context.Background(), mustKey(t, "dir/a b+c.png"), backend.PutOptions{
 			ContentType: "image/png",
-			Metadata:    map[string]string{"rumbu-visibility": "private", "rumbu-classification": "pii"},
+			Metadata:    map[string]string{"rumbufs-visibility": "private", "rumbufs-classification": "pii"},
 			Cond:        backend.WriteCondition{IfNoneMatch: true},
 		}, 90*time.Second)
 		if err != nil {
@@ -42,7 +42,7 @@ func TestPresignPutSignsEverything(t *testing.T) {
 		}
 		want := map[string]string{
 			"content-type": "image/png", "if-none-match": "*",
-			"x-amz-meta-rumbu-visibility": "private", "x-amz-meta-rumbu-classification": "pii",
+			"x-amz-meta-rumbufs-visibility": "private", "x-amz-meta-rumbufs-classification": "pii",
 		}
 		if p.Method != http.MethodPut || !maps.Equal(p.Headers, want) {
 			t.Errorf("%s: %s with headers %v, want %v", sums, p.Method, p.Headers, want)
@@ -143,7 +143,7 @@ func TestPresignEndpoint(t *testing.T) {
 	urls := func(d *Driver) []string {
 		ctx, k := context.Background(), mustKey(t, "a/b")
 		get, err1 := d.PresignGet(ctx, k, backend.PresignGetOptions{}, time.Minute)
-		put, err2 := d.PresignPut(ctx, k, backend.PutOptions{Metadata: map[string]string{"rumbu-visibility": "private"}}, time.Minute)
+		put, err2 := d.PresignPut(ctx, k, backend.PutOptions{Metadata: map[string]string{"rumbufs-visibility": "private"}}, time.Minute)
 		part, err3 := d.PresignPart(ctx, k, "u", 1, time.Minute)
 		if err := errors.Join(err1, err2, err3); err != nil {
 			t.Fatal(err)

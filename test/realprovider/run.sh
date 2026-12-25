@@ -3,10 +3,10 @@
 #
 #   test/realprovider/run.sh [env-file]     (default: spikes/.env.spikes)
 #
-# With RUMBU_COMPAT_LARGE=1, run 1 also sends a 6 GiB file to each provider.
+# With RUMBUFS_COMPAT_LARGE=1, run 1 also sends a 6 GiB file to each provider.
 #
 # The env file defines SPIKE_{AWS,R2}_{ENDPOINT,REGION,BUCKET,ACCESS_KEY,SECRET_KEY}.
-# It is sourced inside a subshell, mapped to RUMBU_COMPAT_*, and never printed.
+# It is sourced inside a subshell, mapped to RUMBUFS_COMPAT_*, and never printed.
 # SPIKE_{AWS,R2}_MIN_{ACCESS_KEY,SECRET_KEY} are optional: a second credential
 # with only the permissions that docs/stores names, for MIN-PERM.
 # This script never prints a credential, an endpoint or a bucket name.
@@ -28,23 +28,23 @@ fi
 (
 	set +u
 	# No set -a: the file's variables stay unexported shell variables, so only
-	# the mapped RUMBU_COMPAT_* values reach go test and the server child.
+	# the mapped RUMBUFS_COMPAT_* values reach go test and the server child.
 	# shellcheck disable=SC1090
 	. "$env_file"
 	set -u
 
 	# Of the suite's own settings, only this one comes from the caller.
-	for v in $(compgen -v RUMBU_COMPAT_ || true); do
-		[ "$v" = RUMBU_COMPAT_LARGE ] || unset "$v"
+	for v in $(compgen -v RUMBUFS_COMPAT_ || true); do
+		[ "$v" = RUMBUFS_COMPAT_LARGE ] || unset "$v"
 	done
 
-	# Map SPIKE_<P>_<F> to RUMBU_COMPAT_<P>_<F>; fail naming the variable only.
+	# Map SPIKE_<P>_<F> to RUMBUFS_COMPAT_<P>_<F>; fail naming the variable only.
 	mapped=()
 	missing=0
 	for p in AWS R2; do
 		for f in ENDPOINT REGION BUCKET ACCESS_KEY SECRET_KEY; do
 			src="SPIKE_${p}_${f}"
-			dst="RUMBU_COMPAT_${p}_${f}"
+			dst="RUMBUFS_COMPAT_${p}_${f}"
 			if [ -z "${!src-}" ]; then
 				echo "run.sh: $src is empty or unset" >&2
 				missing=1
@@ -60,22 +60,22 @@ fi
 		for f in MIN_ACCESS_KEY MIN_SECRET_KEY; do
 			src="SPIKE_${p}_${f}"
 			[ -n "${!src-}" ] || continue
-			export "RUMBU_COMPAT_${p}_${f}=${!src}"
-			mapped+=("RUMBU_COMPAT_${p}_${f}")
+			export "RUMBUFS_COMPAT_${p}_${f}=${!src}"
+			mapped+=("RUMBUFS_COMPAT_${p}_${f}")
 		done
 	done
 	for v in $(compgen -v SPIKE_ || true); do unset "$v"; done
 	# A line of the file that says "export" exported its variable anyway: unset
 	# every name the file defines (names only, never values).
 	for v in $(sed -n 's/^\(export \)\{0,1\}\([A-Za-z_][A-Za-z0-9_]*\)=.*/\2/p' "$env_file"); do
-		case "$v" in PATH | HOME | PWD | SHELL | USER | TMPDIR | RUMBU_COMPAT_*) continue ;; esac
+		case "$v" in PATH | HOME | PWD | SHELL | USER | TMPDIR | RUMBUFS_COMPAT_*) continue ;; esac
 		unset "$v"
 	done
 	[ "$missing" -eq 0 ] || exit 2
 
-	export RUMBU_COMPAT_TARGETS=aws,r2
+	export RUMBUFS_COMPAT_TARGETS=aws,r2
 	run_prefix="rp/$(date -u +%Y-%m-%d)-$(LC_ALL=C od -An -N4 -tx1 /dev/urandom | tr -d ' \n')/"
-	export RUMBU_COMPAT_RUN_PREFIX="$run_prefix"
+	export RUMBUFS_COMPAT_RUN_PREFIX="$run_prefix"
 	echo "run prefix: $run_prefix"
 	echo "CP6 not run: no versioned bucket configured"
 
@@ -92,7 +92,7 @@ fi
 		trap '' INT TERM # a second Ctrl-C must not stop the sweep
 		local status=$rc
 		echo "== sweep"
-		if RUMBU_COMPAT_SWEEP=1 go test -tags compat -count=1 -timeout 50m -run '^TestSweepRunPrefix$' -v ./test/compat/ >"$out/sweep.log" 2>&1; then
+		if RUMBUFS_COMPAT_SWEEP=1 go test -tags compat -count=1 -timeout 50m -run '^TestSweepRunPrefix$' -v ./test/compat/ >"$out/sweep.log" 2>&1; then
 			echo "sweep: ok"
 		else
 			echo "sweep: FAILED"
@@ -140,7 +140,7 @@ fi
 		exit "$status"
 	}
 	# The tests write to a log, so without this a long run looks stuck. It prints
-	# the time and how many requests Rumbu has answered, never a log line.
+	# the time and how many requests RumbuFS has answered, never a log line.
 	alive() {
 		local min=0
 		while sleep 60; do
@@ -160,13 +160,13 @@ fi
 
 	echo "== run 1"
 	limit=45m
-	if [ "${RUMBU_COMPAT_LARGE:-}" = 1 ]; then
+	if [ "${RUMBUFS_COMPAT_LARGE:-}" = 1 ]; then
 		limit=6h
 		echo "   sends 6 GiB to each provider; the count of requests stands still meanwhile"
 	fi
 	alive "$out/server-run1.log" &
 	beat=$!
-	RUMBU_COMPAT_SERVER_LOG="$PWD/$out/server-run1.log" \
+	RUMBUFS_COMPAT_SERVER_LOG="$PWD/$out/server-run1.log" \
 		go test -tags compat -count=1 -timeout "$limit" ./test/compat/... >"$out/run1.log" 2>&1 || {
 		echo "run 1: FAILED"
 		rc=1
@@ -176,7 +176,7 @@ fi
 
 	echo "== run 2 (checksums: when_supported)"
 	rc2=0
-	RUMBU_COMPAT_CHECKSUMS=when_supported RUMBU_COMPAT_SERVER_LOG="$PWD/$out/server-run2.log" \
+	RUMBUFS_COMPAT_CHECKSUMS=when_supported RUMBUFS_COMPAT_SERVER_LOG="$PWD/$out/server-run2.log" \
 		go test -tags compat -count=1 -timeout 30m -run '^TestHTTP$' ./test/compat/ >"$out/run2.log" 2>&1 || {
 		echo "run 2: FAILED"
 		rc=1

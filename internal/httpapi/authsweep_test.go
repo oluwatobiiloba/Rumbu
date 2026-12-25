@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/oluwatobiiloba/rumbu/internal/auth"
+	"github.com/oluwatobiiloba/rumbufs/internal/auth"
 )
 
 // TestEveryKeyRouteRefuses reads the contract, not a list: a route added

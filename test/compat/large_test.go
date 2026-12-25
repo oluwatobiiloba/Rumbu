@@ -28,10 +28,10 @@ func pattern(b []byte, off int64) {
 }
 
 // TestLargeUpload stores a 6 GiB file through presigned part URLs. It is slow
-// and costs traffic, so it runs only with RUMBU_COMPAT_LARGE=1.
+// and costs traffic, so it runs only with RUMBUFS_COMPAT_LARGE=1.
 func TestLargeUpload(t *testing.T) {
-	if os.Getenv("RUMBU_COMPAT_LARGE") != "1" {
-		t.Skip("RUMBU_COMPAT_LARGE is not 1")
+	if os.Getenv("RUMBUFS_COMPAT_LARGE") != "1" {
+		t.Skip("RUMBUFS_COMPAT_LARGE is not 1")
 	}
 	for _, target := range targetList(t) {
 		t.Run(target, func(t *testing.T) {

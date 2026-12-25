@@ -10,9 +10,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/backend/memfake"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend"
+	"github.com/oluwatobiiloba/rumbufs/internal/backend/memfake"
+	"github.com/oluwatobiiloba/rumbufs/internal/key"
 )
 
 const store = "files"
@@ -150,7 +150,7 @@ func TestOmitsReservedAndInvalid(t *testing.T) {
 	}
 	setupFS := func() (*Service, *memfake.Fake, *rec) {
 		s, _, f, r := setup(t)
-		put(f, 1, ".rumbu/probe/x", nfd, "docs/.rumbu/x")
+		put(f, 1, ".rumbufs/probe/x", nfd, "docs/.rumbufs/x")
 		return s, f, r
 	}
 	s, f, r := setupFS()
@@ -169,7 +169,7 @@ func TestOmitsReservedAndInvalid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := names(p); strings.Join(got, ",") != "docs/.rumbu/x" {
+	if got := names(p); strings.Join(got, ",") != "docs/.rumbufs/x" {
 		t.Fatalf("flat = %v", got)
 	}
 	if r.omitted["reserved"] != 1 || r.omitted["invalid"] != 1 {
