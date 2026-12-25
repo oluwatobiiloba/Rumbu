@@ -161,9 +161,10 @@ fi
 	echo "== run 1"
 	limit=45m
 	if [ "${RUMBUFS_COMPAT_LARGE:-}" = 1 ]; then
-		limit=6h
+		limit=14h # an upload token lives for 6 h, and there are two uploads.
 		echo "   sends 6 GiB to each provider; the count of requests stands still meanwhile"
 	fi
+	: >"$out/server-run1.log" # or it would count the requests of an earlier run.
 	alive "$out/server-run1.log" &
 	beat=$!
 	RUMBUFS_COMPAT_SERVER_LOG="$PWD/$out/server-run1.log" \
