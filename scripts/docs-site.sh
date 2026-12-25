@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds the docs site into a new folder: the pages in docs/SUMMARY.md, their
-# diagrams and the API reference. Fails on a broken link. The tools are pinned
-# and fetched once into test/docsite/.cache.
+# diagrams and the API reference. Fails on a broken link. The tools are pinned:
+# mdBook and Mermaid are fetched once into test/docsite/.cache, and Redocly comes
+# from the lockfile in api/ts-check.
 #
 #   scripts/docs-site.sh [folder]   default: dist/site
 #   REF=v0.1.0                      the git ref that links to GitHub use
@@ -15,7 +16,6 @@ REF=${REF:-main}
 MDBOOK=0.5.4
 MERMAID=13.0.0
 MERMAID_SHA256=b53f1c4cf2da9c6c17fc1f09c47e5468a53df95b946bf971de53fcd675e0400f
-REDOCLY=2.88.0
 case "$(uname -s)-$(uname -m)" in
   Linux-x86_64) platform=x86_64-unknown-linux-gnu sum=3f28de05dafca9d0f2eab99c662116b0e37b89b1d96a08f8f430b9eeae958cd7 ;;
   Darwin-arm64) platform=aarch64-apple-darwin sum=03e8a6d8b13a2971e0b3280affd03b388373c1485e26f73407c3a76b0b1838df ;;
@@ -52,7 +52,8 @@ OUT=$(cd "$OUT" && pwd)
 # mdBook copies everything under docs that is not Markdown. These are not on the site.
 rm -rf "$OUT/spikes" "$OUT/archive" "$OUT/handover" "$OUT/superpowers"
 cp "$cache/mermaid-$MERMAID/package/dist/mermaid.min.js" "$OUT/"
+npm --prefix api/ts-check ci --ignore-scripts --no-audit --no-fund
 # inlineBundle: the page then loads nothing from another server.
-npx --yes "@redocly/cli@$REDOCLY" build-docs api/openapi.yaml --config .redocly.yaml --inlineBundle -o "$OUT/api.html"
+api/ts-check/node_modules/.bin/redocly build-docs api/openapi.yaml --config .redocly.yaml --inlineBundle -o "$OUT/api.html"
 go run ./test/docsite . "$OUT" "$REF"
 echo "docs-site: $OUT/index.html"

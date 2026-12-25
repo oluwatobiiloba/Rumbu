@@ -123,7 +123,7 @@ The order matters: signing and the docs site work only in a public repository, a
 4. **A rule for `main`:** pull request required, no force push, no deletion, and these checks: `lint`, `test`, `vuln`, `browser`, `spec`, `spikes`, `image`, `gate`, `compat`, `quickstart`, `docs`, `release-check`, `pinned`, `secrets`.
 5. **A rule for tags `v*`:** only the owner creates them, and nobody moves or deletes them. Release signatures name the tag.
 6. **Actions, General:** approval for the workflows of every outside contributor.
-7. **Pages:** source "GitHub Actions". Then look at Settings, Environments, `github-pages`. If it limits which branches may deploy, add the tag pattern `v*`, or `docs.yml` is refused.
+7. **Pages:** source "GitHub Actions". `docs.yml` publishes by itself once the release has succeeded. It runs from `main`, which the `github-pages` environment allows by default.
 8. **The image:** in the settings of the package `rumbu`, make it public. It does not follow the repository, and GitHub says that a public package cannot be made private again. The alpha images become visible too.
 9. **Tag:** `git tag -s v0.1.0-rc.1 -m v0.1.0-rc.1`, then `git push origin v0.1.0-rc.1`.
 10. **Watch the `release` workflow.** It is the first real run of the signing. If it fails before "Tag the image", nothing with a version name was published: fix it on `main` and use the next number, `rc.2`.
@@ -131,7 +131,7 @@ The order matters: signing and the docs site work only in a public repository, a
 ## Task 10: Soak and release
 
 - [ ] 14 clean nights of every fuzzer from the `rc.1` commit. A fix to code that a fuzzer covers starts its count again.
-- [ ] Whole-branch review, one fix wave.
+- [ ] Whole-branch review, one fix wave. Done early for `phase-4...phase-5` on 2026-12-25 (five findings, all fixed), so that a fix does not restart the nights. Before `v0.1.0`, review only what came after.
 - [ ] `docs/upgrade/0.1.0.md`, the delivery plan's status, and the owner's tag `v0.1.0`.
 
 ## Not in this phase

@@ -9,7 +9,7 @@ design call, listed below.
 | Check | Command |
 | --- | --- |
 | Contract tests (parse, error catalogue vs ADR 0017, public route, scopes, paths) | `go test ./api/...` |
-| Lint (0 errors; 4 operator routes are ignored for `operation-4xx-response`, see `.redocly.lint-ignore.yaml`) | `npx --yes @redocly/cli@2.88.0 lint --config .redocly.yaml api/openapi.yaml` |
+| Lint (0 errors; 4 operator routes are ignored for `operation-4xx-response`, see `.redocly.lint-ignore.yaml`) | `npm --prefix api/ts-check ci`, then `api/ts-check/node_modules/.bin/redocly lint --config .redocly.yaml api/openapi.yaml` |
 | No breaking change since the last release (lists them until `rc.1`, fails from then on) | `go run ./test/specdiff` |
 | Generated TypeScript client compiles | `cd api/ts-check && npm ci && npm run check` |
 
@@ -128,7 +128,7 @@ Where the ADRs are silent, the simplest option was chosen. These are the choices
 21. **One object's access state (owner ruling R36).** `GET /v1/stores/{store}/access/{key}` (`getObjectAccess`) needs `objects:read` and returns the same `access` object as `include=access`, without listing the folder. It obeys the key grammar and prefix limits of `getObject`. This decides what was an open item.
 22. **Other points the owner settled or left:** `/metrics` has no authentication (owner decision R38, 2026-12-09; call 14); abort, parts and `complete` share one upload token where ADR 0012 may mean separate part and `complete` tokens (call 4); `mintUploadToken` issues intake tokens only (R37; call 5). The overview names the presign scope "presign"; the contract maps it to `objects:write`.
 23. **Problem responses** declare `Cache-Control: no-store` (ADR 0017 section 2); `getObject` declares `Content-Type` and `Content-Length`.
-24. **`@redocly/cli`** is pinned at the top level only; npx fetches its transitive dependencies unpinned in CI. Accepted risk.
+24. **`@redocly/cli`** and everything it needs are pinned with checksums in `api/ts-check/package-lock.json` (2026-12-25). Before, only the top level was pinned, which was an accepted risk.
 
 ## alpha.2 contract additions
 
