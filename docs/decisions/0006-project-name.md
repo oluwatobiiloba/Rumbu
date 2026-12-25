@@ -15,13 +15,16 @@ The plan's Task 0, Step 1 asks the owner to check availability before anything i
 
 ## Name-check results
 
-Only one check was recorded as done when this was written; the third row was added on 2026-12-24:
+Only one check was recorded as done when this was written. The later rows carry their dates:
 
 | Check | Result |
 | --- | --- |
 | GitHub repo `rumbu` under the owner's account | Done. The owner created `oluwatobiiloba/Rumbu` (private). The owner supplied the repo, not a checklist of results. |
-| `ghcr.io/<login>/rumbu`, the npm scope `@rumbu`, same-named software, USPTO and EUIPO trademarks | **Not recorded.** No result exists in the repo or the project ledger. This ADR does not claim any of them is free. |
-| npm and PyPI `rumbu`, Docker Hub `rumbu`, domains (2026-12-24) | npm and PyPI have no package of that name. Docker Hub has an account named `rumbu`; whose it is was not checked. `rumbu.com` and `rumbu.io` are registered. |
+| Trademark registers (USPTO, EUIPO, WIPO, Nigeria) | **Not checked.** On 2026-12-25 the registers could not be read by a script, and a web search found no mark of that name. That is not evidence that the name is free: a person has to search them. |
+| The npm scope `@rumbu` | **Not recorded.** |
+| `ghcr.io/oluwatobiiloba/rumbu` | Ours. It holds the images of the alpha releases. |
+| Same-named software (2026-12-25) | **One live product:** [rumbu.io](https://rumbu.io) is an online platform of another company, where people practise running a business. It is not a file service. On GitHub at least nine other small repositories have the name, all without stars. pkg.go.dev and crates.io have none. |
+| npm and PyPI `rumbu`, Docker Hub `rumbu`, domains (2026-12-24) | npm and PyPI have no package of that name. Docker Hub has an account named `rumbu`, with no public image. It is not ours (owner, 2026-12-25), and the README says so. `rumbu.com` and `rumbu.io` are registered by others; `rumbu.com` shows an empty page. |
 
 The ledger treated the name as confirmed because the owner created the repo (ruling R3, with R11 recording that the remaining checks are owner items). Those checks are on the Task 18 veto list. If one fails, the cost is a rename before v0.1, while no external user exists.
 
@@ -37,5 +40,5 @@ The project is named **Rumbu**. The following are permanent formats from v0.1:
 ## Consequences
 
 - A rename after v0.1 would orphan existing objects (their `rumbu-*` metadata would stop being read) and break every deployment's environment. The remaining checks must therefore finish before v0.1.
-- Owner to-do: run and record the unrecorded checks above, then replace the "Not recorded" row with the results. Due before `rc.1` (Phase 5 plan, Task 9).
+- Owner to-do: search the trademark registers, record the results above, and decide with rumbu.io in mind. Due before the repository becomes public (R231; Phase 5 plan, Task 9).
 - Reserved key prefix `.rumbu/` ([ADR 0008](0008-key-grammar.md)) and the problem-type namespace use the same name.

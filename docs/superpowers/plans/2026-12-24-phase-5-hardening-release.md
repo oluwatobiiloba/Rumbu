@@ -10,7 +10,7 @@
 3. A canary secret never reaches a log or an error body.
 4. A fresh machine reaches a first upload in five minutes from the docs alone.
 
-**Owner rulings, approved with the phase plan on 2026-12-24:** R216 (v0.1 ships without B2), R217 (public at `rc.1`; commit addresses stay), R218 (U11, U12 and U14 accepted for v0.1), R219 (API-key rate limits stay the proxy's job), R220 (the problem `type` is permanent), R221 (14 new fuzz nights), R222 (mdBook on GitHub Pages).
+**Owner rulings, approved with the phase plan on 2026-12-24:** R216 (v0.1 ships without B2), R217 (public at `rc.1`, moved forward by R231; commit addresses stay), R218 (U11, U12 and U14 accepted for v0.1), R219 (API-key rate limits stay the proxy's job), R220 (the problem `type` is permanent), R221 (14 new fuzz nights), R222 (mdBook on GitHub Pages).
 
 ## Context
 
@@ -108,25 +108,27 @@ Everything in the earlier plans' Global Constraints still holds. Additions:
 
 ## Task 9: Public, and `rc.1`
 
-- [ ] gitleaks over the full history, and a scan of everything else that becomes visible: the internal docs, the logs of every past Actions run, and the text of the pull requests and releases. Done once on 2026-12-25 and clean (114 runs, 27 pull requests, 3 releases); repeat at the release commit.
-- [ ] The owner checks trademarks and decides on the name (ADR 0006).
+- [ ] gitleaks over the full history, and a scan of everything else that becomes visible: the internal docs, the logs of every past Actions run, and the text of the pull requests and releases. Done once on 2026-12-25 and clean (114 runs, 27 pull requests, 3 releases); repeat right before going public.
+- [ ] The owner checks trademarks and decides on the name (ADR 0006). First look on 2026-12-25: another company runs a live product called Rumbu at rumbu.io, and the registers still need a person.
 - [ ] The owner works through the steps below and tags `v0.1.0-rc.1`.
 - [ ] From the public release, on a machine that never built Rumbu: [verify a binary and the image](../../verify-a-release.md), then `PUBLISHED=1 bash test/readme/run.sh`.
 
 ### Going public, in this order
 
-The order matters: signing and the docs site work only in a public repository, and the README pulls the image without a login.
+The repository becomes public first, and `beta.1` and `rc.1` follow (R231). The order matters: signing and the docs site work only in a public repository, and the README pulls the image without a login.
 
-1. **`main` is ready.** Phase 5 is merged, CI is green, and `README.md` and `docs/quickstart.md` name `0.1.0-rc.1`.
-2. **Make the repository public:** Settings, General, Danger Zone. The logs of all past Actions runs become visible with it.
+1. **Ready:** the name is decided (ADR 0006), the storage tests on AWS and R2 are done and their results committed, and the two scans at the top of this task are repeated and clean.
+2. **Make the repository public:** Settings, General, Danger Zone. The logs of all past Actions runs become visible with it. Until step 8 visitors see `main` without a README, so go on the same day.
 3. **Private vulnerability reporting:** Settings, Security. `SECURITY.md` sends people there, so turn it on at once.
-4. **A rule for `main`:** pull request required, no force push, no deletion, and these checks: `lint`, `test`, `vuln`, `browser`, `spec`, `spikes`, `image`, `gate`, `compat`, `quickstart`, `docs`, `release-check`, `pinned`, `secrets`.
-5. **A rule for tags `v*`:** only the owner creates them, and nobody moves or deletes them. Release signatures name the tag.
-6. **Actions, General:** approval for the workflows of every outside contributor.
-7. **Pages:** source "GitHub Actions". `docs.yml` publishes by itself once the release has succeeded. It runs from `main`, which the `github-pages` environment allows by default.
-8. **The image:** in the settings of the package `rumbu`, make it public. It does not follow the repository, and GitHub says that a public package cannot be made private again. The alpha images become visible too.
-9. **Tag:** `git tag -s v0.1.0-rc.1 -m v0.1.0-rc.1`, then `git push origin v0.1.0-rc.1`.
-10. **Watch the `release` workflow.** It is the first real run of the signing. If it fails before "Tag the image", nothing with a version name was published: fix it on `main` and use the next number, `rc.2`.
+4. **Actions, General:** approval for the workflows of every outside contributor.
+5. **A rule for `main`:** pull request required, no force push, no deletion, and these checks: `lint`, `test`, `vuln`, `browser`, `spec`, `spikes`, `image`, `gate`, `compat`, `quickstart`, `release-check`, `pinned`, `secrets`. Leave `docs` out for now: the branch `phase-4` has no such job, and would wait for it forever.
+6. **A rule for tags `v*`:** only the owner creates them, and nobody moves or deletes them. Release signatures name the tag.
+7. **`beta.1`:** run the checks of pull request 27 again. When they are green, merge it with a merge commit, as before, and tag `v0.1.0-beta.1` on `main`.
+8. **Phase 5:** open the pull request for `phase-5`, and merge it the same way when its checks are green. Then add `docs` to the rule for `main`. `README.md` and `docs/quickstart.md` name `0.1.0-rc.1`, which exists after step 11.
+9. **Pages:** source "GitHub Actions". `docs.yml` publishes by itself once the release has succeeded. It runs from `main`, which the `github-pages` environment allows by default.
+10. **The image:** in the settings of the package `rumbu`, make it public. It does not follow the repository, and GitHub says that a public package cannot be made private again. The alpha images become visible too.
+11. **Tag:** `git tag -s v0.1.0-rc.1 -m v0.1.0-rc.1`, then `git push origin v0.1.0-rc.1`.
+12. **Watch the `release` workflow.** It is the first real run of the signing. If it fails before "Tag the image", nothing with a version name was published: fix it on `main` and use the next number, `rc.2`.
 
 ## Task 10: Soak and release
 

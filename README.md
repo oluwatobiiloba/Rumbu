@@ -60,6 +60,8 @@ curl -fsS "http://127.0.0.1:8080$LINK"
 
 Remove it all with `docker rm -f rumbu rumbu-s3 && docker network rm rumbu`.
 
+The official image is only on GitHub's registry, `ghcr.io/oluwatobiiloba/rumbu`. The Docker Hub account `rumbu` is not ours.
+
 **Next:** the [quickstart](docs/quickstart.md) does the same with your own bucket and also publishes a file and takes an upload from someone without a key. The [store guides](docs/stores/README.md) say how to set up AWS, R2, Garage and SeaweedFS, with the smallest permissions.
 
 ## What it does not do

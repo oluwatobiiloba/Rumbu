@@ -22,6 +22,8 @@ On macOS, use `shasum -a 256` in place of `sha256sum`. The second command prints
 
 ## The image
 
+The only official image is `ghcr.io/oluwatobiiloba/rumbu`. The Docker Hub account `rumbu` is not ours.
+
 ```sh
 gh attestation verify "oci://ghcr.io/oluwatobiiloba/rumbu:$VERSION" --repo oluwatobiiloba/Rumbu \
   --signer-workflow oluwatobiiloba/Rumbu/.github/workflows/release.yml \
