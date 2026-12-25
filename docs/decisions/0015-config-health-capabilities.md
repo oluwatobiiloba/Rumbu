@@ -42,7 +42,7 @@ Phase 1 carries a property test: for generated valid names the mapping round-tri
 - A `${VAR}` naming an unset variable refuses startup (design call). There is no `${VAR:-default}` form (design call).
 - `*_FILE` reads a secret from a file (overview). Setting both a value and its `_FILE` refuses startup (design call).
 - An unknown key, in YAML or env, refuses startup, with the key named in the error.
-- **Amended 2026-12-25 (R229).** An error repeats a refused value only when it has at most 16 bytes, and otherwise gives its length. A value from `${VAR}` is shown as `${VAR}`.
+- **Amended 2026-12-25 (R229).** An error or a warning repeats a value only when it has at most 16 bytes, and otherwise gives its length. A value from `${VAR}` is shown as `${VAR}`.
 
 ### 3. Development mode
 

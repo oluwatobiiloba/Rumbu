@@ -74,23 +74,31 @@ func validVarName(n string) bool {
 // quoted matches a string as %q prints it.
 var quoted = regexp.MustCompile(`"(?:[^"\\]|\\.)*"`)
 
-// gotValue matches the value a refused setting had, as every error names it.
+// gotValue matches the value of a setting, as every error and warning names it.
 var gotValue = regexp.MustCompile(`got ` + quoted.String())
 
-// maxShown is the longest value an error repeats, enough to see a typing
+// maxShown is the longest value a message repeats, enough to see a typing
 // error. The shortest secret Rumbu takes for itself has 44 characters, an S3
 // secret about 40.
 const maxShown = 16
 
-// hideExpanded returns err with every value that came from a ${NAME} reference
-// shown as the reference, and a refused value of more than maxShown bytes as
-// its length. The setting may be the wrong place for a secret, and the error
-// goes to the log.
+// hideExpanded is safeText for an error.
 func hideExpanded(err error, used map[string]string) error {
 	if err == nil {
 		return nil
 	}
-	msg := gotValue.ReplaceAllStringFunc(hideValues(err.Error(), used), func(s string) string {
+	if msg := safeText(err.Error(), used); msg != err.Error() {
+		return errors.New(msg)
+	}
+	return err
+}
+
+// safeText returns an error or a warning with every value that came from a
+// ${NAME} reference shown as the reference, and a value of more than maxShown
+// bytes as its length. The setting may be the wrong place for a secret, and the
+// text goes to the log. A message that repeats a setting must write got %q.
+func safeText(msg string, used map[string]string) string {
+	return gotValue.ReplaceAllStringFunc(hideValues(msg, used), func(s string) string {
 		v, uerr := strconv.Unquote(strings.TrimPrefix(s, "got "))
 		if uerr != nil {
 			return "got another value"
@@ -104,14 +112,10 @@ func hideExpanded(err error, used map[string]string) error {
 		}
 		return fmt.Sprintf("got a value of %d bytes", len(v))
 	})
-	if msg != err.Error() {
-		return errors.New(msg)
-	}
-	return err
 }
 
-// hideValues is hideExpanded for a message. Messages quote every value they
-// show, so only the quoted parts are searched.
+// hideValues puts the references back. Messages quote every value they show, so
+// only the quoted parts are searched.
 func hideValues(msg string, used map[string]string) string {
 	names := slices.Collect(maps.Keys(used))
 	// The longest value first: a short one may be part of it.

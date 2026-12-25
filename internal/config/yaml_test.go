@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io/fs"
 	"net/netip"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -576,5 +577,58 @@ func TestLongValuesNotShown(t *testing.T) {
 	digits := strings.Repeat("9", 40)
 	if _, _, err := loadYAMLCfg(t, "stores:\n  docs:\n    rules:\n      - max_bytes: "+digits+"\n"); err == nil || strings.Contains(err.Error(), digits) {
 		t.Errorf("a long number: %v", err)
+	}
+}
+
+// TestMisplacedSecretsNotShown: a secret in the wrong setting may be accepted
+// there, or be taken for a file name. Neither an error nor a warning repeats it.
+func TestMisplacedSecretsNotShown(t *testing.T) {
+	key := strings.Repeat("Qk9HVVM", 6) + "A=" // 44 characters, as 32 bytes in base64
+	valid := append(prodEnv(), "RUMBU_API_KEYS__FILES__HASH=aaaaaaaaaaaa:sha256:"+strings.Repeat("0", 64),
+		"RUMBU_API_KEYS__FILES__SCOPES=objects:read", "RUMBU_API_KEYS__FILES__PREFIXES=*")
+	if _, _, err := load(t, valid...); err != nil {
+		t.Fatal(err)
+	}
+	loaded := 0
+	for _, secret := range []string{
+		"wJalrXUtnFEMIK7MDENGbPxRfiCYEXAMPLEKEYab",    // an S3 secret
+		"/JalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKE/",    // one that looks like a path
+		"rmb_planted00001_" + strings.Repeat("x", 43), // an API key
+		key, "k1:" + key, "k1:" + key + ",k2:" + key,
+	} {
+		for _, f := range fieldList {
+			for _, suffix := range []string{"", "_FILE"} {
+				if suffix != "" && !f.file {
+					continue
+				}
+				name := envPrefix + strings.Replace(f.tmpl, "<NAME>", "FILES", 1)
+				var env []string
+				for _, kv := range valid {
+					if !strings.HasPrefix(kv, name+"=") {
+						env = append(env, kv)
+					}
+				}
+				_, warns, err := Load(Sources{Environ: append(env, name+suffix+"="+secret), ReadFile: os.ReadFile})
+				out := strings.Join(warns, "\n")
+				if err != nil {
+					out += err.Error()
+				} else {
+					loaded++
+				}
+				for part := range strings.SplitSeq(secret, ",") {
+					if strings.Contains(out, part) || strings.Contains(out, strings.TrimPrefix(part, "k1:")) {
+						t.Errorf("%s%s shows it: %s", name, suffix, out)
+						break
+					}
+				}
+			}
+		}
+	}
+	const planted = "wJalrXUtnFEMIK7MDENGbPxRfiCYEXAMPLEKEYab"
+	if _, _, err := Load(Sources{Environ: append(valid, "RUMBU_CONFIG="+planted), ReadFile: os.ReadFile}); err == nil || strings.Contains(err.Error(), planted) || !strings.Contains(err.Error(), "no such file") {
+		t.Errorf("RUMBU_CONFIG: %v", err)
+	}
+	if loaded < 10 {
+		t.Errorf("only %d of these configurations loaded", loaded)
 	}
 }

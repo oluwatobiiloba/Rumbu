@@ -454,6 +454,9 @@ func setLevel(dst *slog.Level, v string) error {
 
 func setAddr(dst *string, v string) error {
 	_, port, err := net.SplitHostPort(v)
+	if err == nil && port != "" {
+		_, err = net.LookupPort("tcp", port) // else k1:<signing key> is an address
+	}
 	if err != nil || port == "" {
 		return fmt.Errorf("must be host:port, got %q", v)
 	}

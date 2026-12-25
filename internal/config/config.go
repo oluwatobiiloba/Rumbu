@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/netip"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -234,13 +235,13 @@ func Load(s Sources) (_ *Config, warned []string, loadErr error) {
 		}
 	}
 	// RUMBU_CONFIG names the file; it is not a setting.
-	cfgPath := s.ConfigFile
+	cfgPath, cfgName := s.ConfigFile, "the config file "+strconv.Quote(s.ConfigFile)
 	if v, ok := vars["RUMBU_CONFIG"]; ok {
 		if v == "" {
 			return nil, nil, errors.New("RUMBU_CONFIG: must not be empty")
 		}
 		if cfgPath == "" {
-			cfgPath = v
+			cfgPath, cfgName = v, "the file that RUMBU_CONFIG names"
 		}
 		delete(vars, "RUMBU_CONFIG")
 	}
@@ -254,7 +255,7 @@ func Load(s Sources) (_ *Config, warned []string, loadErr error) {
 	defer func() {
 		loadErr = hideExpanded(loadErr, used)
 		for i, w := range warned {
-			warned[i] = hideValues(w, used)
+			warned[i] = safeText(w, used)
 		}
 	}()
 	var yitems []yamlItem
@@ -262,7 +263,7 @@ func Load(s Sources) (_ *Config, warned []string, loadErr error) {
 	if cfgPath != "" {
 		data, err := s.ReadFile(cfgPath)
 		if err != nil {
-			return nil, nil, fmt.Errorf("cannot read the config file: %w", err)
+			return nil, nil, fmt.Errorf("cannot read %s: %w", cfgName, withoutPath(err))
 		}
 		yitems, yrules, err = parseYAML(data, func(n string) (string, bool) {
 			v, ok := all[n]
@@ -308,11 +309,7 @@ func Load(s Sources) (_ *Config, warned []string, loadErr error) {
 	readSecret := func(path string) (string, error) {
 		b, err := s.ReadFile(path)
 		if err != nil {
-			var pe *fs.PathError
-			if errors.As(err, &pe) { // quoted, so that hideExpanded sees the path.
-				return "", fmt.Errorf("cannot read file %q: %w", pe.Path, pe.Err)
-			}
-			return "", fmt.Errorf("cannot read file: %w", err)
+			return "", fmt.Errorf("cannot read the file: %w, got %q", withoutPath(err), path)
 		}
 		return strings.TrimSuffix(string(b), "\n"), nil
 	}
@@ -527,13 +524,23 @@ func (l *loader) buildAPIKeys() ([]string, error) {
 		for i, pf := range e.Prefixes {
 			if !strings.HasSuffix(pf, "/") {
 				warnings = append(warnings, fmt.Sprintf(
-					"%s element %d has no trailing /; a prefix is a byte prefix, so %q also matches keys such as %q",
-					ref("PREFIXES"), i+1, pf, pf+"x"))
+					`%s element %d has no trailing /, got %q; a prefix is a byte prefix, so "a" also matches "ab"`,
+					ref("PREFIXES"), i+1, pf))
 			}
 		}
 		c.APIKeys[n] = e
 	}
 	return warnings, nil
+}
+
+// withoutPath returns why a file could not be read. A path is a value of the
+// configuration, and someone may have put a secret in its place.
+func withoutPath(err error) error {
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		return pe.Err
+	}
+	return err
 }
 
 // loopback reports whether the listen address names a loopback host. An
