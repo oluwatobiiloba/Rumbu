@@ -53,7 +53,7 @@ Each target named in `RUMBUFS_COMPAT_TARGETS` needs `RUMBUFS_COMPAT_<TARGET>_{EN
 - `RUMBUFS_COMPAT_RUN_PREFIX` puts every key the new cases write under one prefix, which suits a shared bucket. It must look like `rp/<run>/`, and the suite refuses to start without it for every target except garage and seaweedfs. The backendtest conformance cases keep their own `betest-` prefix.
 - `RUMBUFS_COMPAT_SERVER_LOG` is a file that also receives the server's log from the HTTP cases. The cases read the same output from memory whether or not it is set, and a passing run never prints it.
 
-- `RUMBUFS_COMPAT_LARGE=1` adds `HTTP-MULTIPART-6G`. It needs over 6 GiB free on the store, sends 6 GiB to each target, and needs a longer limit: add `-timeout 14h`, as `test/realprovider/run.sh` does. On 2026-12-25 the upload took 2 h 7 min to AWS and 1 h to R2, on a home line. To run it alone, add `-run '^TestLargeUpload$'`.
+- `RUMBUFS_COMPAT_LARGE=1` adds `HTTP-MULTIPART-6G`. It needs over 6 GiB free on the store, sends 6 GiB to each target, and needs a longer limit: add `-timeout 14h`, as `test/realprovider/run.sh` does. It passed on both at `eae6efe` on 2026-12-25 (`history/2026-12-25-aws-2.json` and `-r2-2.json`), where the upload took 2 h 7 min to AWS and 1 h to R2 on a home line. The matrix shows the case only when the last run included it. To run it alone, add `-run '^TestLargeUpload$'`.
 - `RUMBUFS_COMPAT_<TARGET>_MIN_{ACCESS_KEY,SECRET_KEY}` is a second credential with only the permissions that the [store guides](../stores/README.md#the-smallest-permissions) name. `MIN-PERM` uses it. `test/backends/setup.sh` makes one for garage and seaweedfs.
 
 ## The browser test
