@@ -88,6 +88,7 @@ fi
 		# Whatever happened above, sweep the run prefix, build the matrix, then
 		# check that no value leaked. The sweep refuses an unsafe prefix itself.
 		trap - EXIT
+		quiet
 		trap '' INT TERM # a second Ctrl-C must not stop the sweep
 		local status=$rc
 		echo "== sweep"
@@ -138,6 +139,20 @@ fi
 		echo "exit status: $status"
 		exit "$status"
 	}
+	# The tests write to a log, so without this a long run looks stuck. It prints
+	# the time and how many requests Rumbu has answered, never a log line.
+	alive() {
+		local min=0
+		while sleep 60; do
+			min=$((min + 1))
+			echo "   still running after $min min, $(grep -c '"msg":"request"' "$1" 2>/dev/null || true) requests so far"
+		done
+	}
+	beat=
+	quiet() {
+		[ -z "$beat" ] || kill "$beat" 2>/dev/null || true
+		beat=
+	}
 	trap finish EXIT
 	# finish reports rc, so a run that was stopped must set it.
 	trap 'rc=130; exit 130' INT
@@ -145,12 +160,18 @@ fi
 
 	echo "== run 1"
 	limit=45m
-	[ "${RUMBU_COMPAT_LARGE:-}" != 1 ] || limit=6h
+	if [ "${RUMBU_COMPAT_LARGE:-}" = 1 ]; then
+		limit=6h
+		echo "   sends 6 GiB to each provider; the count of requests stands still meanwhile"
+	fi
+	alive "$out/server-run1.log" &
+	beat=$!
 	RUMBU_COMPAT_SERVER_LOG="$PWD/$out/server-run1.log" \
 		go test -tags compat -count=1 -timeout "$limit" ./test/compat/... >"$out/run1.log" 2>&1 || {
 		echo "run 1: FAILED"
 		rc=1
 	}
+	quiet
 	[ "$rc" -ne 0 ] || echo "run 1: ok"
 
 	echo "== run 2 (checksums: when_supported)"
