@@ -162,18 +162,22 @@ func (s *s3wire) bucket(w http.ResponseWriter, r *http.Request, q url.Values) {
 			s.refuse(w, err)
 			return
 		}
+		if q.Get("encoding-type") != "url" {
+			s.t.Error("s3wire: a listing without encoding-type=url")
+		}
 		out := struct {
 			XMLName               xml.Name `xml:"ListBucketResult"`
+			EncodingType          string
 			IsTruncated           bool
 			NextContinuationToken string `xml:",omitempty"`
 			Contents              []wireObject
 			CommonPrefixes        []wirePrefix
-		}{IsTruncated: page.Truncated, NextContinuationToken: page.NextToken}
+		}{EncodingType: "url", IsTruncated: page.Truncated, NextContinuationToken: page.NextToken}
 		for _, o := range page.Objects {
-			out.Contents = append(out.Contents, wireObject{o.Key, o.ETag, stamp(o.LastModified), o.Size})
+			out.Contents = append(out.Contents, wireObject{url.QueryEscape(o.Key), o.ETag, stamp(o.LastModified), o.Size})
 		}
 		for _, f := range page.Prefixes {
-			out.CommonPrefixes = append(out.CommonPrefixes, wirePrefix{f})
+			out.CommonPrefixes = append(out.CommonPrefixes, wirePrefix{url.QueryEscape(f)})
 		}
 		s.xml(w, out)
 	}

@@ -334,7 +334,7 @@ Section 11 covers alpha.1, so this section follows it. Each alpha.2 mitigation m
 
 **U8 (versioned buckets).** CP6 is not run unless a versioned bucket is configured; unsupported in the guide.
 
-**Known limitation (listing, Garage, AWS, R2).** One key with a control byte (0x1f or 0x7f), written outside RumbuFS, makes ListObjectsV2 XML unparseable on Garage, AWS and R2 (`LC-CTRLKEY`, alpha.2 compat run), so that folder answers an error through RumbuFS. SeaweedFS lists such keys and RumbuFS omits them. Sending `EncodingType=url` would fix it and needs the owner's decision (ADR 0014 s5). Impact is availability of one folder, not disclosure.
+**Names that XML cannot carry (listing).** Until 2026-12-25 one such name made a store's whole answer unreadable on Garage, AWS and R2: the folder's listing failed, and with an open upload of that name the sweeper could not list any upload of the bucket. Other tools can write such names with a control character. RumbuFS's own grammar accepts two characters of this kind, U+FFFE and U+FFFF, so a caller with a write scope could do it too. Impact was availability, not disclosure. Fixed by asking for encoded names (ADR 0014 s5, R235); proved by `s3.TestListNames` and `s3.TestListMultipartUploadsPaging`, and on all four stores by `LC-CTRLKEY`, `LC-URLENC` and `LC-UPLOADS`.
 
 ## 13. alpha.3 evidence
 

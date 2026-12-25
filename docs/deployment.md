@@ -34,7 +34,7 @@ Also:
 - **`Idempotency-Key` has no effect yet** (R82). RumbuFS accepts the header on the POST routes and ignores it, so a repeated request runs again. A repeated `createObject` makes a second object under a new key. A repeated batch delete is safe, and so is a move whose delete failed. A move that had finished answers `404 not_found`, because the source is gone.
 - **There is no locking.** On aws, r2 and seaweedfs a write that lost a race is `409 write_conflict`. On the other stores the last writer wins ([conditional writes](#conditional-writes)).
 - **Files over 5 GiB** can be stored and read, but not copied or moved, and their access and headers cannot be changed afterwards (`501 requires_index`).
-- **Listings:** see [Listing](#listing) for R2 and for keys with control characters.
+- **Listings:** see [Listing](#listing) for R2 and for files that RumbuFS leaves out.
 
 ## Configuration
 
@@ -221,7 +221,7 @@ public          refused      pii needs a generated key
 - The default listing returns each key once, in the provider's order, not global byte order. Follow `next_cursor` until it is absent, because a page can be short and still have more. `sort=name` gives byte order, and is capped at 10,000 entries per folder.
 - **R2 listings may be incomplete or out of order** for keys that differ only by Unicode normalisation, or that are in the `a-`, `a0`, `a` class of names (ADR 0014 section 1). Do not rely on an R2 listing to find every key, for example in a cleanup.
 - A listing that hits a guard (a repeated provider token, a truncated page with no token, more than 10 provider calls, or 20 in sorted mode) answers `503 backend_unavailable` and logs a WARN. It never ends silently.
-- **Control bytes on Garage, AWS and R2 (known limitation).** On Garage, AWS and R2 (`LC-CTRLKEY`), one key that holds the byte 0x1f or 0x7f, written outside RumbuFS, makes the listing XML unparseable, so that folder answers an error through RumbuFS. SeaweedFS lists such keys, and RumbuFS omits them. The fix needs the owner's decision (ADR 0014 section 5). Until then, keep control bytes out of keys written to a shared Garage, AWS or R2 bucket.
+- **Files that RumbuFS cannot address are left out.** Another program can write names that RumbuFS does not accept, for example with a control character in them. A listing leaves them out and counts them in `rumbufs_list_omitted_keys_total`; the other files of the folder are listed. RumbuFS asks the store for encoded names (`encoding-type=url`), because XML cannot carry every name. All four stores do this (`LC-CTRLKEY`, `LC-URLENC`).
 
 ## TLS
 
@@ -300,7 +300,7 @@ RumbuFS removes them itself: the sweeper lists the open multipart uploads of eve
 - **What it leaves alone:** finished objects, uploads younger than the age, uploads the store lists without a date, and uploads whose key RumbuFS does not accept. A single presigned PUT that was never completed is a finished object, `private`, and stays (R178).
 - **What you see:** each abort is an `upload.abort` audit line by `system`/`sweeper`. The metric `rumbufs_sweeper_uploads_total` counts by store and result (`aborted`, `failed`, `skipped`). A sweep that fails logs a WARN `multipart sweep did not finish cleanly`. After 5 failed aborts in a row it stops, and the next sweep passes over those uploads and goes on behind them, up to 5 more at a time. When a sweep has reached the end, all of them are tried again (R210).
 - **Permissions:** on AWS the credential needs `s3:ListBucketMultipartUploads` on the bucket and `s3:AbortMultipartUpload` on its objects. Without them every sweep logs that WARN.
-- **Keys with control characters.** An open upload whose key holds a control character, started by another tool, can make the store's list of uploads unreadable. Listing objects has the same known limit on Garage, AWS and R2 ([ADR 0014](decisions/0014-listing.md), section 5); for uploads it has not been tested on a real store. Every sweep then logs that WARN and removes nothing until you abort that upload with another tool. Keep a lifecycle rule as well if other tools write such keys.
+- **Uploads with a name that RumbuFS does not accept,** for example with a control character in it, started by another tool: the sweeper passes over them and counts them as `skipped`. They do not hold up the others. Keep a lifecycle rule as well if other tools write such names.
 - **Replicas** each sweep on their own. An upload that another replica aborted first is not an error.
 - With the sweeper off, add a bucket lifecycle rule with `AbortIncompleteMultipartUpload` set to 2 to 7 days. A shorter rule can end a direct upload whose token is still valid.
 

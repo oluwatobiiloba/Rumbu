@@ -35,5 +35,4 @@ Garage serves plain HTTP. Put TLS in front of its S3 port: outside dev mode Rumb
 - **The last writer wins.** Garage ignores the conditions that RumbuFS sends with a write. If two clients write the same key at the same moment, one of them loses without an error.
 - **Presigned uploads go in parts.** A single presigned upload is `501 capability_not_supported`, because its URL would take a second upload as well. Use the [upload in parts](../uploads-and-downloads.md#in-parts); one part is enough for a small file.
 - **Shorter keys.** In our runs Garage stored keys of up to 479 bytes.
-- **A key with a control character in it,** written by another tool, breaks the listing of its folder ([details](../deployment.md#listing)).
 - **An internal address.** If browsers use presigned URLs and reach Garage under another name, set [`presign_endpoint`](../deployment.md#presigned-urls).

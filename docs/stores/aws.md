@@ -56,5 +56,4 @@ stores:
 ## Good to know
 
 - Keys can be up to 1,024 bytes.
-- **A key with a control character in it,** written by another tool, breaks the listing of its folder ([details](../deployment.md#listing)).
 - For uploads and downloads straight from a web page, the bucket needs a [CORS rule](../deployment.md#browsers-on-another-origin).

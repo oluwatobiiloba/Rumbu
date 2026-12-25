@@ -1,6 +1,7 @@
 package s3
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awss3 "github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
 	"github.com/oluwatobiiloba/rumbu/internal/key"
@@ -42,9 +44,10 @@ func (d *Driver) ListParts(ctx context.Context, k key.Key, uploadID string, o ba
 }
 
 // uploadCursor is the content of a ListMultipartUploads token: S3 pages by a
-// key and an upload ID together.
+// key and an upload ID together. Key is bytes because another program's key
+// need not be UTF-8, and a JSON string would change it.
 type uploadCursor struct {
-	Key string `json:"k"`
+	Key []byte `json:"k"`
 	ID  string `json:"u"`
 }
 
@@ -59,7 +62,7 @@ func (c uploadCursor) encode() (string, error) {
 func decodeUploadCursor(token string) (uploadCursor, bool) {
 	var c uploadCursor
 	b, err := base64.RawURLEncoding.DecodeString(token)
-	if err != nil || json.Unmarshal(b, &c) != nil || c.Key == "" {
+	if err != nil || json.Unmarshal(b, &c) != nil || len(c.Key) == 0 {
 		return uploadCursor{}, false
 	}
 	return c, true
@@ -70,14 +73,14 @@ func decodeUploadCursor(token string) (uploadCursor, bool) {
 // a circle are not noticed here, so a caller limits its pages.
 func (d *Driver) ListMultipartUploads(ctx context.Context, o backend.ListUploadsOptions) (backend.UploadPage, error) {
 	const op = "ListMultipartUploads"
-	in := &awss3.ListMultipartUploadsInput{Bucket: d.bkt()}
+	in := &awss3.ListMultipartUploadsInput{Bucket: d.bkt(), EncodingType: types.EncodingTypeUrl}
 	var from uploadCursor
 	if o.Token != "" {
 		var ok bool
 		if from, ok = decodeUploadCursor(o.Token); !ok {
 			return backend.UploadPage{}, &backend.Error{Op: op, Kind: backend.ErrInvalidToken}
 		}
-		in.KeyMarker, in.UploadIdMarker = aws.String(from.Key), optStr(from.ID)
+		in.KeyMarker, in.UploadIdMarker = aws.String(string(from.Key)), optStr(from.ID)
 	}
 	if o.Max > 0 {
 		in.MaxUploads = aws.Int32(o.Max)
@@ -87,21 +90,25 @@ func (d *Driver) ListMultipartUploads(ctx context.Context, o backend.ListUploads
 		return backend.UploadPage{}, mapError(op, err)
 	}
 	page := backend.UploadPage{Truncated: aws.ToBool(out.IsTruncated)}
+	n := namesOf(out.EncodingType)
 	for _, u := range out.Uploads {
 		page.Uploads = append(page.Uploads, backend.Upload{
-			Key:       aws.ToString(u.Key),
+			Key:       n.get(u.Key),
 			ID:        aws.ToString(u.UploadId),
 			Initiated: aws.ToTime(u.Initiated),
 		})
 	}
+	next := uploadCursor{Key: []byte(n.get(out.NextKeyMarker)), ID: aws.ToString(out.NextUploadIdMarker)}
+	if err := n.err(op); err != nil {
+		return backend.UploadPage{}, err
+	}
 	if !page.Truncated {
 		return page, nil
 	}
-	next := uploadCursor{Key: aws.ToString(out.NextKeyMarker), ID: aws.ToString(out.NextUploadIdMarker)}
-	if n := len(page.Uploads); next.Key == "" && n > 0 { // the store left the marker out
-		next = uploadCursor{Key: page.Uploads[n-1].Key, ID: page.Uploads[n-1].ID}
+	if last := len(page.Uploads) - 1; len(next.Key) == 0 && last >= 0 { // the store left the marker out
+		next = uploadCursor{Key: []byte(page.Uploads[last].Key), ID: page.Uploads[last].ID}
 	}
-	if next.Key == "" || next == from {
+	if len(next.Key) == 0 || bytes.Equal(next.Key, from.Key) && next.ID == from.ID {
 		return backend.UploadPage{}, &backend.Error{Op: op, Kind: backend.ErrBackend, Cause: "listing does not advance"}
 	}
 	if page.NextToken, err = next.encode(); err != nil {

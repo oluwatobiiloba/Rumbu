@@ -4,6 +4,7 @@ package compat
 
 import (
 	"context"
+	"net/url"
 	"os"
 	"regexp"
 	"strings"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
 	"github.com/oluwatobiiloba/rumbu/internal/key"
@@ -73,21 +75,28 @@ func TestSweepRunPrefix(t *testing.T) {
 			}
 			// Abort the open multipart uploads under the run prefix first.
 			type upload struct{ key, id string }
+			decode := func(s *string) string {
+				raw, err := url.QueryUnescape(aws.ToString(s))
+				if err != nil {
+					t.Fatal("the store listed a name that cannot be decoded")
+				}
+				return raw
+			}
 			listUploads := func() []upload {
 				var ups []upload
 				var keyMarker, idMarker *string
 				for {
-					out, err := sdk.ListMultipartUploads(ctx, &s3.ListMultipartUploadsInput{Bucket: bucket, Prefix: aws.String(prefix), KeyMarker: keyMarker, UploadIdMarker: idMarker})
+					out, err := sdk.ListMultipartUploads(ctx, &s3.ListMultipartUploadsInput{Bucket: bucket, Prefix: aws.String(prefix), KeyMarker: keyMarker, UploadIdMarker: idMarker, EncodingType: types.EncodingTypeUrl})
 					if err != nil {
 						t.Fatalf("list uploads failed (%T)", err)
 					}
 					for _, u := range out.Uploads {
-						ups = append(ups, upload{aws.ToString(u.Key), aws.ToString(u.UploadId)})
+						ups = append(ups, upload{decode(u.Key), aws.ToString(u.UploadId)})
 					}
 					if !aws.ToBool(out.IsTruncated) {
 						return ups
 					}
-					keyMarker, idMarker = out.NextKeyMarker, out.NextUploadIdMarker
+					keyMarker, idMarker = aws.String(decode(out.NextKeyMarker)), out.NextUploadIdMarker
 				}
 			}
 			ups := listUploads()

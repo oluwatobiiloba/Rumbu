@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -16,8 +15,8 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
-	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
 	s3drv "github.com/oluwatobiiloba/rumbu/internal/backend/s3"
@@ -229,7 +228,7 @@ func TestListing(t *testing.T) {
 	}{
 		{"LC-WALK", lcWalk}, {"LC-REPLAY", lcReplay}, {"LC-MUT", lcMut}, {"LC-SORTED", lcSorted},
 		{"LC-TOKPREFIX", lcTokPrefix}, {"LC-BADTOKEN", lcBadToken}, {"LC-CTRLKEY", lcCtrlKey},
-		{"LC-URLENC", lcURLEncoding},
+		{"LC-URLENC", lcURLEncoding}, {"LC-UPLOADS", lcUploads},
 	}
 	for _, target := range targetList(t) {
 		t.Run(target, func(t *testing.T) {
@@ -496,128 +495,135 @@ func lcBadToken(t *testing.T, tr *lcTree) {
 	observe(t, tr.target, "LC-BADTOKEN", "list_continuation", strings.Join(parts, "; ")+"; unsigned or truncated cursors: cursor_invalid")
 }
 
-// lcCtrlKey is C14: keys with control bytes. The store may refuse them, list
-// them, or fail the listing; when it lists them RumbuFS must omit them.
-func lcCtrlKey(t *testing.T, tr *lcTree) {
-	ctx := opCtx(t)
-	sdk, bucket := sdkClient(t, tr.target), aws.String(env(t, tr.target, "BUCKET"))
-	prefix := tr.base + "ctl/"
-	ok, us, del := prefix+"ok", prefix+"a\x1fb", prefix+"c\x7fd"
-	sweep(t, tr.target, ok, us, del)
-	var written []string
-	var putKinds []string
-	for _, raw := range []string{ok, us, del} {
-		if _, err := sdk.PutObject(ctx, &s3.PutObjectInput{Bucket: bucket, Key: aws.String(raw), Body: strings.NewReader("x")}); err != nil {
-			putKinds = append(putKinds, errKind(err))
-			continue
-		}
-		written = append(written, raw)
-	}
-	if !slices.Contains(written, ok) {
-		t.Fatalf("the ordinary key could not be written")
-	}
-	if len(written) < 3 {
-		observe(t, tr.target, "LC-CTRLKEY", "list_continuation", "control-byte put refused: "+strings.Join(putKinds, ","))
-		return
-	}
+// oddNames are names that an encoded listing must give back unchanged. XML
+// cannot carry 0x1f and U+FFFF at all.
+var oddNames = []string{"a b", "a+b", "a%20b", "a%2Bb", "x&y=z", "\u00e9", "c\x1fd", "c\x7fd", "c\uffffd", "f +/k"}
 
-	rawList, err := sdk.ListObjectsV2(ctx, &s3.ListObjectsV2Input{Bucket: bucket, Prefix: aws.String(prefix)})
-	if err != nil {
-		detail := "ListObjectsV2 fails: " + errKind(err)
-		// The store cannot list them, so RumbuFS cannot either; it must not
-		// answer with a page that hides the failure as success.
-		if _, lerr := tr.svc.List(ctx, tr.d, tr.req(t, prefix, "")); lerr == nil {
-			detail += "; rumbufs=page"
-		} else {
-			detail += "; rumbufs=" + errKind(lerr)
+// refused reports whether the store answered with an error status. A store
+// that keeps the name but answers with XML that nobody can read did not refuse.
+func refused(err error) bool {
+	var re *awshttp.ResponseError
+	return errors.As(err, &re) && re.HTTPStatusCode() >= 400
+}
+
+// putOdd writes the odd names under prefix and returns the keys the store took.
+func putOdd(t *testing.T, tr *lcTree, prefix string) []string {
+	t.Helper()
+	sdk, bucket := sdkClient(t, tr.target), aws.String(env(t, tr.target, "BUCKET"))
+	var keys []string
+	for _, n := range oddNames {
+		k := prefix + n
+		sweep(t, tr.target, k)
+		_, err := sdk.PutObject(opCtx(t), &s3.PutObjectInput{Bucket: bucket, Key: aws.String(k), Body: strings.NewReader("x")})
+		switch {
+		case err == nil:
+			keys = append(keys, k)
+		case refused(err) && strings.ContainsAny(n, "\x1f\x7f\uffff"):
+			t.Logf("the store refuses an odd name: %s", errKind(err))
+		default:
+			t.Fatalf("put: %v", errKind(err))
 		}
-		observe(t, tr.target, "LC-CTRLKEY", "list_continuation", detail)
-		return
 	}
-	listed := 0
-	for _, o := range rawList.Contents {
-		if n := aws.ToString(o.Key); strings.ContainsAny(n, "\x1f\x7f") {
-			listed++
+	return keys
+}
+
+// lcCtrlKey: a folder with names that XML cannot carry is listed. RumbuFS leaves
+// out those it cannot address, which have a control character.
+func lcCtrlKey(t *testing.T, tr *lcTree) {
+	prefix := tr.base + "ctl/"
+	var want []string
+	for _, k := range putOdd(t, tr, prefix) {
+		if !strings.ContainsAny(k, "\x1f\x7f") {
+			want = append(want, k)
 		}
 	}
-	got, err := tr.walkAll(ctx, tr.req(t, prefix, ""))
+	got, err := tr.walkAll(opCtx(t), tr.req(t, prefix, ""))
 	if err != nil {
 		t.Fatalf("RumbuFS listing: %v", errKind(err))
 	}
-	for _, e := range got {
-		if strings.ContainsAny(entryName(e), "\x1f\x7f") {
-			t.Errorf("RumbuFS listed a key with a control byte")
-		}
-	}
-	observe(t, tr.target, "LC-CTRLKEY", "list_continuation",
-		fmt.Sprintf("ListObjectsV2 lists %d of 2 control-byte keys; rumbufs lists %d of 3 keys", listed, len(got)))
+	sameStrings(t, "folder with odd names", sorted(names(got)), sorted(want))
 }
 
-// lcURLEncoding is the evidence for open question 5 of ADR 0014 (R225): does
-// EncodingType=url list keys with control bytes, and does one decoding give
-// back every name as it was written? A wrong decoding would turn one key into
-// another, so RumbuFS does not send EncodingType before all stores agree.
+// lcURLEncoding: the driver gives back every name and folder as it was written.
+// A wrong decoding would turn one key into another (ADR 0014 section 5).
 func lcURLEncoding(t *testing.T, tr *lcTree) {
-	ctx := opCtx(t)
-	sdk, bucket := sdkClient(t, tr.target), aws.String(env(t, tr.target, "BUCKET"))
 	prefix := tr.base + "enc +/"
-	var want []string
-	for _, n := range []string{"a b", "a+b", "a%20b", "a%2Bb", "x&y=z", "\u00e9", "c\x1fd", "f +/k"} {
-		sweep(t, tr.target, prefix+n)
-		if _, err := sdk.PutObject(ctx, &s3.PutObjectInput{Bucket: bucket, Key: aws.String(prefix + n), Body: strings.NewReader("x")}); err != nil {
-			if n != "c\x1fd" {
-				t.Fatalf("put: %v", errKind(err))
-			}
-			continue
-		}
-		if dir, _, ok := strings.Cut(n, "/"); ok {
-			n = dir + "/"
-		}
-		want = append(want, prefix+n)
+	var want, got []string
+	for _, k := range putOdd(t, tr, prefix) {
+		want = append(want, strings.TrimSuffix(k, "k"))
 	}
-	slices.Sort(want)
-
-	var names []string
-	echoed := true
-	in := &s3.ListObjectsV2Input{
-		Bucket: bucket, Prefix: aws.String(prefix), Delimiter: aws.String("/"), MaxKeys: aws.Int32(3), EncodingType: types.EncodingTypeUrl,
+	p, err := key.ParsePrefix(prefix)
+	if err != nil {
+		t.Fatalf("prefix: %v", err)
 	}
-	for page := 0; ; page++ {
-		out, err := sdk.ListObjectsV2(ctx, in)
-		if err != nil {
-			observe(t, tr.target, "LC-URLENC", "list_continuation", "ListObjectsV2 with EncodingType=url fails: "+errKind(err))
-			return
+	for o, page := (backend.ListOptions{Prefix: p, Delimiter: "/", MaxKeys: 3}), 0; ; page++ {
+		out, err := tr.d.List(opCtx(t), o)
+		if err != nil || page == 20 {
+			t.Fatalf("page %d: %v", page, errKind(err))
 		}
-		echoed = echoed && out.EncodingType == types.EncodingTypeUrl
-		for _, o := range out.Contents {
-			names = append(names, aws.ToString(o.Key))
+		for _, e := range out.Objects {
+			got = append(got, e.Key)
 		}
-		for _, p := range out.CommonPrefixes {
-			names = append(names, aws.ToString(p.Prefix))
-		}
-		if !aws.ToBool(out.IsTruncated) {
+		got = append(got, out.Prefixes...)
+		if !out.Truncated {
 			break
 		}
-		if page == 20 {
-			t.Fatal("the listing does not end")
-		}
-		in.ContinuationToken = out.NextContinuationToken
+		o.Token = out.NextToken
 	}
-	result := func(decode func(string) (string, error)) string {
-		var got []string
-		for _, n := range names {
-			d, err := decode(n)
+	sameStrings(t, "names", sorted(got), sorted(want))
+}
+
+// lcUploads: one open upload with a name that XML cannot carry does not hide the
+// others from the sweeper, whatever the page size.
+func lcUploads(t *testing.T, tr *lcTree) {
+	ctx := opCtx(t)
+	sdk, bucket := sdkClient(t, tr.target), aws.String(env(t, tr.target, "BUCKET"))
+	prefix := tr.base + "up +/"
+	walk := func(size int32) (ups []backend.Upload) {
+		t.Helper()
+		token := ""
+		for range 2000 {
+			page, err := tr.d.ListMultipartUploads(ctx, backend.ListUploadsOptions{Token: token, Max: size})
 			if err != nil {
-				return "undecodable"
+				t.Fatalf("list of uploads: %v", errKind(err))
 			}
-			got = append(got, d)
+			for _, u := range page.Uploads {
+				if strings.HasPrefix(u.Key, prefix) {
+					ups = append(ups, u)
+				}
+			}
+			if !page.Truncated {
+				return ups
+			}
+			token = page.NextToken
 		}
-		if slices.Sort(got); slices.Equal(got, want) {
-			return "exact"
-		}
-		return "wrong names"
+		t.Fatal("the list of uploads does not end")
+		return nil
 	}
-	observe(t, tr.target, "LC-URLENC", "list_continuation",
-		fmt.Sprintf("%d of %d names listed; EncodingType echoed: %t; form decoding (+ is a space): %s; path decoding: %s; no decoding: %s",
-			len(names), len(want), echoed, result(url.QueryUnescape), result(url.PathUnescape), result(func(n string) (string, error) { return n, nil })))
+	var want []string
+	for _, n := range oddNames {
+		_, err := sdk.CreateMultipartUpload(ctx, &s3.CreateMultipartUploadInput{Bucket: bucket, Key: aws.String(prefix + n)})
+		if refused(err) {
+			t.Logf("the store refuses an odd name: %s", errKind(err))
+			continue
+		}
+		want = append(want, prefix+n) // an answer that cannot be read is an open upload too
+	}
+	var ups []backend.Upload
+	for _, size := range []int32{1, 4, 0} {
+		ups = walk(size)
+		var got []string
+		for _, u := range ups {
+			got = append(got, u.Key)
+		}
+		sameStrings(t, fmt.Sprintf("uploads, page size %d", size), sorted(got), sorted(want))
+	}
+	for _, u := range ups {
+		if _, err := sdk.AbortMultipartUpload(ctx, &s3.AbortMultipartUploadInput{Bucket: bucket, Key: aws.String(u.Key), UploadId: aws.String(u.ID)}); err != nil {
+			t.Errorf("abort: %v", errKind(err))
+		}
+	}
+	if left := walk(0); len(left) != 0 {
+		t.Errorf("%d uploads left after the aborts", len(left))
+	}
 }

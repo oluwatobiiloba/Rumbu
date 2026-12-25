@@ -476,9 +476,9 @@ func testListUploads(t *testing.T, e *Env) {
 		want[k.Raw()]++
 		return k, e.create(t, k, backend.PutOptions{})
 	}
-	first, firstID := add("uploads/0 é+")
-	add("uploads/1 é+")
-	add("uploads/2 é+")
+	first, firstID := add("uploads/0 é+%2B&")
+	add("uploads/1 é+%2B&")
+	add("uploads/2 é+%2B&")
 	same, _ := add("uploads/same") // three uploads of one key: the marker needs the ID too
 	add("uploads/same")
 	add("uploads/same")

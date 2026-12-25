@@ -251,7 +251,7 @@ func TestListMultipartUploadsPaging(t *testing.T) {
 	if err != nil || last.Truncated || last.NextToken != "" || len(last.Uploads) != 0 {
 		t.Fatalf("last page = %+v, %v", last, err)
 	}
-	if q := qs[0]; q.Get("max-uploads") != "1" || q.Has("key-marker") || q.Has("upload-id-marker") || q.Has("prefix") || q.Has("encoding-type") {
+	if q := qs[0]; q.Get("max-uploads") != "1" || q.Has("key-marker") || q.Has("upload-id-marker") || q.Has("prefix") || q.Get("encoding-type") != "url" {
 		t.Errorf("first query %v", q)
 	}
 	if q := qs[1]; q.Get("key-marker") != "a b" || q.Get("upload-id-marker") != "u1" || q.Has("max-uploads") {
@@ -282,6 +282,42 @@ func TestListMultipartUploadsPaging(t *testing.T) {
 	}
 	if _, err := d.ListMultipartUploads(ctx, backend.ListUploadsOptions{Token: got.NextToken}); !errors.Is(err, backend.ErrBackend) {
 		t.Errorf("an empty truncated second page: %v, want ErrBackend", err)
+	}
+
+	// Encoded names: the marker goes back as the store holds the key, bytes that
+	// are not UTF-8 included.
+	const odd = "a +%2B\x1f\uffff\xff"
+	name := url.QueryEscape(odd)
+	encoded := func(marker, name string) string {
+		return page(`<EncodingType>url</EncodingType><IsTruncated>true</IsTruncated><NextKeyMarker>` + marker + `</NextKeyMarker><Upload><Key>` + name + `</Key><UploadId>u1</UploadId></Upload>`)
+	}
+	for _, marker := range []string{name, ""} {
+		qs = nil
+		d = xmlServer(t, &qs, encoded(marker, name), page(`<IsTruncated>false</IsTruncated>`))
+		if got, err = d.ListMultipartUploads(ctx, backend.ListUploadsOptions{}); err != nil || len(got.Uploads) != 1 || got.Uploads[0].Key != odd {
+			t.Fatalf("encoded: %+v, %v", got, err)
+		}
+		if _, err = d.ListMultipartUploads(ctx, backend.ListUploadsOptions{Token: got.NextToken}); err != nil || qs[1].Get("key-marker") != odd {
+			t.Errorf("the next page asks for %q, want %q (%v)", qs[1].Get("key-marker"), odd, err)
+		}
+	}
+	for _, tc := range [][2]string{{"secret%zz", "a"}, {"a", "secret%zz"}} {
+		qs = nil
+		if _, err = xmlServer(t, &qs, encoded(tc[0], tc[1])).ListMultipartUploads(ctx, backend.ListUploadsOptions{}); !errors.Is(err, backend.ErrBackend) || strings.Contains(err.Error(), "secret") {
+			t.Errorf("a name that cannot be decoded: %v, want ErrBackend without the name", err)
+		}
+	}
+
+	// Several uploads of one key: the ID alone moves the marker on.
+	mark := func(id string) string {
+		return page(`<IsTruncated>true</IsTruncated><NextKeyMarker>k</NextKeyMarker><NextUploadIdMarker>` + id + `</NextUploadIdMarker>`)
+	}
+	qs = nil
+	d = xmlServer(t, &qs, mark("u1"), mark("u2"))
+	for range 2 {
+		if got, err = d.ListMultipartUploads(ctx, backend.ListUploadsOptions{Token: got.NextToken}); err != nil {
+			t.Fatalf("a page of the same key with another ID: %v", err)
+		}
 	}
 
 	calls := len(qs)
