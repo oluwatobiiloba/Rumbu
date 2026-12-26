@@ -1,6 +1,6 @@
 # Rulings map
 
-Committed docs cite decisions as R1 to R245 and N1 to N6. N2 has no row: no ruling was recorded under that label, and no document cites it. These labels came from the Phase 0 working ledger, which is not part of the repository. This file maps each one to a one-line decision and to where the substance is recorded.
+Committed docs cite decisions as R1 to R246 and N1 to N6. N2 has no row: no ruling was recorded under that label, and no document cites it. These labels came from the Phase 0 working ledger, which is not part of the repository. This file maps each one to a one-line decision and to where the substance is recorded.
 
 The project was called Rumbu until R232 (2026-12-25). Older rows keep that name, also in formats such as `RUMBU_` and `urn:rumbu:`, which now start with `RUMBUFS_` and `urn:rumbufs:`.
 
@@ -258,6 +258,7 @@ The project was called Rumbu until R232 (2026-12-25). Older rows keep that name,
 | R243 | 2026-12-26 | Owner | v0.2 is built on branch `v0.2` and merged after `v0.1.0` is tagged, so `main` stays as released while the fuzz nights count. A fix for v0.1.0 goes to `main` first. Approved with the v0.2 plan. | [v0.2 plan](../superpowers/plans/2026-12-26-v0.2-public-report-and-redirect.md) |
 | R244 | 2026-12-26 | Owner | Once `v0.1.0` is released, the benchmark gate compares with it and no longer with alpha.2. Dependabot groups its updates by folder. Secret scanning, push protection and Dependabot alerts are on for the repository. Approved with the v0.2 plan. | [v0.2 plan](../superpowers/plans/2026-12-26-v0.2-public-report-and-redirect.md) Tasks 1 and 5 |
 | R245 | 2026-12-26 | Controller | A public file that carries metadata of another program is never redirected, but streamed. The store would send that metadata to the visitor, and a presigned URL cannot hide it. Found in the review of v0.2; open to the owner's veto. | [ADR 0018](0018-public-report-and-redirect.md) section 2 |
+| R246 | 2026-12-26 | Owner | A store's answer to a listing that is no listing is a failure (`503 backend_unavailable`), not an empty folder. Found in the review of v0.2 and fixed before `v0.1.0`, although `main` otherwise stays as released in `rc.1`. | [ADR 0014](0014-listing.md) section 3 |
 | N1 | 2026-12-09 | Controller | An absent `vis` claim resolves to the rule default at mint time, with the ADR 0010 section 3 clamping. | [ADR 0012](0012-tokens-and-key-ring.md) |
 | N3 | 2026-12-09 | Controller | `complete` re-evaluates rules. If the requested visibility is now illegal, the object stays private with a matching 409. A failed flip gives `copy_conflict` or `backend_unavailable`, and `complete` is retryable and idempotent. | [ADR 0011](0011-overwrite-and-copy.md); [ADR 0012](0012-tokens-and-key-ring.md) |
 | N4 | 2026-12-09 | Controller | `visibility_above_ceiling` (409) is added for a requested visibility above the rule ceiling. | [ADR 0017](0017-state-rule-and-errors.md) |

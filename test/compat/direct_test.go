@@ -5,6 +5,7 @@ package compat
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"testing"
@@ -35,7 +36,7 @@ func send(method, url string, hdr map[string]string, body []byte) (int, http.Hea
 	}
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return 0, nil, nil, errors.New("the store did not answer a presigned request")
+		return 0, nil, nil, fmt.Errorf("the store did not answer a presigned request: %s", netReason(err))
 	}
 	defer func() { _ = resp.Body.Close() }()
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))

@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -23,6 +24,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -290,7 +292,39 @@ type httpEnv struct {
 
 var httpClient = &http.Client{
 	Timeout:       3 * time.Minute,
+	Transport:     freshConns(),
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+// freshConns does not keep a connection that a store may be about to close. AWS
+// closes one after about 6 idle seconds (measured 2026-12-26), and net/http does
+// not repeat a PUT that was sent on it. RumbuFS is not affected: the SDK repeats
+// its requests, because their bodies are in memory.
+func freshConns() *http.Transport {
+	tr, _ := http.DefaultTransport.(*http.Transport)
+	tr = tr.Clone()
+	tr.IdleConnTimeout = 2 * time.Second
+	return tr
+}
+
+// netReason says why a request got no answer. It leaves out the text of the
+// error, which can hold the URL or the store's address.
+func netReason(err error) string {
+	var errno syscall.Errno
+	var ne net.Error
+	switch {
+	case errors.As(err, &errno):
+		return errno.Error()
+	case errors.Is(err, net.ErrClosed), errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+		return "the connection was closed"
+	case errors.As(err, &ne) && ne.Timeout():
+		return "timeout"
+	}
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		err = ue.Err
+	}
+	return fmt.Sprintf("%T", err)
 }
 
 type apiResp struct {

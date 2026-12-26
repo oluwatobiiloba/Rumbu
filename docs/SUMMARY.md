@@ -22,6 +22,7 @@
 - [Compliance: what exists today](compliance.md)
 - [Verify a release](verify-a-release.md)
 - [Upgrading to 0.2.0](upgrade/0.2.0.md)
+  - [To 0.1.0](upgrade/0.1.0.md)
   - [To 0.1.0-rc.1](upgrade/0.1.0-rc.1.md)
   - [To 0.1.0-beta.1](upgrade/0.1.0-beta.1.md)
   - [To 0.1.0-alpha.3](upgrade/0.1.0-alpha.3.md)

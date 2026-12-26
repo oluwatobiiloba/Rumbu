@@ -23,7 +23,7 @@ RumbuFS is a file service that you run in front of your own S3-compatible bucket
 | [Compatibility suite](compat/README.md) and [matrix](compat/matrix.md) | What was tested on which store, and when |
 | [Compliance: what exists today](compliance.md) | Which controls v0.1 has, which it lacks, and your part |
 | [Verify a release](verify-a-release.md) | How to check the signature, checksum and SBOM of a binary or the image |
-| Upgrading | To [0.2.0](upgrade/0.2.0.md) (not released yet), [rc.1](upgrade/0.1.0-rc.1.md), [beta.1](upgrade/0.1.0-beta.1.md) (never released, part of rc.1), [alpha.3](upgrade/0.1.0-alpha.3.md), [alpha.2](upgrade/0.1.0-alpha.2.md) |
+| Upgrading | To [0.2.0](upgrade/0.2.0.md) (not released yet), [0.1.0](upgrade/0.1.0.md) (not released yet), [rc.1](upgrade/0.1.0-rc.1.md), [beta.1](upgrade/0.1.0-beta.1.md) (never released, part of rc.1), [alpha.3](upgrade/0.1.0-alpha.3.md), [alpha.2](upgrade/0.1.0-alpha.2.md) |
 
 ## How it works
 
@@ -33,7 +33,7 @@ RumbuFS is a file service that you run in front of your own S3-compatible bucket
 | [PII and visibility](architecture/pii-and-visibility.md) | How classes, visibility and the public route behave, with and without rules |
 | [Threat model](security/threat-model.md) | What we protect against, and the risks accepted or still open |
 | [Compliance plan](architecture/compliance-and-hipaa.md) | Which release brings what for HIPAA, GDPR, NDPA and SOC 2 |
-| [Rulings map](decisions/rulings.md) | What the labels R1 to R245 and N1 to N6 in the docs refer to |
+| [Rulings map](decisions/rulings.md) | What the labels R1 to R246 and N1 to N6 in the docs refer to |
 
 ## Decision records
 

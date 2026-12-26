@@ -115,8 +115,8 @@ func TestListRefusesWhatIsNoListing(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, body) }))
 			page, err := newTestDriver(t, srv.URL).List(context.Background(), backend.ListOptions{Token: token})
 			srv.Close()
-			if !errors.Is(err, backend.ErrBackend) || len(page.Objects) != 0 || strings.Contains(err.Error(), "secret") {
-				t.Errorf("body %q, token %q: %+v, %v; want ErrBackend", body, token, page, err)
+			if !errors.Is(err, backend.ErrUnavailable) || len(page.Objects) != 0 || strings.Contains(err.Error(), "secret") {
+				t.Errorf("body %q, token %q: %+v, %v; want ErrUnavailable", body, token, page, err)
 			}
 		}
 	}
