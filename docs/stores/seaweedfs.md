@@ -1,6 +1,6 @@
 # SeaweedFS
 
-Tested with SeaweedFS 4.56.
+Tested with SeaweedFS 4.58.
 
 ## 1. The bucket and the identity
 

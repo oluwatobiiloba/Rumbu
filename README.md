@@ -23,7 +23,7 @@ docker network create rumbufs
 # 1. A bucket to play with.
 docker run -d --name rumbufs-s3 --network rumbufs \
   -e AWS_ACCESS_KEY_ID=demo -e AWS_SECRET_ACCESS_KEY=demo-secret-key \
-  chrislusf/seaweedfs:4.56 server -s3
+  chrislusf/seaweedfs:4.58 server -s3
 until docker exec rumbufs-s3 sh -c 'echo "s3.bucket.create -name files" | weed shell' 2>&1 | grep -q 'created bucket'; do sleep 1; done
 
 # 2. An API key. RumbuFS gets only the hash.
