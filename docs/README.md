@@ -2,7 +2,7 @@
 
 RumbuFS is a file service that you run in front of your own S3-compatible bucket. The [README](../README.md) says what it is, what it does not do, and how to store a first file in a few minutes.
 
-**Status:** v0.1.0 is being prepared. `v0.1.0-alpha.1` to `v0.1.0-alpha.3` are tagged, and rc.1, the first public release, is in progress. It contains beta.1, which is not released on its own. The [delivery plan](delivery-plan.md) says what comes when.
+**Status:** `v0.1.0-rc.1` is the first public release and the candidate for v0.1.0. It contains beta.1, which was never released on its own. The [delivery plan](delivery-plan.md) says what comes when.
 
 ## Use it
 
@@ -23,7 +23,7 @@ RumbuFS is a file service that you run in front of your own S3-compatible bucket
 | [Compatibility suite](compat/README.md) and [matrix](compat/matrix.md) | What was tested on which store, and when |
 | [Compliance: what exists today](compliance.md) | Which controls v0.1 has, which it lacks, and your part |
 | [Verify a release](verify-a-release.md) | How to check the signature, checksum and SBOM of a binary or the image |
-| Upgrading | To [rc.1](upgrade/0.1.0-rc.1.md) (draft), [beta.1](upgrade/0.1.0-beta.1.md) (not released, part of rc.1), [alpha.3](upgrade/0.1.0-alpha.3.md), [alpha.2](upgrade/0.1.0-alpha.2.md) |
+| Upgrading | To [rc.1](upgrade/0.1.0-rc.1.md), [beta.1](upgrade/0.1.0-beta.1.md) (never released, part of rc.1), [alpha.3](upgrade/0.1.0-alpha.3.md), [alpha.2](upgrade/0.1.0-alpha.2.md) |
 
 ## How it works
 
