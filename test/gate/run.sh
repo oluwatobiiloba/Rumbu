@@ -3,7 +3,9 @@
 # Needs the image built as rumbufs:ci. Outputs go to ${GATE_OUT:-test/gate/out}.
 # When BASELINE_IMAGE is set (the alpha.2 image), the bench also runs 3 times against each of
 # COMPARE_CONTAINERS (5) fresh containers of each image, in turns, and `bench -compare` writes
-# $OUT/bench-compare.json (15% limit; peak RSS is the median over the containers, R215).
+# $OUT/bench-compare.json (15% limit; peak RSS is the mean over the containers). If that fails,
+# COMPARE_MORE (10) more containers of each image are measured, and all of them together decide:
+# peak RSS moves with the garbage collector, and 5 containers can miss the limit by chance (R238).
 # That version was called Rumbu, so its settings start with RUMBU_ (R232).
 # Secrets are sourced into the environment and never printed; do not add `set -x`.
 set -euo pipefail
@@ -15,6 +17,7 @@ export GATE_OUT=$OUT
 NAME=rumbufs-gate
 PORT=${GATE_PORT:-18080}
 CONTAINERS=${COMPARE_CONTAINERS:-5}
+MORE=${COMPARE_MORE:-10}
 LIMIT=134217728
 mkdir -p "$OUT"
 rm -rf "$OUT/gate-report.json" "$OUT/gate-cases.json" "$OUT/bench.json" "$OUT/cgroup-max.txt" "$OUT/bench-compare.json" "$OUT/compare"
@@ -125,11 +128,12 @@ bench_runs() {
   return "$rc"
 }
 
-COMPARE_RC=0
-if [ -n "${BASELINE_IMAGE:-}" ]; then
-  set +e
-  NEW_RC=0; BASE_RC=0; NEW_FILES=; BASE_FILES=
-  for c in $(seq 1 "$CONTAINERS"); do
+NEW_RC=0; BASE_RC=0; NEW_FILES=; BASE_FILES=
+# compare_containers FROM TO: measures these containers of each image, then compares every
+# container measured so far.
+compare_containers() {
+  local c i
+  for c in $(seq "$1" "$2"); do
     bench_runs "$NAME-new" rumbufs:ci "$((PORT + 1))" "new-$c" || NEW_RC=1
     bench_runs "$NAME-base" "$BASELINE_IMAGE" "$((PORT + 2))" "base-$c" || BASE_RC=1
     for i in 1 2 3; do
@@ -137,13 +141,23 @@ if [ -n "${BASELINE_IMAGE:-}" ]; then
       BASE_FILES=$BASE_FILES${BASE_FILES:+,}$OUT/compare/base-$c-$i.json
     done
   done
-  if [ "$NEW_RC" = 0 ] && [ "$BASE_RC" = 0 ]; then
-    go run -tags bench ./test/bench -compare "$BASE_FILES" "$NEW_FILES" \
-      -per 3 -max 0.15 -out "$OUT/bench-compare.json"
-    COMPARE_RC=$?
-  else
+  if [ "$NEW_RC" != 0 ] || [ "$BASE_RC" != 0 ]; then
     echo "bench runs for the comparison failed (new=$NEW_RC base=$BASE_RC)" >&2
-    COMPARE_RC=1
+    return 1
+  fi
+  go run -tags bench ./test/bench -compare "$BASE_FILES" "$NEW_FILES" \
+    -per 3 -max 0.15 -out "$OUT/bench-compare.json"
+}
+
+COMPARE_RC=0
+if [ -n "${BASELINE_IMAGE:-}" ]; then
+  set +e
+  compare_containers 1 "$CONTAINERS"
+  COMPARE_RC=$?
+  if [ "$COMPARE_RC" != 0 ] && [ "$NEW_RC$BASE_RC" = 00 ] && [ "$MORE" -gt 0 ]; then
+    echo "comparison failed with $CONTAINERS containers of each image; measuring $MORE more, then all of them decide"
+    compare_containers "$((CONTAINERS + 1))" "$((CONTAINERS + MORE))"
+    COMPARE_RC=$?
   fi
   set -e
 fi

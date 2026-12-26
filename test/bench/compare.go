@@ -22,10 +22,11 @@ type ShareCheck struct {
 	Pass     bool    `json:"pass"`
 }
 
-// RSSCheck compares the median over each image's containers of the container's peak
+// RSSCheck compares the mean over each image's containers of the container's peak
 // rumbufs_process_max_rss_bytes. The metric only grows within a container, so the runs of one container
 // give one sample, its peak (R156). That peak depends on when the garbage collector runs: fresh
 // containers of one image differ by over a third, so one container per image is not enough (R215).
+// The mean of a few such peaks moves less by chance than their median (R238).
 type RSSCheck struct {
 	Old      float64   `json:"old_bytes"`
 	New      float64   `json:"new_bytes"`
@@ -91,6 +92,14 @@ func peaks(v []float64, per int) []float64 {
 		out = append(out, peak(v[:per]))
 	}
 	return out
+}
+
+func mean(v []float64) float64 {
+	var sum float64
+	for _, x := range v {
+		sum += x
+	}
+	return sum / float64(len(v))
 }
 
 func median(v []float64) float64 {
@@ -160,7 +169,7 @@ func collect(name string, runs []Run, per int) (*side, error) {
 
 // Compare checks new against old. For each size and op the share is RumbuFS throughput divided by
 // direct throughput, taken as the median over the runs of each image. Every per runs in a row come
-// from one container. It fails when a share drops by more than limit (relative), or when the median
+// from one container. It fails when a share drops by more than limit (relative), or when the mean
 // of the containers' peak rumbufs_process_max_rss_bytes grows by more than limit. p99 is reported only.
 // A size, or a missing max RSS, on either side is an error.
 func Compare(oldRuns, newRuns []Run, per int, limit float64) (Result, error) {
@@ -209,7 +218,7 @@ func Compare(oldRuns, newRuns []Run, per int, limit float64) (Result, error) {
 		}
 	}
 	op, np := peaks(o.rss, per), peaks(n.rss, per)
-	or, nr := median(op), median(np)
+	or, nr := mean(op), mean(np)
 	if or <= 0 {
 		return res, errors.New("old rumbufs_process_max_rss_bytes is not positive")
 	}

@@ -112,8 +112,9 @@ Everything in the earlier plans' Global Constraints still holds. Additions:
 
 - [x] gitleaks over the full history, and a scan of everything else that becomes visible: the internal docs, the logs of every past Actions run and the files they uploaded, and the text of the pull requests and releases. Clean on 2026-12-25, and again on 2026-12-26 (175 commits, 122 runs, 87 files, 27 pull requests, 3 releases). Neither the AWS nor the R2 keys are anywhere in it. Only what comes after needs another look.
 - [x] The owner settles the name: RumbuFS stays (R237, ADR 0006).
-- [ ] The owner works through the steps below and tags `v0.1.0-rc.1`.
-- [ ] From the public release, on a machine that never built RumbuFS: [verify a binary and the image](../../verify-a-release.md), then `PUBLISHED=1 bash test/readme/run.sh`.
+- [x] The owner works through the steps below and tags `v0.1.0-rc.1`. Tagged and released on 2026-12-26.
+- [ ] From the public release, on a machine that never built RumbuFS: [verify a binary and the image](../../verify-a-release.md), then `PUBLISHED=1 bash test/readme/run.sh`. Passed on 2026-12-26 from downloaded files and a freshly pulled image (first upload in 12 seconds, a changed file is refused), but on the machine that also builds RumbuFS. The person of Task 8 closes this one.
+- [x] CI on the tag failed in the memory comparison by chance (+16.1% of 15%); the same commit passed on `main`. The check now measures more containers before it fails (R238).
 
 ### Going public, in this order
 
@@ -126,14 +127,14 @@ The repository becomes public first, and `rc.1` follows (R231, R233). The order 
 5. **A rule for `main` (done):** pull request required, no force push, no deletion, and these checks: `lint`, `test`, `vuln`, `browser`, `spec`, `spikes`, `image`, `gate`, `compat`, `quickstart`, `docs`, `release-check`, `pinned`, `secrets`.
 6. **A rule for tags `v*` (done, as two rules):** only the owner creates them, and nobody moves or deletes them. Release signatures name the tag.
 7. **Phases 4 and 5 (done, pull request 28):** open one pull request from `phase-5` to `main`. It contains `phase-4`, so pull request 27 is merged with it. When its checks are green, merge it with a merge commit, as before. `README.md` and `docs/quickstart.md` name `0.1.0-rc.1`, which exists after step 10, and can be pulled after step 11.
-8. **Pages:** source "GitHub Actions". `docs.yml` publishes by itself once the release has succeeded. It runs from `main`, which the `github-pages` environment allows by default.
-9. **Tag:** `git tag -s v0.1.0-rc.1 -m v0.1.0-rc.1`, then `git push origin v0.1.0-rc.1`.
-10. **Watch the `release` workflow.** It is the first real run of the signing. If it fails before "Tag the image", nothing with a version name was published: fix it on `main` and use the next number, `rc.2`.
-11. **The image:** this release creates the package `rumbufs`. Look at its settings and make it public if it is not. GitHub says that a public package cannot be made private again. The package `rumbu` with the alpha images stays private.
+8. **Pages (done):** source "GitHub Actions". `docs.yml` publishes by itself once the release has succeeded. It runs from `main`, which the `github-pages` environment allows by default.
+9. **Tag (done 2026-12-26):** `git tag -s v0.1.0-rc.1 -m v0.1.0-rc.1`, then `git push origin v0.1.0-rc.1`.
+10. **Watch the `release` workflow (done, it passed on the first try).** It is the first real run of the signing. If it fails before "Tag the image", nothing with a version name was published: fix it on `main` and use the next number, `rc.2`.
+11. **The image (done, it can be pulled without a login):** this release creates the package `rumbufs`. Look at its settings and make it public if it is not. GitHub says that a public package cannot be made private again. The package `rumbu` with the alpha images stays private.
 
 ## Task 10: Soak and release
 
-- [ ] 14 clean nights of every fuzzer from the `rc.1` commit. A fix to code that a fuzzer covers starts its count again.
+- [ ] 14 clean nights of every fuzzer from the `rc.1` commit; the first is 2026-12-27. A fix to code that a fuzzer covers starts its count again.
 - [ ] Whole-branch review, one fix wave. Done early for `phase-4...phase-5` on 2026-12-25 (five findings, all fixed), so that a fix does not restart the nights. Before `v0.1.0`, review only what came after.
 - [ ] `docs/upgrade/0.1.0.md`, the delivery plan's status, and the owner's tag `v0.1.0`.
 
