@@ -52,3 +52,4 @@
 - [0015 Configuration, health, capabilities](decisions/0015-config-health-capabilities.md)
 - [0016 Audit record](decisions/0016-audit-record.md)
 - [0017 State and errors](decisions/0017-state-rule-and-errors.md)
+- [0018 Public report and redirects](decisions/0018-public-report-and-redirect.md)

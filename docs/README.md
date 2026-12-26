@@ -33,7 +33,7 @@ RumbuFS is a file service that you run in front of your own S3-compatible bucket
 | [PII and visibility](architecture/pii-and-visibility.md) | How classes, visibility and the public route behave, with and without rules |
 | [Threat model](security/threat-model.md) | What we protect against, and the risks accepted or still open |
 | [Compliance plan](architecture/compliance-and-hipaa.md) | Which release brings what for HIPAA, GDPR, NDPA and SOC 2 |
-| [Rulings map](decisions/rulings.md) | What the labels R1 to R237 and N1 to N6 in the docs refer to |
+| [Rulings map](decisions/rulings.md) | What the labels R1 to R244 and N1 to N6 in the docs refer to |
 
 ## Decision records
 
@@ -56,6 +56,7 @@ RumbuFS is a file service that you run in front of your own S3-compatible bucket
 | [0015](decisions/0015-config-health-capabilities.md) | Store-name grammar and env mapping, dev mode, API key format, health, probe | Accepted |
 | [0016](decisions/0016-audit-record.md) | Zero-PII audit record schema, stable from the v0.1 log lines to the v0.7 table | Accepted |
 | [0017](decisions/0017-state-rule-and-errors.md) | State rule for `index: none`; RFC 9457 problem responses and the error code catalogue | Accepted |
+| [0018](decisions/0018-public-report-and-redirect.md) | `rumbufs audit-public`; redirects to the store on the public route, per rule and for class `none` only | Accepted |
 
 ## Archive
 

@@ -8,6 +8,7 @@
 - **Amended 2026-12-12 (Phase 2, final review):** the orphan sweeper in the state rule table is not in alpha.2; use a bucket lifecycle rule that aborts incomplete multipart uploads (see [deployment notes](../deployment.md), "Orphaned multipart uploads").
 - **Amended 2026-12-22 (R209, R211):** `client_timeout` also covers a JSON body and a body on a request that takes none; `unsupported_media_type` and `upload_mismatch` at `complete` are worded as built. No code is added.
 - **Amended 2026-12-24 (R223):** a client that gets a code it does not know goes by the HTTP status (section 3).
+- **Amended 2026-12-26 (R239):** from v0.2 the public route may answer `302` (section 4).
 - **Related:** [Delivery plan](../delivery-plan.md) (change 9, the state rule, Phase 0 decisions) · [ADR 0001](0001-classification-defaults-and-public-pii.md) (the 409 rules, byte-identical public 404s) · [ADR 0004](0004-compliance-readiness-and-audit-integrity.md) · [ADR 0016](0016-audit-record.md) (audit `reason` uses these codes) · [Architecture overview](../architecture/overview.md) (section 3 flows)
 
 ## Context
@@ -118,6 +119,7 @@ The public route (fix round 1, R25, design call: the overwrite-and-copy record w
 - **404:** missing, unstamped or private objects, and invalid keys, return the same 404 bytes and headers. Conditions and Range are evaluated only after visibility is known, so an unsatisfiable Range or a failed condition on a private or missing object is that same 404. A visitor cannot tell a private object from a missing one ([ADR 0001](0001-classification-defaults-and-public-pii.md) section 4). The overwrite-and-copy record carries the spike S2 design that achieves this.
 - **503:** any backend failure (unreachable, timeout, 5xx), and any internal error before the response starts, returns the same 503 bytes and headers. This is safe because it happens before visibility is known, so it is identical for public, private and missing objects. If the failure comes after the response has started, the connection is closed (design call).
 - **429** applies to rate limiting.
+- **302 (amended 2026-12-26, R239, v0.2):** under a rule with `public_redirect: true`, an object verified `public` and of class `none` is answered with a redirect to the store ([ADR 0018](0018-public-report-and-redirect.md) section 2). The three errors stay as they are.
 - Backend and internal errors are not added to the negative cache. They are logged with a `request_id` and counted in metrics.
 
 ## Consequences

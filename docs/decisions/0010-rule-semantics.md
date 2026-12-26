@@ -4,6 +4,7 @@
 - **Amended 2026-12-09 (fix round 1):** section 6 split into the access-change API and the content PUT (R26); example 2 names its generated-key route (ADR 0007).
 - **Amended 2026-12-13 (R161, R163, R164, R165; C2, C4, C5, C6):** a trailing `**` matches one or more segments (section 1); `classification_source` (section 5); rule config in YAML only, with `allowed_types` matching (section 2); which ceilings alpha.3 enforces (section 4).
 - **Amended 2026-12-13 (R158; Task 13):** section 7, `rumbufs policy explain`, is settled.
+- **Amended 2026-12-26 (R239):** the ceiling `public_redirect` (sections 2 and 4), from v0.2.
 - **Related:** [ADR 0001](0001-classification-defaults-and-public-pii.md) (classes) · [ADR 0009](0009-metadata-format.md) (metadata) · [PII and visibility](../architecture/pii-and-visibility.md) (example config) · [Architecture overview, section 8](../architecture/overview.md#8-safety-design) (fail-closed parsing) · [Delivery plan](../delivery-plan.md)
 
 ## Context
@@ -32,7 +33,7 @@ Every setting in a rule falls into exactly one kind, and each kind combines over
 | --- | --- | --- |
 | Default | `visibility` | The most specific rule that sets it (section 3) |
 | Class | `classification` | The highest class (section 5) |
-| Ceiling | `max_visibility`, `presign_direct`, `signed_url_max_ttl`, `public_cache_ttl`, `max_bytes`, `allowed_types` | Every matching rule applies; the strictest wins (section 4) |
+| Ceiling | `max_visibility`, `presign_direct`, `signed_url_max_ttl`, `public_cache_ttl`, `max_bytes`, `allowed_types`, `public_redirect` | Every matching rule applies; the strictest wins (section 4) |
 
 A rule that does not set a field says nothing about it. It never counts as zero, `false` or empty for that field.
 
@@ -59,6 +60,7 @@ A rule that does not set a field says nothing about it. It never counts as zero,
 | `public_cache_ttl` | The shortest | At most 1h or the config is refused. No rule sets it: `no-store` (ADR 0001) |
 | `max_bytes` | The smallest | |
 | `allowed_types` | The intersection of the lists | An empty intersection allows nothing and is logged at startup |
+| `public_redirect` | `false` over `true` | Off when no rule sets it. It allows a redirect, and class and `presign_direct` can still forbid it ([ADR 0018](0018-public-report-and-redirect.md), v0.2) |
 
 - Class handling (ADR 0001 section 3) is a floor. A ceiling can only make it stricter. For example, a `presign_direct: true` rule cannot restore a presign that class `sensitive` removes.
 - Ceilings are evaluated at request time against the current config, so a ceiling change applies to existing objects without rewriting them.
