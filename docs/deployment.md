@@ -220,7 +220,7 @@ public          refused      pii needs a generated key
 
 - The default listing returns each key once, in the provider's order, not global byte order. Follow `next_cursor` until it is absent, because a page can be short and still have more. `sort=name` gives byte order, and is capped at 10,000 entries per folder.
 - **R2 listings may be incomplete or out of order** for keys that differ only by Unicode normalisation, or that are in the `a-`, `a0`, `a` class of names (ADR 0014 section 1). Do not rely on an R2 listing to find every key, for example in a cleanup.
-- A listing that hits a guard (a repeated provider token, a truncated page with no token, more than 10 provider calls, or 20 in sorted mode) answers `503 backend_unavailable` and logs a WARN. It never ends silently.
+- A listing that hits a guard (a repeated provider token, a truncated page with no token, more than 10 provider calls, or 20 in sorted mode) answers `503 backend_unavailable` and logs a WARN. So does a store that answers with something that is no listing, for example an empty page of a proxy; that logs an ERROR. A listing never ends silently.
 - **Files that RumbuFS cannot address are left out.** Another program can write names that RumbuFS does not accept, for example with a control character in them. A listing leaves them out and counts them in `rumbufs_list_omitted_keys_total`; the other files of the folder are listed. RumbuFS asks the store for encoded names (`encoding-type=url`), because XML cannot carry every name. All four stores do this (`LC-CTRLKEY`, `LC-URLENC`).
 
 ## TLS
