@@ -1,6 +1,6 @@
 # ADR 0006: Project name is RumbuFS
 
-- **Status:** Accepted, 2026-12-09. Amended 2026-12-25 (R232): the name was **Rumbu** until then.
+- **Status:** Accepted, 2026-12-09. Amended 2026-12-25 (R232): the name was **Rumbu** until then. Confirmed 2026-12-26 (R237).
 - **Related:** [Delivery plan](../delivery-plan.md) (change 1) · [Architecture overview](../architecture/overview.md) (metadata names, config)
 
 ## Context
@@ -20,7 +20,7 @@ Only one check was recorded as done when this was written. The later rows carry 
 | Check | Result |
 | --- | --- |
 | GitHub repo `rumbu` under the owner's account | Done. The owner created `oluwatobiiloba/Rumbu` (private). The owner supplied the repo, not a checklist of results. |
-| Trademark registers (USPTO, EUIPO, WIPO, Nigeria) | **Not checked.** On 2026-12-25 the registers could not be read by a script, and a web search found no mark of that name. That is not evidence that the name is free: a person has to search them. |
+| Trademark registers | On 2026-12-26 the Canadian register had no mark "Rumbu" or "RumbuFS". The registers of WIPO, the US, the EU and Nigeria cannot be searched by a script and were not searched; a web search found no mark of either name. |
 | The npm scope `@rumbu` | **Not recorded.** |
 | `ghcr.io/oluwatobiiloba/rumbu` | Ours. It holds the images of the alpha releases. |
 | Same-named software (2026-12-25) | **One live product:** [rumbu.io](https://rumbu.io) is an online platform of another company, where people practise running a business. It is not a file service. On GitHub at least nine other small repositories have the name, all without stars. pkg.go.dev and crates.io have none. |
@@ -44,6 +44,6 @@ On 2026-12-25 `rumbufs` was free on npm, PyPI, Docker Hub and as a GitHub accoun
 
 ## Consequences
 
-- A rename after v0.1 would orphan existing objects (their `rumbufs-*` metadata would stop being read) and break every deployment's environment. The remaining checks must therefore finish before v0.1.
-- A suffix does not settle a trademark question by itself. Owner to-do: search the registers for "Rumbu" and "RumbuFS" and record the results above. Due before the repository becomes public (R231; Phase 5 plan, Task 9).
+- A rename after v0.1 would orphan existing objects (their `rumbufs-*` metadata would stop being read) and break every deployment's environment. So the name had to be settled before v0.1, and it is (R237).
+- A suffix does not settle a trademark question by itself. The owner decided on 2026-12-26 to keep the name with these results (R237).
 - Reserved key prefix `.rumbufs/` ([ADR 0008](0008-key-grammar.md)) and the problem-type namespace use the same name.

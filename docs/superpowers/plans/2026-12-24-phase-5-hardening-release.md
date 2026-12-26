@@ -110,8 +110,8 @@ Everything in the earlier plans' Global Constraints still holds. Additions:
 
 ## Task 9: Public, and `rc.1`
 
-- [ ] gitleaks over the full history, and a scan of everything else that becomes visible: the internal docs, the logs of every past Actions run, and the text of the pull requests and releases. Done once on 2026-12-25 and clean (114 runs, 27 pull requests, 3 releases); repeat right before going public.
-- [ ] The owner searches the trademark registers for "Rumbu" and "RumbuFS" (ADR 0006). The name is decided: RumbuFS since 2026-12-25 (R232), because another company runs a live product called Rumbu at rumbu.io.
+- [x] gitleaks over the full history, and a scan of everything else that becomes visible: the internal docs, the logs of every past Actions run and the files they uploaded, and the text of the pull requests and releases. Clean on 2026-12-25, and again on 2026-12-26 (175 commits, 122 runs, 87 files, 27 pull requests, 3 releases). Neither the AWS nor the R2 keys are anywhere in it. Only what comes after needs another look.
+- [x] The owner settles the name: RumbuFS stays (R237, ADR 0006).
 - [ ] The owner works through the steps below and tags `v0.1.0-rc.1`.
 - [ ] From the public release, on a machine that never built RumbuFS: [verify a binary and the image](../../verify-a-release.md), then `PUBLISHED=1 bash test/readme/run.sh`.
 
@@ -119,7 +119,7 @@ Everything in the earlier plans' Global Constraints still holds. Additions:
 
 The repository becomes public first, and `rc.1` follows (R231, R233). The order matters: signing and the docs site work only in a public repository, and the README pulls the image without a login.
 
-1. **Ready:** the trademark registers are searched (ADR 0006), the storage tests on AWS and R2 are done and their results committed, and the two scans at the top of this task are repeated and clean.
+1. **Ready (done 2026-12-26):** the name is settled (R237), the storage tests on AWS and R2 are done and their results committed, and the two scans at the top of this task are clean.
 2. **Make the repository public:** Settings, General, Danger Zone. The logs of all past Actions runs become visible with it. Until step 7 visitors see `main` without a README, so go on the same day.
 3. **Private vulnerability reporting:** Settings, Security. `SECURITY.md` sends people there, so turn it on at once.
 4. **Actions, General:** approval for the workflows of every outside contributor.
