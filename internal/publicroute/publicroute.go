@@ -44,6 +44,11 @@ type Deps struct {
 	Log       *slog.Logger
 	Metrics   *obs.Metrics
 	WriteIdle time.Duration
+	// LinkTTL is the lifetime of a link to the store for an object of class
+	// none, under the shortest signed_url_max_ttl of the matching rules (0 when
+	// none is set). An error means that no link is allowed. Nil turns redirects
+	// off.
+	LinkTTL   func(ruleMax time.Duration) (time.Duration, error)
 	RequestID func(context.Context) string
 	Now       func() time.Time
 	// OnClientGone is called when the client left before the answer was
@@ -105,7 +110,7 @@ func (t *trackWriter) Unwrap() http.ResponseWriter { return t.ResponseWriter }
 
 // ServeHTTP handles one request whose path is /p/{store}/{escaped key}. The
 // order is fixed (C12): rate limit, method, store and key, negative cache,
-// backend, effective visibility, preconditions, range, serve. Nothing reaches
+// backend, effective visibility, preconditions, redirect, range, serve. Nothing reaches
 // the backend before the fifth step.
 func (h *Handler) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	w := &trackWriter{ResponseWriter: rw}
@@ -154,6 +159,9 @@ func (h *Handler) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req := &request{h: h, w: w, r: r, be: be, pol: pol, store: storeName, k: k, ref: ref}
+	if h.d.LinkTTL != nil && pol.MayRedirect(k) && be.Capabilities().Presign && req.serveRedirect() {
+		return
+	}
 	if _, ranged := r.Header["Range"]; ranged {
 		req.serveRanged()
 		return
@@ -306,6 +314,42 @@ func (q *request) servePlain() {
 		return
 	}
 	q.stream(obj, meta, eff, http.StatusOK, obj.Info.Size)
+}
+
+// serveRedirect is a GET of a name whose rules allow a redirect (ADR 0018
+// section 2). A HEAD comes first whatever is stored, so a private and a missing
+// object cost the same. It reports whether the request is answered; if not, the
+// object is public but must be streamed. A Range is left to the store.
+func (q *request) serveRedirect() bool {
+	info, err := q.be.Head(q.r.Context(), q.k, backend.Conditions{})
+	if err != nil {
+		q.fail(err)
+		return true
+	}
+	meta, eff, ok := q.visible(info)
+	if !ok || q.preconditions(info, meta, eff) {
+		return true
+	}
+	if !q.pol.AllowRedirect(q.k, eff) {
+		return false
+	}
+	ttl, err := q.h.d.LinkTTL(q.pol.Evaluate(q.k).SignedURLMaxTTL.Value)
+	if err != nil {
+		return false
+	}
+	ps := q.serveHeaders(info, meta, eff)
+	link, err := q.be.PresignGet(q.r.Context(), q.k, backend.PresignGetOptions{
+		ContentType: contentType(info), ContentDisposition: ps.Disposition, CacheControl: ps.CacheControl,
+	}, ttl)
+	if err != nil {
+		q.fail(err)
+		return true
+	}
+	redirect(q.w, link.URL)
+	if q.h.d.Metrics != nil {
+		q.h.d.Metrics.PublicRedirects.Inc()
+	}
+	return true
 }
 
 // serveRanged is a GET with a Range or If-Range header: a HEAD decides

@@ -290,7 +290,7 @@ func TestPublicRouteDeclaresOnlyAllowedResponses(t *testing.T) {
 		got = append(got, c)
 	}
 	sort.Strings(got)
-	want := []string{"200", "206", "304", "404", "412", "416", "429", "503"}
+	want := []string{"200", "206", "302", "304", "404", "412", "416", "429", "503"} // 302: ADR 0018.
 	if !slices.Equal(got, want) {
 		t.Errorf("public route responses = %v, want exactly %v", got, want)
 	}

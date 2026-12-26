@@ -90,6 +90,7 @@ type Rule struct {
 	PublicCacheTTL  *time.Duration
 	MaxBytes        int64
 	AllowedTypes    []string
+	PublicRedirect  *bool
 }
 
 // RuleError says which rule field is invalid. Rule counts from 1.
@@ -216,7 +217,7 @@ func validateRule(n int, r Rule) error {
 		}
 	}
 	if r.Visibility == nil && r.MaxVisibility == nil && r.Class == backend.ClassUnset && r.PresignDirect == nil &&
-		r.SignedURLMaxTTL == 0 && r.PublicCacheTTL == nil && r.MaxBytes == 0 && r.AllowedTypes == nil {
+		r.SignedURLMaxTTL == 0 && r.PublicCacheTTL == nil && r.MaxBytes == 0 && r.AllowedTypes == nil && r.PublicRedirect == nil {
 		return bad("", "sets nothing")
 	}
 	return nil
@@ -307,6 +308,7 @@ type Eval struct {
 	PublicCacheTTL  Setting[time.Duration]
 	MaxBytes        Setting[int64]
 	AllowedTypes    []TypeList
+	PublicRedirect  Setting[bool]
 }
 
 // TypeAllowed reports whether every matching rule's list allows the content
@@ -375,6 +377,9 @@ func (p *Policy) Evaluate(k key.Key) Eval {
 		}
 		if r.PresignDirect != nil {
 			ceiling(&e.PresignDirect, n, *r.PresignDirect, func(v, cur bool) bool { return !v && cur })
+		}
+		if r.PublicRedirect != nil {
+			ceiling(&e.PublicRedirect, n, *r.PublicRedirect, func(v, cur bool) bool { return !v && cur })
 		}
 		if r.SignedURLMaxTTL != 0 {
 			ceiling(&e.SignedURLMaxTTL, n, r.SignedURLMaxTTL, func(v, cur time.Duration) bool { return v < cur })

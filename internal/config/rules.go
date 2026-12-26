@@ -29,7 +29,7 @@ type yamlRule struct {
 
 var ruleFields = []string{
 	"match", "visibility", "classification", "max_visibility", "presign_direct",
-	"signed_url_max_ttl", "public_cache_ttl", "max_bytes", "allowed_types",
+	"signed_url_max_ttl", "public_cache_ttl", "max_bytes", "allowed_types", "public_redirect",
 }
 
 // rules walks stores.<name>.rules, a sequence of mappings. Rule numbers and
@@ -142,6 +142,12 @@ func setRuleField(r *access.Rule, k, v string) error {
 			return err
 		}
 		r.PresignDirect = &b
+	case "public_redirect":
+		var b bool
+		if err := setBool(&b, v); err != nil {
+			return err
+		}
+		r.PublicRedirect = &b
 	case "signed_url_max_ttl":
 		d, err := time.ParseDuration(v)
 		if err != nil || d < time.Second {
@@ -195,6 +201,18 @@ func parseMaxBytes(v string) (int64, error) {
 		return 0, fmt.Errorf("is too large, got %q", v)
 	}
 	return n << shift, nil
+}
+
+// checkRedirects refuses a rule that redirects on a store that cannot sign
+// links: the visitor would never be redirected, and nothing would say so.
+func checkRedirects(name string, caps backend.Capabilities, yrs []yamlRule) error {
+	for i, yr := range yrs {
+		if on := yr.rule.PublicRedirect; on != nil && *on && !caps.Presign {
+			return yamlErr(fmt.Sprintf("stores.%s.rules[%d].public_redirect", name, i+1), yr.lines["public_redirect"],
+				"needs the store capability presign, which is false")
+		}
+	}
+	return nil
 }
 
 // buildPolicy makes a store's policy and maps access's errors to YAML paths.

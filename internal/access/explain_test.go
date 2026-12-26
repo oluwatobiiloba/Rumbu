@@ -54,6 +54,11 @@ func TestExplainGolden(t *testing.T) {
 		{"ceiling-internal", DefaultAuto, []Rule{{Match: "a/**", Class: backend.ClassInternal, MaxVisibility: vp(backend.Private)}}, "a/x", false},
 		{"ceiling-sensitive", DefaultAuto, []Rule{{Match: "a/**", Class: backend.ClassSensitive, MaxVisibility: vp(backend.Private)}}, "a/x", false},
 		{"cache-ttl-subsecond", DefaultAuto, []Rule{{Match: "p/**", Visibility: vp(backend.Public), PublicCacheTTL: dp(1500 * time.Millisecond / 2)}}, "p/x", false},
+		{"redirect", DefaultAuto, []Rule{{Match: "d/**", Visibility: vp(backend.Public), PublicRedirect: bp(true)}}, "d/x", false},
+		{"redirect-private", DefaultAuto, []Rule{{Match: "d/**", PublicRedirect: bp(true)}}, "d/x", false},
+		{"redirect-off", DefaultAuto, []Rule{{Match: "d/**", PublicRedirect: bp(true)}, {Match: "d/x/**", PublicRedirect: bp(false)}}, "d/x/y", false},
+		{"redirect-class", DefaultAuto, []Rule{{Match: "d/**", Class: backend.ClassInternal, PublicRedirect: bp(true)}}, "d/x", false},
+		{"redirect-no-presign", DefaultAuto, []Rule{{Match: "d/**", PresignDirect: bp(false), PublicRedirect: bp(true)}}, "d/x", false},
 		{"all-ceilings", DefaultAuto, []Rule{
 			{Match: "x/**", MaxVisibility: vp(backend.Private), PresignDirect: bp(true), PublicCacheTTL: dp(0), MaxBytes: 1536 * 1024, AllowedTypes: []string{"image/*", "image/png"}},
 			{Match: "x/y", MaxVisibility: vp(backend.Public), PresignDirect: bp(false), PublicCacheTTL: dp(90 * time.Minute / 2), MaxBytes: 1500, AllowedTypes: []string{"image/png", "text/plain"}, SignedURLMaxTTL: 45 * time.Second},

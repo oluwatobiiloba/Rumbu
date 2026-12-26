@@ -1,0 +1,5 @@
+key             d/x
+rules matched   1  d/**                 prefix "d/"
+visibility      private      store default
+classification  pii          derived (private, auto); not stamped
+public_redirect true         rule 1 (applies only while public)

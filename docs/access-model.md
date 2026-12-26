@@ -13,6 +13,8 @@ A file becomes public in one of three ways: the upload asks for it, a rule makes
 
 RumbuFS writes the visibility on the file itself. A file without that mark is private, so an existing bucket stays closed, whatever its folders are called. For a visitor, a private file and a missing one look the same: the same `404`.
 
+Under a rule with `public_redirect: true`, a visitor of a public file of class `none` is [sent to the store](deployment.md#redirecting-large-downloads) for it. This saves bandwidth for large files. To see everything that is public in a store, run [`rumbufs audit-public`](deployment.md#finding-public-files-rumbufs-audit-public).
+
 ## Class
 
 | Class | Meant for | Links live at most | Reads audited | Can be public |
@@ -24,7 +26,7 @@ RumbuFS writes the visibility on the file itself. A file without that mark is pr
 
 - **Without a class,** a private file counts as `pii` and a public one as `none`. This is the setting `default_classification: auto`. To have only your own rules classify, set it to `none`.
 - **A class only goes up.** Overwriting, copying or moving a file never lowers the class it was given. A request that tries is `409 class_cannot_be_lowered`.
-- **The class is checked on every use.** If you raise the class of a file, a link that would now live too long stops working. Presigned URLs are the exception, because the store answers them by itself: they are given out for class `none` only.
+- **The class is checked on every use.** If you raise the class of a file, a link that would now live too long stops working. Presigned URLs are the exception, because the store answers them by itself: they are given out for class `none` only, and so are redirects.
 - **Files are sent as a download,** not shown inside the browser. The exceptions are PNG, JPEG, WebP and GIF pictures that are class `none`, or public. HTML and SVG are never shown. A shared cache may never keep a classified file.
 
 ## Rules
@@ -73,6 +75,6 @@ Each change, each read of a classified file, each refusal by a rule and each fai
 
 ## What this does not protect against
 
-- **Whoever can write to the bucket can change all of this.** Visibility and class are stored on the file. Give the bucket's credentials to RumbuFS only.
+- **Whoever can write to the bucket can change all of this.** Visibility and class are stored on the file. Give the bucket's credentials to RumbuFS only, and let `rumbufs audit-public` look for public files that you do not expect.
 - **Whoever holds a link can use it.** RumbuFS cannot tell who opens it, and cannot take a single link back.
 - **RumbuFS does not look into files.** It checks that the first bytes agree with the declared type. It finds no viruses and no personal data.

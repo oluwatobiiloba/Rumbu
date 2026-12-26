@@ -34,6 +34,7 @@ type hookBE struct {
 	backend.Backend
 	beforeGet func()
 	panicOn   string
+	noPresign bool
 	bodyErr   error
 	tweak     func(*backend.Object)
 }
@@ -43,6 +44,12 @@ func (h *hookBE) Head(ctx context.Context, k key.Key, c backend.Conditions) (bac
 		panic("boom")
 	}
 	return h.Backend.Head(ctx, k, c)
+}
+
+func (h *hookBE) Capabilities() backend.Capabilities {
+	c := h.Backend.Capabilities()
+	c.Presign = c.Presign && !h.noPresign
+	return c
 }
 
 func (h *hookBE) Get(ctx context.Context, k key.Key, o backend.GetOptions) (*backend.Object, error) {
@@ -710,12 +717,17 @@ func TestPanicBeforeHeaders503(t *testing.T) {
 
 func hits(t *testing.T, m *obs.Metrics) float64 {
 	t.Helper()
+	return counter(t, m, "rumbufs_public_negative_cache_hits_total")
+}
+
+func counter(t *testing.T, m *obs.Metrics, name string) float64 {
+	t.Helper()
 	fams, err := m.Registry.Gather()
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, f := range fams {
-		if f.GetName() == "rumbufs_public_negative_cache_hits_total" {
+		if f.GetName() == name {
 			return f.GetMetric()[0].GetCounter().GetValue()
 		}
 	}

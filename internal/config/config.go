@@ -470,6 +470,9 @@ func (l *loader) buildStores() ([]string, error) {
 		if !p.seen["SWEEP_MULTIPART"] {
 			st.SweepMultipart = true
 		}
+		if err := checkRedirects(name, st.Caps, p.rules); err != nil {
+			return nil, err
+		}
 		pol, pw, err := buildPolicy(name, p.def, p.rules)
 		if err != nil {
 			return nil, err

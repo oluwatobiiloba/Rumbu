@@ -23,6 +23,8 @@ type Metrics struct {
 	ListOmittedKeys *prometheus.CounterVec
 	// PublicNegativeHits counts public requests answered from the negative cache.
 	PublicNegativeHits prometheus.Counter
+	// PublicRedirects counts public requests answered with a link to the store.
+	PublicRedirects prometheus.Counter
 	// SweptUploads counts the old multipart uploads the sweeper met.
 	SweptUploads *prometheus.CounterVec
 }
@@ -65,6 +67,9 @@ func NewMetrics() *Metrics {
 		ListOmittedKeys: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "rumbufs_list_omitted_keys_total", Help: "Listed keys and folders left out, by store and reason.",
 		}, []string{"store", "reason"}),
+		PublicRedirects: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "rumbufs_public_redirects_total", Help: "Public requests answered with a redirect to the store.",
+		}),
 		PublicNegativeHits: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "rumbufs_public_negative_cache_hits_total", Help: "Public requests answered 404 from the negative cache.",
 		}),
@@ -77,7 +82,7 @@ func NewMetrics() *Metrics {
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 		m.HTTPRequests, m.HTTPDuration, m.BackendRequests, m.StoreDegraded,
 		m.BufferInUse, m.BudgetExhausted, m.UploadsInFlight, m.UploadsAborted,
-		m.RouteTimeouts, m.ListGuardTrips, m.ListOmittedKeys, m.PublicNegativeHits, m.SweptUploads,
+		m.RouteTimeouts, m.ListGuardTrips, m.ListOmittedKeys, m.PublicNegativeHits, m.PublicRedirects, m.SweptUploads,
 		prometheus.NewGaugeFunc(prometheus.GaugeOpts{
 			Name: "rumbufs_process_max_rss_bytes", Help: "Peak resident set size of the process in bytes.",
 		}, func() float64 { return float64(MaxRSSBytes()) }),

@@ -1,0 +1,6 @@
+key             d/x/y
+rules matched   1  d/**                 prefix "d/"
+                2  d/x/**               prefix "d/x/"
+visibility      private      store default
+classification  pii          derived (private, auto); not stamped
+public_redirect false        strictest of rule 1 (true), rule 2 (false)

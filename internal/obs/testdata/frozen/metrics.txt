@@ -5,6 +5,7 @@ rumbufs_list_guard_trips_total{store,guard}
 rumbufs_list_omitted_keys_total{store,reason}
 rumbufs_process_max_rss_bytes{}
 rumbufs_public_negative_cache_hits_total{}
+rumbufs_public_redirects_total{}
 rumbufs_route_timeouts_total{route}
 rumbufs_store_degraded{store}
 rumbufs_sweeper_uploads_total{store,result}

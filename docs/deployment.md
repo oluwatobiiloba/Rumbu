@@ -15,18 +15,18 @@ For release 0.1.0-rc.1. RumbuFS is a single static binary, usually run as a cont
 
 ## Known limits
 
-The risks that v0.1 ships with, in one place. The labels are those of the [threat model](security/threat-model.md).
+The risks that RumbuFS ships with, in one place. The labels are those of the [threat model](security/threat-model.md).
 
 | | What can happen | What to do |
 | --- | --- | --- |
 | U2 | **Nothing limits requests made with an API key.** A faulty or stolen key can keep RumbuFS and the store busy | Limit requests in the reverse proxy. A built-in limit comes in v0.5 |
 | U3 | **A presigned upload that is never finished stays in the bucket,** up to 5 GiB each. It is private, and nobody is told | Use [uploads in parts](uploads-and-downloads.md#in-parts), which the sweeper removes. Give upload tokens only to people you know, and look for old files that your app does not know |
-| U5 | **Whoever can write to the bucket can make files public.** RumbuFS does not notice | [Give the credential to RumbuFS only](#bucket-write-access-equals-access-admin-u5) |
+| U5 | **Whoever can write to the bucket can make files public.** RumbuFS serves them, and tells you only when you ask | [Give the credential to RumbuFS only](#bucket-write-access-equals-access-admin-u5), and run [`rumbufs audit-public`](#finding-public-files-rumbufs-audit-public) regularly |
 | U6 | **Changing access copies the file onto itself.** In our tests AWS kept the storage class, encryption, tags and checksum. On the other stores some of these could not be tested | If you depend on them, try it with one file first ([matrix](compat/matrix.md)) |
 | U7 | **The public route can show whether a private file exists,** to someone who guesses its exact key and measures the time of many requests | Use generated keys where a name alone tells something |
 | U8 | **Versioned buckets are not supported.** Old versions keep their old access state, and deleting a file leaves them | Turn versioning off |
 | U11 | **Whoever holds a presigned upload's token can publish the file again** after you made it private, until the token expires. Only if the token was made for a public file | Delete the file, or use a short `ttl_seconds` |
-| U12 | **A presigned download keeps working** until it expires, up to 24 hours, also after the file is replaced or its class is raised | Use [signed links](uploads-and-downloads.md#signed-links), which are checked on every use. Or set `presign_direct: false` for the prefix |
+| U12 | **A presigned download keeps working** until it expires, up to 24 hours, also after the file is replaced or its class is raised | Use [signed links](uploads-and-downloads.md#signed-links), which are checked on every use. Or set `presign_direct: false` for the prefix. With [`public_redirect`](#redirecting-large-downloads) every visitor gets such a link, for 5 minutes |
 | U14 | **Two changes of access to one file at the same moment: the last one wins.** A class that was raised in that moment can be lost | After you raise a class while uploads are running, read it back |
 
 Also:
@@ -162,16 +162,16 @@ stores:
 ```
 
 - **`default_classification`** defaults to `auto`: a private object reads as `pii` and a public one as `none`, and a derived class is never written to the object. `none`, `internal`, `pii` or `sensitive` replaces that for every object that no rule classifies. **The one-line opt-out is `default_classification: none`**, which restores the plain behaviour where only your rules classify. It also removes the PII handling of private files, for example the audit line on each read. Check the result with `rumbufs policy explain`.
-- **Rule fields** (`stores.<name>.rules[N]`, numbered from 1 in messages and in `explain`): `match` (required), `visibility`, `classification`, `max_visibility`, `presign_direct`, `signed_url_max_ttl`, `public_cache_ttl`, `max_bytes` (an integer, or a `KiB`, `MiB`, `GiB` or `TiB` suffix, above 0) and `allowed_types` (a non-empty list of lowercase `type/subtype` or `type/*`). An unknown field, or a rule that sets nothing beyond `match`, refuses startup.
+- **Rule fields** (`stores.<name>.rules[N]`, numbered from 1 in messages and in `explain`): `match` (required), `visibility`, `classification`, `max_visibility`, `presign_direct`, `signed_url_max_ttl`, `public_cache_ttl`, `max_bytes` (an integer, or a `KiB`, `MiB`, `GiB` or `TiB` suffix, above 0), `allowed_types` (a non-empty list of lowercase `type/subtype` or `type/*`) and `public_redirect`. An unknown field, or a rule that sets nothing beyond `match`, refuses startup.
 - **Matching.** `*` matches one segment. A trailing `**` matches one or more segments, so `public/**` matches `public/` and `public/a/b` but not `public`. Any other `**` matches zero or more. Rule order never matters.
 - **Combining.** `visibility` comes from the most specific matching rule. `classification` is the highest of all matching rules and never goes down. The other settings are ceilings: the strictest matching rule wins. Two equally specific rules that disagree on `visibility` refuse startup and the message names both. [ADR 0010](decisions/0010-rule-semantics.md) has the rules and worked examples.
 - **`allowed_types`** compares the media type without parameters, lowercased. A type is allowed when every matching rule's list allows it. Two overlapping rules whose lists share no type log a startup warning (only pairs are checked).
-- **Where the ceilings apply:** `max_visibility` (writes, flips, `complete` and the public route), `public_cache_ttl` (the public route), `presign_direct` (presigned uploads and downloads), `signed_url_max_ttl` (every link, token and presigned URL, at least `1s`), and `max_bytes` and `allowed_types` (the proxy PUT, `createObject`, the destination of a copy or move, the `content_type` of a metadata PATCH, and every upload through a token). A stricter `signed_url_max_ttl`, `max_bytes` or `allowed_types` also ends the links and tokens that no longer fit it (`401 token_invalid`, audited as `auth.fail`). `presign_direct: false` stops new presigned URLs, part URLs included; one that was already issued works until it expires, and its upload can still be completed. Every other refusal by a rule writes a `policy.deny` audit line.
+- **Where the ceilings apply:** `max_visibility` (writes, flips, `complete` and the public route), `public_cache_ttl` (the public route), `presign_direct` (presigned uploads and downloads, and redirects), `public_redirect` (the public route), `signed_url_max_ttl` (every link, token and presigned URL, at least `1s`), and `max_bytes` and `allowed_types` (the proxy PUT, `createObject`, the destination of a copy or move, the `content_type` of a metadata PATCH, and every upload through a token). A stricter `signed_url_max_ttl`, `max_bytes` or `allowed_types` also ends the links and tokens that no longer fit it (`401 token_invalid`, audited as `auth.fail`). `presign_direct: false` stops new presigned URLs, part URLs included; one that was already issued works until it expires, and its upload can still be completed. Every other refusal by a rule writes a `policy.deny` audit line.
 - **Who may publish.** Asking for `public` above the rule default needs the `access:write` scope; a rule whose default is `public` lets `objects:write` alone store public objects. The access PATCH always needs `access:write`. A `pii` object can be public only under a key RumbuFS generated, and a `sensitive` object never.
 
 ### Bucket write access equals access-admin (U5)
 
-RumbuFS keeps access state in each object's metadata. Anyone who holds write credentials to the bucket outside RumbuFS can stamp `rumbufs-visibility: public` on an object, or change its class, and RumbuFS will serve it. v0.1 cannot detect this (`audit-public` arrives in v0.2). Treat write access to the bucket as the same privilege as `access:write`, give RumbuFS's credential to nothing else, and keep other writers out of buckets RumbuFS serves. An object whose metadata was damaged fails closed: an unknown visibility reads as `private`, and an unknown class as `sensitive`.
+RumbuFS keeps access state in each object's metadata. Anyone who holds write credentials to the bucket outside RumbuFS can stamp `rumbufs-visibility: public` on an object, or change its class, and RumbuFS will serve it. RumbuFS does not notice this by itself; [`rumbufs audit-public`](#finding-public-files-rumbufs-audit-public) shows you what is public now. Treat write access to the bucket as the same privilege as `access:write`, give RumbuFS's credential to nothing else, and keep other writers out of buckets RumbuFS serves. An object whose metadata was damaged fails closed: an unknown visibility reads as `private`, and an unknown class as `sensitive`.
 
 ## Conditional writes
 
@@ -188,6 +188,30 @@ A content PUT over a key sends `If-Match` with the ETag of the HEAD RumbuFS just
 - **Rate limit.** Per client address: 50 requests per second, burst 100, remembered for at most 10,000 clients (an LRU per replica; IPv6 is keyed by its `/64`). The limiter bounds RumbuFS's memory. It is not a defence against an attacker who controls more than 10,000 `/64` prefixes, because an evicted bucket refills; put a CDN or the proxy's own limits in front of a route that must withstand that.
 - **Audit.** A public read that returns a body (`200` or `206`) of an `internal` or `pii` object writes `object.read` with actor `{"type":"public"}`, no actor `id`, and the hashed `client_ip`. Answers of `304`, `412`, `416`, `404`, `429` and `503` are not audited; the HTTP metrics count them under the route pattern `/p/*`, never the path.
 - **Conditions and ranges** are evaluated in RumbuFS, never forwarded: `If-Match`, `If-None-Match`, `If-Modified-Since` (a date in the future is ignored), `If-Unmodified-Since` and `If-Range`. A multi-range or malformed `Range` is served as a full `200`. `412` and `416` have empty bodies, and `416` carries `Content-Range: bytes */<size>`. A failure part-way through a body closes the connection.
+
+### Redirecting large downloads
+
+Normally every byte of a public file goes from the store to RumbuFS and from there to the visitor. For large files you can send the visitor to the store instead:
+
+```yaml
+    rules:
+      - match: "downloads/**"
+        visibility: public
+        public_redirect: true
+```
+
+A visitor of `/p/{store}/downloads/app.zip` then gets a `302` with a presigned URL, and downloads from the store. The URL works for 5 minutes. A download that has started goes on after that, but a later request with the same URL is refused, for example to resume. `signed_url_max_ttl` on the prefix and `tokens.ttl_cap.none` can make it shorter.
+
+- **Only files of class `none` are redirected.** A public file of class `internal` or `pii` under the rule goes through RumbuFS as before, with its audit line. A private file is the same `404` as always.
+- **Use it for** installers, archives, videos and other large files. **Do not use it for small images.** Each request gets a new URL, so browsers and CDNs cannot keep the file, and two round trips are slower than one. If a CDN stands in front of RumbuFS, `public_cache_ttl` is usually the better way.
+- **Visitors must reach the store's address.** If `endpoint` is an internal host name, set [`presign_endpoint`](#presigned-urls). The store needs the capability `presign`; without it RumbuFS refuses to start with this rule.
+- **The URL shows** the name of the bucket, the file's key and the ID of the access key. It never shows the secret key.
+- **Whoever has the URL can use it** until it expires, also when the file has become private or was replaced in the meantime.
+- **The store answers, not RumbuFS.** The media type, the file name, "download, do not show" and `Cache-Control` are signed into the URL, so the visitor cannot change them. `X-Content-Type-Options` and `Content-Security-Policy` are missing from the store's answer. An error page of the store, for an expired URL, is its own XML.
+- **The rate limit** counts requests to RumbuFS, not downloads from the store. The store bills you for its traffic.
+- **A web page that reads the file with a script** (`fetch`) needs a [CORS rule on the bucket](#browsers-on-another-origin). Links, `<video>` and `<img>` do not.
+
+`rumbufs_public_redirects_total` counts the redirects. `rumbufs policy explain` shows whether a name can be redirected.
 
 ### Client address and trusted proxies
 
@@ -210,6 +234,32 @@ classification  pii          rule 2; stamped on write
 public_cache_ttl 10m         rule 2 (applies only while public)
 public          refused      pii needs a generated key
 ```
+
+## Finding public files: `rumbufs audit-public`
+
+`rumbufs audit-public [--config <path>] [--json] [--] <store> [<prefix>]` lists every file that is marked public in the store, and says whether RumbuFS serves it now. It loads the config the way `probe` does, and it only reads.
+
+```
+$ rumbufs audit-public --config rumbufs.yaml media
+public   pii        object   generated  -                            avatars/0190f3a2-7c1b-7d2e-9a4f-3b5c6d7e8f90
+blocked  pii        rule     chosen     public_pii_needs_opaque_key  avatars/ada.png
+public   none       default  chosen     -                            public/logo.png
+checked 5210 files: 2 public (1 of class pii), 1 blocked, 0 with a forged key mark; 0 names skipped
+1 files need a look
+```
+
+The columns are the state, the class and where it comes from, how the name was made, the reason, and the name. Compare the public files with what you expect. Two kinds need a look, because normal use of RumbuFS does not lead to them:
+
+| What it says | What it means | What to do |
+| --- | --- | --- |
+| `blocked` | The file is marked public, but a rule or its class forbids it, so visitors get a `404`. You made a rule stricter, or another program wrote the mark. It would be public again if the rule went away | Set it to `private` with a `PATCH` on `/v1/stores/{store}/access/{key}` |
+| `forged` | The mark says that RumbuFS made up the name, but the name is not of that kind. RumbuFS never writes this. With it, a `pii` file under a name that can be guessed is served | Find out who else can write to the bucket, and [change that credential](#bucket-write-access-equals-access-admin-u5). Then make the file private or delete it |
+
+- **Run it on a schedule,** once a day for example, and raise an alarm on exit code 3. Exit 0: complete, nothing needs a look. Exit 3: complete, something does. Exit 1: the run failed or is incomplete. Exit 2: usage error, an unknown store or an invalid prefix.
+- **`--json`** writes one JSON object per line and a summary as the last line. Use it for scripts: its fields do not change ([ADR 0018](decisions/0018-public-report-and-redirect.md) lists them), while the text may. To notice new public files, compare the lines with those of the day before.
+- **It costs one request per file,** because a listing does not say what is public. It makes 16 at a time. When the store answers in 50 ms, that is about 320 files a second, so a million files take about 50 minutes. A prefix makes it shorter.
+- **It prints the names of files.** Keep its output where only people who may see them can read it.
+- **It shows one moment.** A file that is written while it runs may be missing. On a versioned bucket it sees current versions only. It needs the permissions to list and to read.
 
 ## Checksums and connections
 
@@ -389,6 +439,7 @@ This is the form that the R2 dashboard and the S3 console take. With the AWS CLI
 - **On garage use multipart uploads.** A single presigned PUT is off there ([why](#presigned-urls)).
 - **A CORS rule is not access control.** It only tells browsers which pages may read the answers. The signature decides what a request may do.
 - **The browser must reach the bucket's address.** If the store's `endpoint` is an internal host name, set [`presign_endpoint`](#presigned-urls), or use intake tokens and signed links: they go through RumbuFS.
+- **A page that reads `/p/` with a script** and meets a [redirect](#redirecting-large-downloads) reads from the bucket. After a redirect to another host the browser may send `Origin: null`, so for these files the rule needs `"AllowedOrigins": ["*"]` with `GET`.
 - **A strict `Content-Security-Policy` on your page** needs both hosts in `connect-src`.
 
 ## Metrics

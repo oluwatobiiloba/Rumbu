@@ -54,7 +54,7 @@ token in the path; "none" means no credential. Paths use `{key}` as a greedy par
 | `getMultipartPartUrls` | POST | `/v1/u/{token}/parts` | token | 200 | 400, 401, 408, 413, 415, 429, 500, 503 |
 | `completeUpload` | POST | `/v1/u/{token}/complete` | token | 200 | 400, 401, 404, 408, 409, 413, 415, 422, 429, 500, 503 |
 | `getSignedDownload` | GET | `/v1/d/{token}` | token | 200, 206 | 401, 404, 416, 429, 500, 503 |
-| `getPublicObject` | GET | `/p/{store}/{key}` | none | 200, 206, 304 | 404, 412, 416, 429, 503 |
+| `getPublicObject` | GET | `/p/{store}/{key}` | none | 200, 206, 302, 304 | 404, 412, 416, 429, 503 |
 | `getHealth` | GET | `/health` | none | 200 | - |
 | `getReady` | GET | `/ready` | none | 200 | 503 |
 | `getVersion` | GET | `/version` | none | 200 | - |
@@ -65,7 +65,7 @@ Notes on the table:
 - How `putObject`, `createObject`, `getObject` and `headObject` move bytes, with the deadlines and failure answers, is in [Uploads and downloads](../docs/uploads-and-downloads.md).
 - `putObject` and `createObject` also need `access:write` when they ask for `public` above the rule default (ADR 0010
   section 6, R26). A security requirement cannot express a condition, so the operation text states it.
-- `getPublicObject` answers exactly 200, 206, 304, 404, 412, 416, 429, 503 and has no `default` (ADR 0017 section 4).
+- `getPublicObject` answers exactly 200, 206, 302, 304, 404, 412, 416, 429, 503 and has no `default` (ADR 0017 section 4). The 302 is new in v0.2 and appears only under a rule with `public_redirect` (ADR 0018 section 2).
   Its 404, 429 and 503 have fixed bodies (`PublicProblem`, byte-identical to the ADR); 412 and 416 are empty.
 - `getHealth`, `getReady`, `getVersion` and `getMetrics` declare no 4xx, because ADR 0017's catalogue gives them no
   error. `getReady` answers 503 only while starting or draining (ADR 0015 section 5).

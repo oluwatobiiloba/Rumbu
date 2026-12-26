@@ -142,3 +142,4 @@ Rules exist only in the YAML file, as a list under `stores.<name>.rules`. What t
 | `public_cache_ttl` | none | `0` to `1h` | How long browsers and CDNs may keep a public file. Without it they may not. |
 | `max_bytes` | none | A number, or with `KiB`, `MiB`, `GiB`, `TiB` | The largest file. |
 | `allowed_types` | none | A list such as `[image/*, application/pdf]` | The media types that may be stored. |
+| `public_redirect` | none | `true` or `false` | `true`: visitors of a public file of class `none` are [sent to the store](deployment.md#redirecting-large-downloads) for it. |

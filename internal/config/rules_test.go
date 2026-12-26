@@ -36,6 +36,8 @@ func TestRulesYAML(t *testing.T) {
         presign_direct: false
         max_visibility: private
         allowed_types: [image/png, "image/*"]
+      - match: "downloads/**"
+        public_redirect: true
 `))
 	p := c.Stores["media"].Policy
 	if p == nil {
@@ -47,6 +49,9 @@ func TestRulesYAML(t *testing.T) {
 	}
 	if got := p.Evaluate(k).Class.Value; got != backend.ClassPII {
 		t.Fatalf("class = %v, want PII", got)
+	}
+	if k, err = key.Parse("downloads/app.zip"); err != nil || !p.MayRedirect(k) {
+		t.Fatalf("no redirect under the rule that sets it (%v)", err)
 	}
 }
 
@@ -62,6 +67,8 @@ func TestRulesYAMLErrors(t *testing.T) {
 		{"rule scalar", r("      - x\n"), []string{"stores.media.rules[1]", "must be a mapping", "line 10"}},
 		{"visibility case", r("      - match: a/\n        visibility: Public\n"), []string{"stores.media.rules[1].visibility", "line 11"}},
 		{"class case", r("      - match: a/\n        classification: PII\n"), []string{"stores.media.rules[1].classification", "line 11"}},
+		{"redirect yes", r("      - match: a/\n        public_redirect: yes\n"), []string{"stores.media.rules[1].public_redirect", "true or false", "line 11"}},
+		{"redirect without presign", mediaDoc("    capabilities:\n      presign: false\n    rules:\n      - match: b/\n        public_redirect: false\n      - match: a/\n        public_redirect: true\n"), []string{"stores.media.rules[2].public_redirect", "capability presign", "line 15"}},
 		{"presign yes", r("      - match: a/\n        presign_direct: yes\n"), []string{"stores.media.rules[1].presign_direct", "true or false", "line 11"}},
 		{"max_bytes MB", r("      - match: a/\n        max_bytes: 20MB\n"), []string{"stores.media.rules[1].max_bytes", "line 11"}},
 		{"max_bytes fraction", r("      - match: a/\n        max_bytes: 1.5MiB\n"), []string{"stores.media.rules[1].max_bytes", "line 11"}},

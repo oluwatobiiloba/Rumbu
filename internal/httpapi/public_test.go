@@ -10,11 +10,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"sort"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/oluwatobiiloba/rumbu/internal/access"
 	"github.com/oluwatobiiloba/rumbu/internal/auth"
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
 	"github.com/oluwatobiiloba/rumbu/internal/clientip"
@@ -300,6 +302,61 @@ func wantDeclared(t *testing.T, method, path string, status int, h http.Header) 
 		if n != "Date" && !decl[n] {
 			t.Errorf("%s %s -> %d sends %s, which the spec does not declare", method, path, status, n)
 		}
+	}
+}
+
+// TestPublicRedirectContract: a redirect matches the contract, lives five
+// minutes or as long as the caps and rules allow, and follows a change of the
+// class or the visibility at once.
+func TestPublicRedirectContract(t *testing.T) {
+	hn := newHarness(t)
+	on := true
+	hn.setRules(
+		access.Rule{Match: "dl/**", PublicRedirect: &on},
+		access.Rule{Match: "dl/short/**", SignedURLMaxTTL: 90 * time.Second},
+	)
+	authz := hn.publicKey()
+	get := func(p string) resp { return hn.obj(http.MethodGet, pubBase+p, nil, "Authorization", "-") }
+	expires := func(p string) string {
+		t.Helper()
+		r := get(p)
+		if r.Status != http.StatusFound || len(r.Body) != 0 {
+			t.Fatalf("%s: %d %s", p, r.Status, r.Body)
+		}
+		wantDeclared(t, http.MethodGet, "/p/files/k", 302, r.Header)
+		u, err := url.Parse(r.Header.Get("Location"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return u.Query().Get("X-Amz-Expires")
+	}
+	for _, k := range []string{"dl/app.zip", "dl/short/app.zip", "other/app.zip"} {
+		hn.put(k, "0123456789", "Authorization", authz, "Rumbufs-Visibility", "public", "Content-Type", "application/zip")
+	}
+	if got := expires("dl/app.zip"); got != "300" {
+		t.Errorf("the link lives %s seconds, want 300", got)
+	}
+	if got := expires("dl/short/app.zip"); got != "90" {
+		t.Errorf("the link lives %s seconds under signed_url_max_ttl 90s", got)
+	}
+	if r := get("other/app.zip"); r.Status != 200 {
+		t.Errorf("without a rule: %d", r.Status)
+	}
+
+	hn.accPatch("dl/app.zip", `{"classification":"internal"}`, "Authorization", authz)
+	if r := get("dl/app.zip"); r.Status != 200 || r.Header.Get("Location") != "" {
+		t.Errorf("after a change to internal: %d", r.Status)
+	}
+	hn.accPatch("dl/short/app.zip", `{"visibility":"private"}`, "Authorization", authz)
+	if r := get("dl/short/app.zip"); r.Status != 404 || r.Header.Get("Location") != "" {
+		t.Errorf("after a change to private: %d", r.Status)
+	}
+
+	hn.tokens.Caps.None = 2 * time.Minute
+	hn.rebuild()
+	hn.put("dl/b.zip", "x", "Authorization", authz, "Rumbufs-Visibility", "public")
+	if got := expires("dl/b.zip"); got != "120" {
+		t.Errorf("the link lives %s seconds under a cap of 2m", got)
 	}
 }
 

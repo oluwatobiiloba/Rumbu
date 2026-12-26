@@ -52,3 +52,16 @@ func writeEmpty(w http.ResponseWriter, status int, size int64) {
 	}
 	w.WriteHeader(status)
 }
+
+// redirect answers 302 with a link to the store. The link is a secret that
+// works for minutes, so nothing may keep the answer or pass it on as a Referer.
+func redirect(w http.ResponseWriter, link string) {
+	clearHeader(w)
+	h := w.Header()
+	h.Set("Location", link)
+	h.Set("Content-Length", "0")
+	h.Set("Cache-Control", "no-store")
+	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusFound)
+}

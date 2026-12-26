@@ -101,6 +101,22 @@ func (p *Policy) Explain(k key.Key, generated bool) string {
 			p.ceilingSource(ev.PresignDirect, func(r compiled) string { return strconv.FormatBool(*r.PresignDirect) }))
 	}
 
+	if ev.PublicRedirect.Set {
+		src := p.ceilingSource(ev.PublicRedirect, func(r compiled) string { return strconv.FormatBool(*r.PublicRedirect) })
+		switch {
+		case !ev.PublicRedirect.Value:
+			line("public_redirect", "false", src)
+		case pubClass > backend.ClassNone:
+			line("public_redirect", "none", "class "+pubClass.String())
+		case !p.MayRedirect(k):
+			line("public_redirect", "none", "presign_direct false")
+		case eff.Visibility != backend.Public:
+			line("public_redirect", "true", src+" (applies only while public)")
+		default:
+			line("public_redirect", "true", src)
+		}
+	}
+
 	// The public line gives the engine's first reason (publicBlock).
 	switch {
 	case pubClass == backend.ClassSensitive:

@@ -54,6 +54,10 @@ type Deps struct {
 	Tokens TokenSettings
 }
 
+// publicLinkTTL is the longest lifetime of a link that the public route gives
+// out (R240).
+const publicLinkTTL = 5 * time.Minute
+
 type server struct {
 	stores          map[string]backend.Backend
 	policies        map[string]*access.Policy
@@ -110,12 +114,15 @@ func newServer(d Deps) *server {
 		Stores: d.Stores, Policies: d.Policies, Settings: d.Public, ClientIP: d.ClientIP,
 		Audit: d.Audit, Log: d.Log, Metrics: d.Metrics, WriteIdle: s.timeouts.WriteIdle,
 		RequestID: requestIDFrom, OnClientGone: markGone,
+		LinkTTL: func(ruleMax time.Duration) (time.Duration, error) {
+			return s.tokens.Caps.Grant(backend.ClassNone, 0, publicLinkTTL, ruleMax)
+		},
 	})
 	return s
 }
 
 // New returns the router. Unknown routes and unserved methods answer
-// 404 not_found (C9): there is no 405 code and no path ever redirects, so
+// 404 not_found (C9): there is no 405 code and the router never redirects, so
 // neither RedirectSlashes nor StripSlashes is installed.
 func New(d Deps) http.Handler {
 	s := newServer(d)

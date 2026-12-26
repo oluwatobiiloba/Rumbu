@@ -138,14 +138,14 @@ func startNodeOn(t *testing.T, fake *memfake.Fake, extra ...string) *node {
 
 // launch starts the server with env and waits until it is ready. A nil
 // newBackend is the S3 driver, as in production.
-func (n *node) launch(t *testing.T, env []string, newBackend func(string, config.Store) (backend.Backend, error)) {
+func (n *node) launch(t *testing.T, env []string, newBackend func(string, config.Store) (backend.Backend, error), args ...string) {
 	t.Helper()
 	listening := make(chan string, 1)
 	hooks := serveHooks{newBackend: newBackend, listening: func(a string) { listening <- a }}
 	ctx, cancel := context.WithCancel(context.Background())
 	n.cancel = cancel
 	t.Cleanup(cancel)
-	go func() { n.done <- dispatch(ctx, []string{"serve"}, env, n.out, n.errOut, hooks) }()
+	go func() { n.done <- dispatch(ctx, append([]string{"serve"}, args...), env, n.out, n.errOut, hooks) }()
 	select {
 	case n.addr = <-listening:
 	case code := <-n.done:

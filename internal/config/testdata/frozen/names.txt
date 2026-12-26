@@ -75,5 +75,6 @@ stores.<name>.rules[].max_bytes
 stores.<name>.rules[].max_visibility
 stores.<name>.rules[].presign_direct
 stores.<name>.rules[].public_cache_ttl
+stores.<name>.rules[].public_redirect
 stores.<name>.rules[].signed_url_max_ttl
 stores.<name>.rules[].visibility

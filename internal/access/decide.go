@@ -107,6 +107,21 @@ func (p *Policy) CheckPresign(k key.Key, cls backend.Class, upload bool) error {
 	return nil
 }
 
+// MayRedirect reports whether the rules let the public route answer some object
+// of k with a link to the store (ADR 0018 section 2). It depends on the name
+// alone, never on what is stored.
+func (p *Policy) MayRedirect(k key.Key) bool {
+	ev := p.Evaluate(k)
+	return ev.PublicRedirect.Value && p.CheckPresign(k, max(ev.Class.Value, backend.ClassNone), false) == nil
+}
+
+// AllowRedirect reports whether a public read of an object of k with the state
+// eff may be answered with a link to the store: the rules switch it on, the
+// object is public and its class is none.
+func (p *Policy) AllowRedirect(k key.Key, eff Effective) bool {
+	return p.MayRedirect(k) && eff.Visibility == backend.Public && p.CheckPresign(k, eff.Class, false) == nil
+}
+
 // DecideWrite returns the Meta to stamp for a PUT of k and its effective
 // state. existing is nil when the key holds no object. The ID is left empty.
 // The class is the highest of the request, the existing explicit stamp and

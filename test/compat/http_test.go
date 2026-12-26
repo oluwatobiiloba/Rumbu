@@ -222,11 +222,14 @@ func startServer(t *testing.T) (*server, error) {
 			fmt.Fprintf(&y, "    checksums: %s\n", v)
 		}
 		// Rules are YAML only, and only for keys under this run's prefix. Every
-		// other case writes its keys outside these two subtrees, so they run with
-		// no rule at all.
+		// other case writes its keys outside these subtrees, so they run with no
+		// rule at all.
 		y.WriteString("    rules:\n")
 		for _, pattern := range ruleMatches(testKey(t, "")) {
 			fmt.Fprintf(&y, "      - match: %q\n        classification: pii\n", pattern)
+		}
+		if hasFlag(target, "presign") { // without it the server refuses the rule.
+			y.WriteString(redirectRules(testKey(t, "")))
 		}
 	}
 	y.WriteString("api_keys:\n  full:\n    hash: ${COMPAT_FULL_HASH}\n    scopes: [objects:read, objects:write, objects:delete, access:write]\n    prefixes: \"*\"\n    stores: \"*\"\n")
@@ -394,6 +397,7 @@ func TestHTTP(t *testing.T) {
 		{"HTTP-SCOPE", "", httpScope},
 		{"HTTP-PUB-404", "", httpPub404},
 		{"HTTP-PUB-SERVE", "", httpPubServe},
+		{"HTTP-PUB-REDIRECT", "presign", httpPubRedirect},
 		{"HTTP-PUB-PII", "copy_replace_metadata", httpPubPII},
 		{"HTTP-PUB-COPY", "server_side_copy", httpPubCopy},
 		{"HTTP-ZERO-1", "", httpZero1},
