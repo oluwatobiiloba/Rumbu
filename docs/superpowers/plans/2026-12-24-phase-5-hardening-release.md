@@ -94,10 +94,10 @@ Everything in the earlier plans' Global Constraints still holds. Additions:
 
 ## Task 7: Provider proof
 
-- [ ] The full suite on Garage, SeaweedFS, AWS and R2 at the release commit; the matrix is published from it. AWS and R2 ran in full on 2026-12-25 at `eae6efe`, with the 6 GiB case, which passes on both. The one failure is `LC-MUT` on R2, the known deviation. All four stores ran at `e026826`, after the listing fix, without the 6 GiB case, with the same result. Still to do: all four at the release commit.
+- [x] The full suite on Garage, SeaweedFS, AWS and R2 at the release commit; the matrix is published from it. Done for `rc.1` on 2026-12-26 at `54eda6e`; only docs changed between it and the tag. The one failure is `LC-MUT` on R2, the known deviation. The 6 GiB case ran on 2026-12-25 at `eae6efe` and passes on AWS and R2. A code change before `v0.1.0` needs another run.
 - [x] `LC-URLENC` on AWS and R2: form decoding is exact on all four stores.
 - [x] The owner decides on `EncodingType=url` (R225): adopted, for files and for open uploads (R235).
-- [x] The key grammar refuses U+FFFE and U+FFFF (R236, owner), before it becomes permanent. Garage and SeaweedFS pass in full with it; AWS and R2 run it at the release commit.
+- [x] The key grammar refuses U+FFFE and U+FFFF (R236, owner), before it becomes permanent. All four stores ran with it at the release commit.
 - [ ] `rumbufs probe` and `/ready` under the smallest permission set on AWS and R2 (U9). The suite does it as `MIN-PERM` once `SPIKE_{AWS,R2}_MIN_{ACCESS_KEY,SECRET_KEY}` are set; Garage and SeaweedFS pass.
 - [ ] CP6 on a versioned AWS bucket (U8). Without it the guide says "unsupported".
 - [x] `run.sh` exits non-zero after a signal, and a filtered run no longer overwrites a full report.
@@ -120,12 +120,12 @@ Everything in the earlier plans' Global Constraints still holds. Additions:
 The repository becomes public first, and `rc.1` follows (R231, R233). The order matters: signing and the docs site work only in a public repository, and the README pulls the image without a login.
 
 1. **Ready (done 2026-12-26):** the name is settled (R237), the storage tests on AWS and R2 are done and their results committed, and the two scans at the top of this task are clean.
-2. **Make the repository public:** Settings, General, Danger Zone. The logs of all past Actions runs become visible with it. Until step 7 visitors see `main` without a README, so go on the same day.
-3. **Private vulnerability reporting:** Settings, Security. `SECURITY.md` sends people there, so turn it on at once.
-4. **Actions, General:** approval for the workflows of every outside contributor.
-5. **A rule for `main`:** pull request required, no force push, no deletion, and these checks: `lint`, `test`, `vuln`, `browser`, `spec`, `spikes`, `image`, `gate`, `compat`, `quickstart`, `docs`, `release-check`, `pinned`, `secrets`.
-6. **A rule for tags `v*`:** only the owner creates them, and nobody moves or deletes them. Release signatures name the tag.
-7. **Phases 4 and 5:** open one pull request from `phase-5` to `main`. It contains `phase-4`, so pull request 27 is merged with it. When its checks are green, merge it with a merge commit, as before. `README.md` and `docs/quickstart.md` name `0.1.0-rc.1`, which exists after step 10, and can be pulled after step 11.
+2. **Make the repository public (done 2026-12-26):** Settings, General, Danger Zone. The logs of all past Actions runs become visible with it. Until step 7 visitors see `main` without a README, so go on the same day.
+3. **Private vulnerability reporting (done):** Settings, Security. `SECURITY.md` sends people there, so turn it on at once.
+4. **Actions, General (done):** approval for the workflows of every outside contributor.
+5. **A rule for `main` (done):** pull request required, no force push, no deletion, and these checks: `lint`, `test`, `vuln`, `browser`, `spec`, `spikes`, `image`, `gate`, `compat`, `quickstart`, `docs`, `release-check`, `pinned`, `secrets`.
+6. **A rule for tags `v*` (done, as two rules):** only the owner creates them, and nobody moves or deletes them. Release signatures name the tag.
+7. **Phases 4 and 5 (done, pull request 28):** open one pull request from `phase-5` to `main`. It contains `phase-4`, so pull request 27 is merged with it. When its checks are green, merge it with a merge commit, as before. `README.md` and `docs/quickstart.md` name `0.1.0-rc.1`, which exists after step 10, and can be pulled after step 11.
 8. **Pages:** source "GitHub Actions". `docs.yml` publishes by itself once the release has succeeded. It runs from `main`, which the `github-pages` environment allows by default.
 9. **Tag:** `git tag -s v0.1.0-rc.1 -m v0.1.0-rc.1`, then `git push origin v0.1.0-rc.1`.
 10. **Watch the `release` workflow.** It is the first real run of the signing. If it fails before "Tag the image", nothing with a version name was published: fix it on `main` and use the next number, `rc.2`.
