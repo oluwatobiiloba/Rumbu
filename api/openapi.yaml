@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: Rumbu API
+  title: RumbuFS API
   version: 0.1.0
   summary: Stateless REST file API in front of S3-compatible buckets.
   license:
@@ -35,9 +35,15 @@ info:
     ## Keys in paths
 
     A key contains `/`, which an OpenAPI path template cannot match. Every `{key}` path parameter in this file
-    carries `x-rumbu-greedy: true`: it matches the rest of the path, slashes included (ADR 0007). A client
+    carries `x-rumbufs-greedy: true`: it matches the rest of the path, slashes included (ADR 0007). A client
     percent-encodes the key as one value, so `a/b` is sent as `a%2Fb`; the server also accepts the literal-slash
     form. `%2F` is the byte `/`, never a separator. See the `Key` parameter for the grammar (ADR 0008).
+
+    ## Request bodies
+
+    A client must send the body it announces. A request that takes no body, such as a GET, but announces one that does
+    not arrive within 5 seconds is `408 client_timeout`, and one over 256 KiB is `413 payload_too_large`. This holds on
+    every route, so it is not listed with each.
 
     ## Errors
 
@@ -45,11 +51,11 @@ info:
     of the `Problem` schema and `Cache-Control: no-store`. Clients branch on `code`, never on status. The
     public route has its own three fixed answers (`PublicProblem`).
   contact:
-    name: Rumbu
+    name: RumbuFS
     url: https://github.com/oluwatobiiloba/rumbu
 servers:
   - url: http://127.0.0.1:8080
-    description: Local development (`RUMBU_DEV=true`).
+    description: Local development (`RUMBUFS_DEV=true`).
 tags:
   - name: objects
     description: Read, write and delete objects through the proxy.
@@ -76,10 +82,10 @@ paths:
       summary: Store an object under a caller-chosen key
       description: |
         Streams the body to the bucket. An unknown length (`Transfer-Encoding: chunked`) is allowed and goes through
-        Rumbu's own multipart (ADR 0013): 8 MiB parts, at most 78 GiB when the length is unknown, up to about 156 GiB
+        RumbuFS's own multipart (ADR 0013): 8 MiB parts, at most 78 GiB when the length is unknown, up to about 156 GiB
         when `Content-Length` is sent. Larger objects must use presigned multipart.
 
-        The visibility is the `Rumbu-Visibility` header if given, else the rule default, else `private`. It is never inherited from
+        The visibility is the `Rumbufs-Visibility` header if given, else the rule default, else `private`. It is never inherited from
         an object being replaced (ADR 0011 section 1). Asking `public` where the rule default is not `public` also
         needs `access:write` (R26). The class is inherited from an existing explicit class and can only be raised.
         A `pii` object cannot be public under a caller-chosen key (`409 public_pii_needs_opaque_key`), a `sensitive`
@@ -98,7 +104,7 @@ paths:
         A part that does not arrive within the per-part read deadline is `408 client_timeout`. A full upload buffer
         budget is `503 budget_exhausted` with `Retry-After: 1`.
 
-        Where the store honours conditional writes (`conditional_put`, R159), the write is conditional on what Rumbu
+        Where the store honours conditional writes (`conditional_put`, R159), the write is conditional on what RumbuFS
         read first: `If-Match` the ETag it saw, or `If-None-Match: *` when the key was absent. If the object changed
         in between, nothing is stored and the answer is `409 write_conflict` (audited as an `error` on
         `object.write`, not as `policy.deny`). Where the store does not honour them, the last writer wins.
@@ -271,8 +277,8 @@ paths:
         Rewrites the six content headers (`Content-Type`, `Cache-Control`, `Content-Disposition`,
         `Content-Encoding`, `Content-Language`, `Expires`) by copy-to-self with `REPLACE`, conditioned on the ETag
         read just before (ADR 0011 section 2). A member that is absent is left as it is; `null` clears it.
-        Rumbu's own `rumbu-*` names, including `rumbu-id`, `rumbu-key` and `rumbu-v`, are preserved, and every other
-        metadata name already on the object is written back unchanged (ADR 0009 section 6). Rumbu does not accept
+        RumbuFS's own `rumbufs-*` names, including `rumbufs-id`, `rumbufs-key` and `rumbufs-v`, are preserved, and every other
+        metadata name already on the object is written back unchanged (ADR 0009 section 6). RumbuFS does not accept
         client-supplied user metadata in v0.1. A rewrite that would take the metadata over 2 KB fails and leaves the
         object unchanged (`413 payload_too_large`). A `content_type` that the key's rules do not allow is
         `415 unsupported_media_type`, audited as `policy.deny`. A changed object that the retry cannot resolve is
@@ -294,6 +300,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '408': {$ref: '#/components/responses/RequestTimeout'}
         '409': {$ref: '#/components/responses/Conflict'}
         '413': {$ref: '#/components/responses/PayloadTooLarge'}
         '415': {$ref: '#/components/responses/UnsupportedMediaType'}
@@ -315,12 +322,11 @@ paths:
         Order is the provider's, with files and folders merged and sorted by UTF-8 bytes within one page. Global byte
         order is promised only by `sort=name`, which lists the whole folder and is capped at 10,000 entries per folder
         level (`400 sort_requires_index` above it). Follow `next_cursor` until it is absent: a page can be shorter than
-        `limit` and still be truncated. Rumbu never returns an empty page that carries a cursor.
+        `limit` and still be truncated. RumbuFS never returns an empty page that carries a cursor.
 
-        The store-root `.rumbu/` is never listed and a `prefix` under it is `403 reserved_prefix`. Keys that break the
+        The store-root `.rumbufs/` is never listed and a `prefix` under it is `403 reserved_prefix`. Keys that break the
         key grammar are omitted. `q` and visibility filters need an index and are `400 requires_index` in v0.1.
-        `include=access` answers `400 invalid_request` until alpha.3, which owns it. From alpha.3 it adds each
-        file's `access` member (ADR 0001 section 2) and needs only `objects:read`.
+        `include=access` adds each file's `access` member (ADR 0001 section 2) and needs only `objects:read`.
       security:
         - apiKey: [objects:read]
       parameters:
@@ -340,6 +346,8 @@ paths:
           description: |
             The opaque `next_cursor` of the previous page: `base64url(payload) "." base64url(mac)`, at most 4 KiB.
             A forged, tampered, stale or mismatched cursor is `400 cursor_invalid` with one body whatever the reason.
+            Where the names are so long that the next cursor would pass 4 KiB, the page is `400 invalid_request`;
+            a shorter `prefix` or another `limit` gets past it.
           schema: {type: string, maxLength: 4096}
         - name: limit
           in: query
@@ -390,9 +398,9 @@ paths:
       tags: [objects]
       summary: Store an object under a generated key, or upload a form
       description: |
-        Stores the body under `<prefix><UUIDv7>` (lowercase 8-4-4-4-12) with `rumbu-key: generated`, and returns the
+        Stores the body under `<prefix><UUIDv7>` (lowercase 8-4-4-4-12) with `rumbufs-key: generated`, and returns the
         key (ADR 0007 section 1, ADR 0001 section 6). The route has no key portion, so there is no trailing-slash key.
-        `prefix` is a prefix-form value; a `prefix` under `.rumbu/` is `403 reserved_prefix`.
+        `prefix` is a prefix-form value; a `prefix` under `.rumbufs/` is `403 reserved_prefix`.
 
         Two body forms:
 
@@ -402,8 +410,8 @@ paths:
           are capped at 64 KiB in total (`413 payload_too_large`). The file part's filename is stored only while the
           effective class is `none` or `internal` (ADR 0009 section 4).
 
-        A generated key allows public `pii` (ADR 0001 section 4). Visibility rules are those of `putObject`, and the request values travel in the same `Rumbu-Visibility` and
-        `Rumbu-Classification` headers. A form upload instead sends the form fields `visibility` and `classification`.
+        A generated key allows public `pii` (ADR 0001 section 4). Visibility rules are those of `putObject`, and the request values travel in the same `Rumbufs-Visibility` and
+        `Rumbufs-Classification` headers. A form upload instead sends the form fields `visibility` and `classification`.
         The store's rules apply as for `putObject`: `403 scope_missing` for `public` without `access:write`,
         `409 visibility_above_ceiling`, `409 sensitive_cannot_be_public`, `413 payload_too_large` and
         `415 unsupported_media_type` (for a form, from the file part's own `Content-Type`), each audited as
@@ -416,7 +424,7 @@ paths:
         - name: prefix
           in: query
           required: false
-          description: Prefix-form key (ADR 0008). Empty or absent means the store root.
+          description: Prefix-form key (ADR 0008). Empty or absent means the store root. More than one is `400 invalid_request`.
           schema: {type: string, maxLength: 1024}
         - $ref: '#/components/parameters/VisibilityHeader'
         - $ref: '#/components/parameters/ClassificationHeader'
@@ -453,7 +461,7 @@ paths:
       tags: [objects]
       summary: Copy an object within a store
       description: |
-        Same-store server-side copy. The destination gets a new `rumbu-id` and no `rumbu-key` (ADR 0009 section 5).
+        Same-store server-side copy. The destination gets a new `rumbufs-id` and no `rumbufs-key` (ADR 0009 section 5).
         Its explicit class is the higher of the source's and the destination rule's, never lower (ADR 0001 section 2).
         Its visibility is the destination key's rule default, or `private`, as for a `putObject` with no `visibility`
         (design call). Both keys must pass the key grammar and the credential's prefix limits. Over 5 GB it is
@@ -480,6 +488,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '408': {$ref: '#/components/responses/RequestTimeout'}
         '409': {$ref: '#/components/responses/Conflict'}
         '413': {$ref: '#/components/responses/PayloadTooLarge'}
         '415': {$ref: '#/components/responses/UnsupportedMediaType'}
@@ -495,7 +504,7 @@ paths:
       tags: [objects]
       summary: Move an object within a store
       description: |
-        Copy, then delete the source. The destination keeps the source's `rumbu-id` and carries no `rumbu-key`
+        Copy, then delete the source. The destination keeps the source's `rumbufs-id` and carries no `rumbufs-key`
         (ADR 0009 section 5). Needs `objects:read` and `objects:delete` for the source and `objects:write` for
         the destination (owner decision, 2026-12-09). Other rules as `copyObject`.
       security:
@@ -517,6 +526,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '408': {$ref: '#/components/responses/RequestTimeout'}
         '409': {$ref: '#/components/responses/Conflict'}
         '413': {$ref: '#/components/responses/PayloadTooLarge'}
         '415': {$ref: '#/components/responses/UnsupportedMediaType'}
@@ -555,6 +565,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '408': {$ref: '#/components/responses/RequestTimeout'}
         '413': {$ref: '#/components/responses/PayloadTooLarge'}
         '415': {$ref: '#/components/responses/UnsupportedMediaType'}
         '429': {$ref: '#/components/responses/RateLimited'}
@@ -595,8 +606,8 @@ paths:
       description: |
         The access-change API. It always needs `access:write`, in either direction (ADR 0010 section 6, R26).
         A flip is copy-to-self with `REPLACE`, conditioned on the ETag just read, with one retry; a flip or class
-        change preserves `rumbu-id`, `rumbu-key` and `rumbu-v` (ADR 0011 section 2, ADR 0009 section 5). A class can
-        be raised but never lowered (`409 class_cannot_be_lowered`). Making a `pii` object public under a key Rumbu
+        change preserves `rumbufs-id`, `rumbufs-key` and `rumbufs-v` (ADR 0011 section 2, ADR 0009 section 5). A class can
+        be raised but never lowered (`409 class_cannot_be_lowered`). Making a `pii` object public under a key RumbuFS
         did not generate is `409 public_pii_needs_opaque_key`; making a `sensitive` object public is
         `409 sensitive_cannot_be_public`; a visibility above `max_visibility` is `409 visibility_above_ceiling`.
         A stale ETag that the retry does not resolve is `409 copy_conflict`. Over 5 GB it is `501 requires_index`.
@@ -620,6 +631,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '408': {$ref: '#/components/responses/RequestTimeout'}
         '409': {$ref: '#/components/responses/Conflict'}
         '413': {$ref: '#/components/responses/PayloadTooLarge'}
         '415': {$ref: '#/components/responses/UnsupportedMediaType'}
@@ -635,14 +647,26 @@ paths:
       tags: [direct]
       summary: Presign a direct upload to the bucket
       description: |
-        Returns a provider-presigned PUT with the `rumbu-*` access names signed into the request (ADR 0001 section 1),
+        Returns a provider-presigned PUT with the `rumbufs-*` access names signed into the request (ADR 0001 section 1),
         and an upload token for the `complete` step. A direct upload is always stamped `private`; the requested
         `visibility` becomes the token's `vis` claim and is applied at `complete` (ADR 0011 section 5). The
         `access:write` check for a visibility above the rule default is made here, at mint.
 
+        The key must be new: one that holds an object is `409 object_exists` (R179, R185). Where the store honours it,
+        `If-None-Match: *` is signed in too, so a file that arrives in between is not replaced.
+
         Refused with `409 presign_not_allowed` for a `sensitive` object and where a matching rule has
         `presign_direct: false` (ADR 0001 section 3, R33). A provider preset that lacks presign is
-        `501 capability_not_supported`. A size over a rule's `max_bytes` is `413 payload_too_large`.
+        `501 capability_not_supported`, and so is a `public` upload on a store without a conditional server-side copy,
+        which `complete` needs. So is every presigned PUT on a store without conditional writes, such as Garage: one
+        URL would take more than one upload there. Use `createMultipart`, for which one part is enough, or allow it
+        with the store setting `allow_reusable_upload_urls` (R213). A size over a rule's `max_bytes`, or over 5 GiB, is `413 payload_too_large`. A
+        `content_type` outside a rule's `allowed_types` is `415 unsupported_media_type`.
+
+        The URL and the token have one lifetime: 15 minutes unless `ttl_seconds` is given, and never more than the
+        rules and the class allow. The class is the one the object has while it is private, so an upload with no class
+        counts as `pii`. The PUT and `complete` must both happen within it. The URL starts with the store's
+        `presign_endpoint`, or with its `endpoint` where none is set.
       security:
         - apiKey: [objects:write]
       parameters:
@@ -662,8 +686,10 @@ paths:
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '408': {$ref: '#/components/responses/RequestTimeout'}
         '409': {$ref: '#/components/responses/Conflict'}
         '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
         '501': {$ref: '#/components/responses/NotImplemented'}
@@ -676,9 +702,13 @@ paths:
       tags: [direct]
       summary: Presign a direct download from the bucket
       description: |
-        Returns a provider-presigned GET. Never issued for `pii` or `sensitive` objects, and a private object with no
-        explicit class is derived `pii` (ADR 0001 sections 2 and 3). Use `mintDownloadUrl` for those. A refusal is
+        Returns a provider-presigned GET. Issued only for an object of class `none`: the store answers the request, so
+        RumbuFS cannot audit the read as it must for the other classes (ADR 0016 section 4, R199). A private object with
+        no explicit class is derived `pii` (ADR 0001 section 2). Use `mintDownloadUrl` for those. A refusal is
         `409 presign_not_allowed` (R33); a provider preset that lacks presign is `501 capability_not_supported`.
+
+        The store sends the `Content-Disposition` and `Cache-Control` that `getObject` would. The URL works until it
+        expires, also after the object is replaced or its class is raised; only deleting the object stops it.
       security:
         - apiKey: [objects:read]
       parameters:
@@ -698,7 +728,10 @@ paths:
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '408': {$ref: '#/components/responses/RequestTimeout'}
         '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
         '501': {$ref: '#/components/responses/NotImplemented'}
@@ -713,7 +746,12 @@ paths:
       description: |
         Starts a multipart upload on the bucket and returns an upload token that carries the `upload_id`. The token is
         then used on `/v1/u/{token}/parts`, `/v1/u/{token}/complete` and `DELETE /v1/u/{token}`. The declared `size`
-        is what `complete` compares against the stored size. Access rules are those of `presignPut`.
+        is what `complete` compares against the stored size. Access rules, the new-key rule and the lifetime are those
+        of `presignPut`: every step must happen while the token is valid.
+
+        A file is at most 5 TiB (`413 payload_too_large`). A `public` one is at most 5 GiB, else `501 requires_index`,
+        because `complete` makes it public with one server-side copy (R186). A `max_bytes` or `types` that is wider
+        than the rules is refused with `413` or `415`.
       security:
         - apiKey: [objects:write]
       parameters:
@@ -733,8 +771,10 @@ paths:
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '408': {$ref: '#/components/responses/RequestTimeout'}
         '409': {$ref: '#/components/responses/Conflict'}
         '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
         '501': {$ref: '#/components/responses/NotImplemented'}
@@ -756,6 +796,8 @@ paths:
         The lifetime is capped by class: 24 h for `none` and `internal`, 15 min for `pii`, 5 min for `sensitive`; an
         intake token defaults to 15 min and never exceeds its class cap (ADR 0012 section 5).
         `bound_meta` over 1 KB is `400 bound_meta_too_large`; `max_uses` is `400 requires_index`.
+        A limit wider than the store's rules is refused, not trimmed: `max_bytes` is `413 payload_too_large`, `types`
+        is `415 unsupported_media_type` and a class below the prefix's is `409 class_cannot_be_lowered`.
       security:
         - apiKey: [objects:write]
       parameters:
@@ -775,7 +817,10 @@ paths:
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '408': {$ref: '#/components/responses/RequestTimeout'}
         '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
         '503': {$ref: '#/components/responses/Unavailable'}
@@ -787,9 +832,11 @@ paths:
       tags: [direct]
       summary: Mint a signed download URL
       description: |
-        Mints a Rumbu-signed URL `/v1/d/{token}` (ADR 0012 section 3). It is never a provider URL. The lifetime is
+        Mints a RumbuFS-signed URL `/v1/d/{token}` (ADR 0012 section 3). It is never a provider URL. The lifetime is
         capped by the object's class and the matching rules' `signed_url_max_ttl`: 24 h, 15 min or 5 min. The key is
-        encrypted into the token. Rumbu re-checks the object and its class at redemption.
+        encrypted into the token. RumbuFS re-checks the object and its class at redemption. With no `ttl_seconds` the
+        lifetime is 15 minutes, or the cap when that is lower; a larger `ttl_seconds` is shortened to the cap, so read
+        `expires_at`. The body is at most 16 KiB. A key that does not fit in a token is `400 invalid_request`.
       security:
         - apiKey: [objects:read]
       parameters:
@@ -809,6 +856,9 @@ paths:
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '408': {$ref: '#/components/responses/RequestTimeout'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
         '503': {$ref: '#/components/responses/Unavailable'}
@@ -822,8 +872,11 @@ paths:
       description: |
         Write-only upload. Authenticated by the upload token alone (`mode: intake`), so it needs no API key. Visibility
         is forced `private`, the client's filename and path are ignored, the key is generated
-        (`<prefix><UUIDv7>`, `rumbu-key: generated`), the type is sniffed from the first bytes and the size is enforced
+        (`<prefix><UUIDv7>`, `rumbufs-key: generated`), the type is sniffed from the first bytes and the size is enforced
         while streaming (ADR 0003). The response is a receipt only: no key, bucket or download URL.
+
+        The declared type must be one the token allows, and the first 512 bytes must agree with it; either failure is
+        `415 unsupported_media_type`. A body with no declared type counts as `application/octet-stream`.
 
         Body forms and limits are those of `createObject` (raw body, or `multipart/form-data` with one file).
         Rate-limited per IP and per token. The token is verified before its expiry is read, so `token_expired` never
@@ -856,7 +909,8 @@ paths:
       summary: Abort a presigned multipart upload
       description: |
         Aborts the multipart upload named by the token's `upload_id` and removes its parts. Token-authenticated like
-        the other steps that follow `createMultipart`. A failed abort is cleaned up by the orphan sweeper.
+        the other steps that follow `createMultipart`. An upload that was finished or aborted before is `404`; a
+        finished object is not touched. A failed abort is cleaned up by the orphan sweeper.
       security: []
       responses:
         '204':
@@ -875,8 +929,9 @@ paths:
       summary: Get presigned URLs for multipart parts
       description: |
         Returns a provider-presigned URL for each requested part number. Token-authenticated (a multipart upload
-        token carrying `upload_id`, ADR 0012 section 4). On each redemption Rumbu re-evaluates the current rules
-        against the token and rejects one that no longer fits with `401 token_invalid`; it never trims it.
+        token carrying `upload_id`, ADR 0012 section 4). On each redemption RumbuFS re-evaluates the current rules
+        against the token and rejects one that no longer fits with `401 token_invalid`; it never trims it. The URLs
+        work until the token expires. RumbuFS does not ask the store whether the upload is still open.
       security: []
       requestBody:
         required: true
@@ -891,7 +946,9 @@ paths:
               schema: {$ref: '#/components/schemas/PartUrlsResult'}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/TokenError'}
-        '404': {$ref: '#/components/responses/NotFound'}
+        '408': {$ref: '#/components/responses/RequestTimeout'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
         '503': {$ref: '#/components/responses/Unavailable'}
@@ -904,12 +961,22 @@ paths:
       summary: Finish a direct upload
       description: |
         Validates what landed, then applies the token's `vis` (ADR 0011 section 5). Token-authenticated. For a
-        multipart upload send `parts`; for a single presigned PUT send no body.
+        multipart upload send `parts`; for a single presigned PUT send no body (one that is sent is ignored).
+
+        - `parts` names every part of the upload once, in any order, with the `ETag` the store answered. A list that
+          does not is `400 invalid_request`, and the upload stays open for the right one (R203).
+        - Every part but the last holds exactly `part_size` bytes. Other sizes are `422 upload_mismatch`.
 
         - A size over the token's `max_bytes` is `413 payload_too_large`, a size different from the declared size is
-          `422 upload_mismatch`, a disallowed type is `415 unsupported_media_type`. In all three the object is deleted
-          (or the multipart upload aborted) and no `object.created` is emitted.
-        - After those checks Rumbu re-evaluates the current rules. If the requested visibility is now illegal, the
+          `422 upload_mismatch`. The object is deleted (or the multipart upload aborted) and no `object.created` is
+          emitted.
+        - Where types were limited at mint, by the rules or by `types`, the file's first 512 bytes must agree with its
+          type. A file that does not is deleted: `415 unsupported_media_type`.
+        - An object at the key that this token did not upload is `422 upload_mismatch` and is left untouched (R188). So
+          is one whose content type was changed after the upload, where types were limited (R209).
+        - A token over a limit that the rules or the object's class set since the mint is `401 token_invalid`. The
+          object stays `private`, and a multipart upload stays open.
+        - After those checks RumbuFS re-evaluates the current rules. If the requested visibility is now illegal, the
           object is kept `private` and the answer is `409 public_pii_needs_opaque_key`,
           `409 sensitive_cannot_be_public` or `409 visibility_above_ceiling`, stating the object was kept private.
           If the flip itself fails: `409 copy_conflict` or `503 backend_unavailable`.
@@ -929,6 +996,7 @@ paths:
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/TokenError'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '408': {$ref: '#/components/responses/RequestTimeout'}
         '409': {$ref: '#/components/responses/Conflict'}
         '413': {$ref: '#/components/responses/PayloadTooLarge'}
         '415': {$ref: '#/components/responses/UnsupportedMediaType'}
@@ -944,14 +1012,19 @@ paths:
       tags: [direct]
       summary: Download through a signed URL
       description: |
-        Redeems a download token minted by `mintDownloadUrl`. The key never appears in the URL. Rumbu verifies the
+        Redeems a download token minted by `mintDownloadUrl`. The key never appears in the URL. RumbuFS verifies the
         signature before the expiry, HEADs the object, and rejects the token if the object's current class or the
         matching rules' `signed_url_max_ttl` now caps its lifetime below `exp - iat` (`401 token_invalid`). An
-        unknown key ID is `401 token_revoked`. Served as an attachment with `Cache-Control: private, no-store`
-        (inline only for types Rumbu allows, never HTML or SVG). Range is supported.
+        unknown key ID is `401 token_revoked`. Served as an attachment with `Cache-Control: private, no-store`.
+        It is inline only when the token asked for `inline`, the class is `none` and the type is PNG, JPEG, WebP or
+        GIF; never HTML or SVG. When no stored file name is sent, `filename` is `download`. Range and If-Range are
+        supported; other conditions are ignored. A ranged read of an object that changes while it is read is
+        `503 backend_unavailable`. Requests are rate limited per client address. When `tokens.cors_origins` is set,
+        the route also answers a CORS preflight (`OPTIONS`) and sends CORS headers to the listed origins.
       security: []
       parameters:
         - $ref: '#/components/parameters/Range'
+        - $ref: '#/components/parameters/IfRange'
       responses:
         '200':
           description: The whole object.
@@ -961,6 +1034,8 @@ paths:
             Accept-Ranges: {$ref: '#/components/headers/AcceptRanges'}
             Cache-Control: {$ref: '#/components/headers/ObjectCacheControl'}
             Content-Disposition: {$ref: '#/components/headers/ContentDisposition'}
+            X-Content-Type-Options: {$ref: '#/components/headers/XContentTypeOptions'}
+            Content-Security-Policy: {$ref: '#/components/headers/ContentSecurityPolicy'}
           content:
             '*/*':
               schema: {type: string, format: binary}
@@ -971,6 +1046,8 @@ paths:
             Content-Range: {$ref: '#/components/headers/ContentRange'}
             Cache-Control: {$ref: '#/components/headers/ObjectCacheControl'}
             Content-Disposition: {$ref: '#/components/headers/ContentDisposition'}
+            X-Content-Type-Options: {$ref: '#/components/headers/XContentTypeOptions'}
+            Content-Security-Policy: {$ref: '#/components/headers/ContentSecurityPolicy'}
           content:
             '*/*':
               schema: {type: string, format: binary}
@@ -994,10 +1071,10 @@ paths:
       summary: Serve a public object
       description: |
         The public route (ADR 0007 section 3, ADR 0011 section 6, ADR 0017 section 4). No credential. It serves only
-        an object verified `public` by its stamped `rumbu-visibility`; a prefix never makes anything public.
+        an object verified `public` by its stamped `rumbufs-visibility`; a prefix never makes anything public.
 
         - `200` or `206` for an object verified public. Backend 200 and 206 are the only backend statuses relayed.
-        - `304`, `412` and `416` are built locally for such an object. Rumbu evaluates `If-*` and Range itself and
+        - `304`, `412` and `416` are built locally for such an object. RumbuFS evaluates `If-*` and Range itself and
           never sends them to the backend. The `412` and `416` bodies are empty (design call; the ADRs give none).
         - Exactly three problem answers, each with a fixed body and no `detail` or `request_id`: `404 not_found`
           (private, unstamped, missing and invalid keys, byte-identical), `429 rate_limited` and
@@ -1051,7 +1128,7 @@ paths:
             '*/*':
               schema: {type: string, format: binary}
         '304':
-          description: Not modified, evaluated by Rumbu. No body.
+          description: Not modified, evaluated by RumbuFS. No body.
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
             Last-Modified: {$ref: '#/components/headers/LastModified'}
@@ -1068,7 +1145,7 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/PublicProblem'}
-              example: {"type":"urn:rumbu:problem:not_found","title":"Not found","status":404,"code":"not_found"}
+              example: {"type":"urn:rumbufs:problem:not_found","title":"Not found","status":404,"code":"not_found"}
         '412':
           description: A condition failed for a public object. Empty body.
           headers:
@@ -1091,7 +1168,7 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/PublicProblem'}
-              example: {"type":"urn:rumbu:problem:rate_limited","title":"Too many requests","status":429,"code":"rate_limited"}
+              example: {"type":"urn:rumbufs:problem:rate_limited","title":"Too many requests","status":429,"code":"rate_limited"}
         '503':
           description: Fixed answer for any backend failure or internal error before the response starts.
           headers:
@@ -1100,7 +1177,7 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/PublicProblem'}
-              example: {"type":"urn:rumbu:problem:backend_unavailable","title":"Backend unavailable","status":503,"code":"backend_unavailable"}
+              example: {"type":"urn:rumbufs:problem:backend_unavailable","title":"Backend unavailable","status":503,"code":"backend_unavailable"}
   /health:
     get:
       operationId: getHealth
@@ -1181,26 +1258,26 @@ components:
       name: key
       in: path
       required: true
-      x-rumbu-greedy: true
+      x-rumbufs-greedy: true
       description: |
-        The object key. Matches the rest of the path, slashes included (`x-rumbu-greedy`); a client sends it
+        The object key. Matches the rest of the path, slashes included (`x-rumbufs-greedy`); a client sends it
         percent-encoded as one value (`a/b` as `a%2Fb`), and the server also accepts the literal form. `%2F` is the
         byte `/`, decoded exactly once; there is no path cleaning, slash merging or redirect (ADR 0007 sections 5 to 8).
 
-        A key is valid if it is UTF-8 of 1 to 1,024 bytes, has no C0 control character and no `0x7f`, has no segment
-        that is exactly `.` or `..` (including after the single decode of `%2E`), and is already in Unicode NFC. Rumbu
-        never normalises. Anything else is `400 invalid_key`. The empty key is `400`, never a listing. A trailing `/` is
-        allowed only for HEAD, DELETE and list. A key under `.rumbu/` is `403 reserved_prefix`. A JSON Schema pattern
+        A key is valid if it is UTF-8 of 1 to 1,024 bytes, has no C0 control character, no `0x7f` and no U+FFFE or
+        U+FFFF, has no segment that is exactly `.` or `..` (including after the single decode of `%2E`), and is already
+        in Unicode NFC. RumbuFS never normalises. Anything else is `400 invalid_key`. The empty key is `400`, never a listing. A trailing `/` is
+        allowed only for HEAD, DELETE and list. A key under `.rumbufs/` is `403 reserved_prefix`. A JSON Schema pattern
         cannot express these rules, so none is given (ADR 0008).
       schema: {type: string, minLength: 1}
     Token:
       name: token
       in: path
       required: true
-      description: A Rumbu signed token (PASETO `v4.local`, ADR 0012). It reveals no key, store or limit.
+      description: A RumbuFS signed token (PASETO `v4.local`, ADR 0012). It reveals no key, store or limit.
       schema: {type: string, minLength: 1}
     VisibilityHeader:
-      name: Rumbu-Visibility
+      name: Rumbufs-Visibility
       in: header
       required: false
       description: |
@@ -1208,12 +1285,12 @@ components:
         the value stays out of URLs and access logs (owner ruling R34). See the operation text for the checks.
       schema: {$ref: '#/components/schemas/Visibility'}
     ClassificationHeader:
-      name: Rumbu-Classification
+      name: Rumbufs-Classification
       in: header
       required: false
       description: |
         Requested class, stamped as explicit. It can be raised, never lowered below the existing explicit class or
-        the rules' class. A header for the same reason as `Rumbu-Visibility` (R34).
+        the rules' class. A header for the same reason as `Rumbufs-Visibility` (R34).
       schema: {$ref: '#/components/schemas/Classification'}
     IdempotencyKey:
       name: Idempotency-Key
@@ -1227,7 +1304,7 @@ components:
       name: Range
       in: header
       required: false
-      description: A single byte range. Multi-range and malformed ranges are answered by Rumbu itself.
+      description: A single byte range. Multi-range and malformed ranges are answered by RumbuFS itself.
       schema: {type: string}
     IfMatch:
       name: If-Match
@@ -1319,14 +1396,17 @@ components:
       description: |
         An RFC 9457 problem (ADR 0017 section 2). Sent with `Content-Type: application/problem+json` and
         `Cache-Control: no-store`. `instance` is never sent. `Retry-After` accompanies `rate_limited` and
-        `budget_exhausted`. The `x-rumbu-codes` extension carries each code's status and fixed title; a contract
+        `budget_exhausted`. The `x-rumbufs-codes` extension carries each code's status and fixed title; a contract
         test compares the enum and that map with the table in ADR 0017 section 3.
+
+        A later release can add codes; it never removes one or changes its status. A client that gets a `code` it
+        does not know goes by the HTTP status.
       required: [type, title, status, code, request_id]
       properties:
         type:
           type: string
-          pattern: '^urn:rumbu:problem:[a-z_]+$'
-          description: '`urn:rumbu:problem:<code>`. Fixed per code, never dereferenced.'
+          pattern: '^urn:rumbufs:problem:[a-z_]+$'
+          description: '`urn:rumbufs:problem:<code>`. Fixed per code, never dereferenced.'
         title:
           type: string
           description: Fixed per code. Never varies with the request.
@@ -1370,6 +1450,7 @@ components:
             - presign_not_allowed
             - invalid_request
             - write_conflict
+            - object_exists
         detail:
           type: string
           description: |
@@ -1378,8 +1459,8 @@ components:
         request_id:
           type: string
           format: uuid
-          description: A UUIDv7 (version 7) that Rumbu generates per request, never taken from the client. The same value as in the audit record.
-      x-rumbu-codes:
+          description: A UUIDv7 (version 7) that RumbuFS generates per request, never taken from the client. The same value as in the audit record.
+      x-rumbufs-codes:
         invalid_key: {status: [400], title: Invalid key}
         reserved_prefix: {status: [403], title: Reserved prefix}
         not_found: {status: [404], title: Not found}
@@ -1414,8 +1495,9 @@ components:
         presign_not_allowed: {status: [409], title: Presign not allowed}
         invalid_request: {status: [400], title: Invalid request}
         write_conflict: {status: [409], title: Write conflict}
+        object_exists: {status: [409], title: Object already exists}
       example:
-        type: urn:rumbu:problem:scope_missing
+        type: urn:rumbufs:problem:scope_missing
         title: Scope missing
         status: 403
         code: scope_missing
@@ -1431,7 +1513,7 @@ components:
       properties:
         type:
           type: string
-          pattern: '^urn:rumbu:problem:(not_found|rate_limited|backend_unavailable)$'
+          pattern: '^urn:rumbufs:problem:(not_found|rate_limited|backend_unavailable)$'
         title:
           type: string
           enum: [Not found, Too many requests, Backend unavailable]
@@ -1461,7 +1543,7 @@ components:
         object_id:
           type: string
           format: uuid
-          description: The `rumbu-id` (a UUIDv7). Absent on a pre-existing object that has none.
+          description: The `rumbufs-id` (a UUIDv7). Absent on a pre-existing object that has none.
     AccessInfo:
       type: object
       description: Access state of an object (ADR 0001 section 2, ADR 0009).
@@ -1591,7 +1673,11 @@ components:
         key:
           type: string
           description: A valid key (see the `Key` parameter). No trailing `/`.
-        content_type: {type: string}
+        content_type:
+          type: string
+          description: |
+            The stored type, `application/octet-stream` when left out. It is signed in its standard form, so send the
+            `content-type` that `headers` gives.
         size:
           type: integer
           format: int64
@@ -1616,7 +1702,7 @@ components:
           enum: [PUT]
         headers:
           type: object
-          description: Headers the client must send unchanged, including the signed `x-amz-meta-rumbu-*` names.
+          description: Headers the client must send unchanged, including the signed `x-amz-meta-rumbufs-*` names.
           additionalProperties: {type: string}
         upload_token:
           type: string
@@ -1649,11 +1735,18 @@ components:
           minimum: 1
           description: The declared total size.
         content_type: {type: string}
-        max_bytes: {type: integer, format: int64, minimum: 1}
+        max_bytes:
+          type: integer
+          format: int64
+          minimum: 1
+          description: At least `size`.
         types:
           type: array
+          minItems: 1
           items: {type: string}
-          description: Allowed MIME types, checked at `complete`.
+          description: |
+            Allowed MIME types, lowercase `type/subtype` or `type/*`. `content_type` must be one of them. When set,
+            `complete` compares the first bytes with the type.
         visibility: {$ref: '#/components/schemas/Visibility'}
         classification: {$ref: '#/components/schemas/Classification'}
         ttl_seconds: {type: integer, minimum: 1}
@@ -1668,7 +1761,7 @@ components:
         part_size:
           type: integer
           format: int64
-          description: Bytes per part, except the last.
+          description: Bytes per part, except the last. Parts are numbered from 1.
         expires_at: {type: string, format: date-time}
     UploadTokenRequest:
       type: object
@@ -1682,7 +1775,11 @@ components:
         max_bytes: {type: integer, format: int64, minimum: 1}
         types:
           type: array
-          items: {type: string}
+          minItems: 1
+          description: The types an upload may declare. Absent means any type the store's rules allow.
+          items:
+            type: string
+            description: Lowercase `type/subtype` or `type/*`, without parameters.
         ttl_seconds:
           type: integer
           minimum: 1
@@ -1715,14 +1812,16 @@ components:
           type: string
           enum: [attachment, inline]
           default: attachment
-          description: '`inline` only for types Rumbu allows inline; never HTML or SVG.'
+          description: '`inline` takes effect only for class `none` and a PNG, JPEG, WebP or GIF type; never HTML or SVG.'
     DownloadUrlResult:
       type: object
       required: [url, expires_at]
       properties:
         url:
           type: string
-          description: A Rumbu URL, `/v1/d/{token}` on this server. Never a provider URL.
+          description: |
+            The path `/v1/d/{token}` on this server. Put the address your clients use for RumbuFS in front of it.
+            Never a provider URL.
         expires_at: {type: string, format: date-time}
     IntakeReceipt:
       type: object
@@ -1742,7 +1841,7 @@ components:
         part_numbers:
           type: array
           minItems: 1
-          maxItems: 10000
+          maxItems: 1000
           items: {type: integer, minimum: 1, maximum: 10000}
     PartUrlsResult:
       type: object
@@ -1835,7 +1934,7 @@ components:
         application/problem+json:
           schema: {$ref: '#/components/schemas/Problem'}
     RequestTimeout:
-      description: '`408 client_timeout`. A part did not arrive within the per-part read deadline; the multipart upload is aborted.'
+      description: '`408 client_timeout`. The body did not arrive in time: 30 seconds for a JSON body, the per-part read deadline for an upload, whose multipart upload is then aborted.'
       headers:
         Cache-Control: {$ref: '#/components/headers/NoStore'}
       content:
@@ -1844,7 +1943,7 @@ components:
     Conflict:
       description: |
         A 409 problem: `public_pii_needs_opaque_key`, `sensitive_cannot_be_public`, `class_cannot_be_lowered`,
-        `visibility_above_ceiling`, `copy_conflict`, `write_conflict` or `presign_not_allowed`.
+        `visibility_above_ceiling`, `copy_conflict`, `write_conflict`, `presign_not_allowed` or `object_exists`.
       headers:
         Cache-Control: {$ref: '#/components/headers/NoStore'}
       content:
@@ -1880,7 +1979,7 @@ components:
         application/problem+json:
           schema: {$ref: '#/components/schemas/Problem'}
     UnprocessableEntity:
-      description: '`422 upload_mismatch`. The stored size or stamped metadata differs from the token; the object is deleted.'
+      description: '`422 upload_mismatch`. The stored size or stamped metadata differs from the token, and the object is deleted; or the object is not the one the token uploaded, and it is left alone.'
       headers:
         Cache-Control: {$ref: '#/components/headers/NoStore'}
       content:

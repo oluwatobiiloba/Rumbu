@@ -1,5 +1,5 @@
 {
-  "name": "rumbu-api-ts-check",
+  "name": "rumbufs-api-ts-check",
   "version": "0.0.0",
   "private": true,
   "description": "Generates types from ../openapi.yaml and type-checks a client that calls four operations.",
@@ -12,6 +12,7 @@
     "openapi-fetch": "0.17.0"
   },
   "devDependencies": {
+    "@redocly/cli": "2.88.0",
     "openapi-typescript": "7.13.0",
     "typescript": "5.9.3"
   }

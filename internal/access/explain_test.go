@@ -188,6 +188,20 @@ func TestExplainSubSecondTTL(t *testing.T) {
 	}
 }
 
+// TestExplainWholeSeconds: RumbuFS sends and grants whole seconds.
+func TestExplainWholeSeconds(t *testing.T) {
+	p, _, err := NewPolicy(DefaultAuto, []Rule{{
+		Match: "p/**", Visibility: vp(backend.Public), PublicCacheTTL: dp(1500 * time.Millisecond), SignedURLMaxTTL: 90*time.Second + 999*time.Millisecond,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := p.Explain(mustKey(t, "p/x"), false)
+	if c, s := labelValue(text, "public_cache_ttl"), labelValue(text, "signed_url_max_ttl"); c != "1s" || s != "1m30s" {
+		t.Fatalf("public_cache_ttl %q, signed_url_max_ttl %q\n%s", c, s, text)
+	}
+}
+
 // TestExplainADRExamplesMatchGoldens keeps the ADR text and the goldens equal.
 func TestExplainADRExamplesMatchGoldens(t *testing.T) {
 	adr, err := os.ReadFile("../../docs/decisions/0010-rule-semantics.md")
@@ -206,7 +220,7 @@ func TestExplainADRExamplesMatchGoldens(t *testing.T) {
 		}
 		byText[string(b)] = g
 	}
-	blocks := regexp.MustCompile("(?s)```\n\\$ rumbu policy explain [^\n]*\n(.*?)```").FindAllStringSubmatch(string(adr), -1)
+	blocks := regexp.MustCompile("(?s)```\n\\$ rumbufs policy explain [^\n]*\n(.*?)```").FindAllStringSubmatch(string(adr), -1)
 	if len(blocks) != 8 {
 		t.Fatalf("found %d ADR example blocks, want 8", len(blocks))
 	}

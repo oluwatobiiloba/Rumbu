@@ -66,6 +66,15 @@ func Cases() []Case {
 		{"BE-PutIfMatchCurrent", "conditional_put", testPutIfMatchCurrent},
 		{"BE-CompleteIfNoneMatchExisting", "conditional_put", testCompleteIfNoneMatchExisting},
 		{"BE-HeadersRoundTrip", "", testHeadersRoundTrip},
+		{"BE-ListParts", "", testListParts},
+		{"BE-ListUploads", "", testListUploads},
+		{"BE-NoSuchUpload", "", testNoSuchUpload},
+		{"BE-PresignPut", "presign", testPresignPut},
+		{"BE-PresignPutTampered", "presign", testPresignPutTampered},
+		{"BE-PresignPutIfNoneMatch", "conditional_put", testPresignPutIfNoneMatch},
+		{"BE-PresignGet", "presign", testPresignGet},
+		{"BE-PresignPart", "presign", testPresignPart},
+		{"BE-PresignExpires", "presign", testPresignExpires},
 	}
 }
 

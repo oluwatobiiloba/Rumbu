@@ -123,7 +123,7 @@ func TestConditionalPutObservation(t *testing.T) {
 }
 
 // TestKeyLengthObservation is KEYLIM (R68): the largest single segment and
-// the largest total key length a store accepts, up to Rumbu's 1,024 bytes.
+// the largest total key length a store accepts, up to RumbuFS's 1,024 bytes.
 func TestKeyLengthObservation(t *testing.T) {
 	for _, target := range targetList(t) {
 		t.Run(target, func(t *testing.T) {

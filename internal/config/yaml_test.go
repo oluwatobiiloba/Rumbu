@@ -2,7 +2,9 @@ package config
 
 import (
 	"errors"
+	"io/fs"
 	"net/netip"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -13,7 +15,7 @@ import (
 	"github.com/oluwatobiiloba/rumbu/internal/ratelimit"
 )
 
-const cfgPath = "/etc/rumbu.yaml"
+const cfgPath = "/etc/rumbufs.yaml"
 
 func loadYAMLCfg(t *testing.T, doc string, env ...string) (*Config, []string, error) {
 	t.Helper()
@@ -74,13 +76,13 @@ func TestYAMLMultiStore(t *testing.T) {
 }
 
 func TestYAMLEnvOverrides(t *testing.T) {
-	c := mustYAML(t, twoStores, "RUMBU_STORES__DOCS__BUCKET=b")
+	c := mustYAML(t, twoStores, "RUMBUFS_STORES__DOCS__BUCKET=b")
 	if c.Stores["docs"].Bucket != "b" || c.Stores["media"].Bucket != "m" {
 		t.Fatalf("buckets = %q, %q", c.Stores["docs"].Bucket, c.Stores["media"].Bucket)
 	}
 	// A store set only in env is created.
-	c = mustYAML(t, twoStores, "RUMBU_STORES__EXTRA__PRESET=custom", "RUMBU_STORES__EXTRA__BUCKET=x", "RUMBU_STORES__EXTRA__REGION=r",
-		"RUMBU_STORES__EXTRA__ACCESS_KEY_ID=a", "RUMBU_STORES__EXTRA__SECRET_ACCESS_KEY=s")
+	c = mustYAML(t, twoStores, "RUMBUFS_STORES__EXTRA__PRESET=custom", "RUMBUFS_STORES__EXTRA__BUCKET=x", "RUMBUFS_STORES__EXTRA__REGION=r",
+		"RUMBUFS_STORES__EXTRA__ACCESS_KEY_ID=a", "RUMBUFS_STORES__EXTRA__SECRET_ACCESS_KEY=s")
 	if len(c.Stores) != 3 || c.Stores["extra"].Bucket != "x" {
 		t.Fatalf("stores = %+v", c.Stores)
 	}
@@ -99,7 +101,7 @@ api_keys:
 	if !slices.Equal(c.APIKeys["app"].Scopes, []auth.Scope{auth.ObjectsRead, auth.ObjectsWrite}) {
 		t.Fatalf("scopes = %v", c.APIKeys["app"].Scopes)
 	}
-	c = mustYAML(t, doc, "RUMBU_API_KEYS__APP__SCOPES=objects:delete")
+	c = mustYAML(t, doc, "RUMBUFS_API_KEYS__APP__SCOPES=objects:delete")
 	if !slices.Equal(c.APIKeys["app"].Scopes, []auth.Scope{auth.ObjectsDelete}) {
 		t.Fatalf("scopes = %v", c.APIKeys["app"].Scopes)
 	}
@@ -136,7 +138,7 @@ func TestYAMLStrict(t *testing.T) {
 		{"bad store name", "stores:\n  Docs:\n    bucket: b\n", []string{"stores.Docs", "not a valid name"}},
 		{"entry scalar", "stores:\n  docs: x\n", []string{"stores.docs", "must be a mapping"}},
 		{"bad yaml", "a: [\n", []string{"not valid YAML"}},
-		{"unknown capability", store("    capabilities:\n      bogus: true\n"), []string{"stores.docs.capabilities.bogus", "conditional_copy, conditional_put, copy_replace_metadata, list_continuation, server_side_copy"}},
+		{"unknown capability", store("    capabilities:\n      bogus: true\n"), []string{"stores.docs.capabilities.bogus", "conditional_copy, conditional_put, copy_replace_metadata, list_continuation, presign, server_side_copy"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -170,7 +172,7 @@ func TestYAMLStrict(t *testing.T) {
 		mustYAML(t, doc)
 	})
 	t.Run("empty file", func(t *testing.T) {
-		_, err := loadYAML(t, "", "RUMBU_DEV=true")
+		_, err := loadYAML(t, "", "RUMBUFS_DEV=true")
 		if err == nil || !strings.Contains(err.Error(), "at least one store") {
 			t.Fatalf("got %v", err)
 		}
@@ -221,10 +223,10 @@ func TestYAMLListWithComma(t *testing.T) {
 
 func TestPresetRequired(t *testing.T) {
 	list := "one of aws, b2, custom, garage, gcs, r2, seaweedfs"
-	env := []string{"RUMBU_DEV=true", "RUMBU_STORES__DOCS__BUCKET=b", "RUMBU_STORES__DOCS__REGION=r",
-		"RUMBU_STORES__DOCS__ACCESS_KEY_ID=a", "RUMBU_STORES__DOCS__SECRET_ACCESS_KEY=s"}
-	wantErr(t, "RUMBU_STORES__DOCS__PRESET is required ("+list+")", env...)
-	wantErr(t, "aws, b2, custom, garage, gcs, r2, seaweedfs", with(env, "RUMBU_STORES__DOCS__PRESET=minio")...)
+	env := []string{"RUMBUFS_DEV=true", "RUMBUFS_STORES__DOCS__BUCKET=b", "RUMBUFS_STORES__DOCS__REGION=r",
+		"RUMBUFS_STORES__DOCS__ACCESS_KEY_ID=a", "RUMBUFS_STORES__DOCS__SECRET_ACCESS_KEY=s"}
+	wantErr(t, "RUMBUFS_STORES__DOCS__PRESET is required ("+list+")", env...)
+	wantErr(t, "aws, b2, custom, garage, gcs, r2, seaweedfs", with(env, "RUMBUFS_STORES__DOCS__PRESET=minio")...)
 
 	doc := strings.Replace(twoStores, "    preset: garage\n", "", 1)
 	if _, err := loadYAML(t, doc); err == nil || !strings.Contains(err.Error(), "stores.docs.preset is required ("+list+")") {
@@ -247,32 +249,32 @@ func TestCapabilityOverride(t *testing.T) {
 	}
 	g, _ := backend.Preset("garage")
 	g.ConditionalCopy = false
-	c = mustYAML(t, twoStores, "RUMBU_STORES__DOCS__CAPABILITIES__CONDITIONAL_COPY=false")
+	c = mustYAML(t, twoStores, "RUMBUFS_STORES__DOCS__CAPABILITIES__CONDITIONAL_COPY=false")
 	if c.Stores["docs"].Caps != g {
 		t.Fatalf("caps = %+v, want %+v", c.Stores["docs"].Caps, g)
 	}
-	wantErr(t, "CONDITIONAL_COPY, CONDITIONAL_PUT, COPY_REPLACE_METADATA", with(devEnv(), "RUMBU_STORES__FILES__CAPABILITIES__BOGUS=true")...)
-	wantErr(t, "RUMBU_STORES__FILES__CAPABILITIES__CONDITIONAL_COPY", with(devEnv(), "RUMBU_STORES__FILES__CAPABILITIES__CONDITIONAL_COPY=1")...)
+	wantErr(t, "CONDITIONAL_COPY, CONDITIONAL_PUT, COPY_REPLACE_METADATA", with(devEnv(), "RUMBUFS_STORES__FILES__CAPABILITIES__BOGUS=true")...)
+	wantErr(t, "RUMBUFS_STORES__FILES__CAPABILITIES__CONDITIONAL_COPY", with(devEnv(), "RUMBUFS_STORES__FILES__CAPABILITIES__CONDITIONAL_COPY=1")...)
 }
 
 func TestChecksums(t *testing.T) {
 	if c, _ := mustLoad(t, devEnv()...); c.Stores["files"].Checksums != "when_required" {
 		t.Fatalf("default = %q", c.Stores["files"].Checksums)
 	}
-	if c, _ := mustLoad(t, with(devEnv(), "RUMBU_STORES__FILES__CHECKSUMS=when_supported")...); c.Stores["files"].Checksums != "when_supported" {
+	if c, _ := mustLoad(t, with(devEnv(), "RUMBUFS_STORES__FILES__CHECKSUMS=when_supported")...); c.Stores["files"].Checksums != "when_supported" {
 		t.Fatal("when_supported")
 	}
-	wantErr(t, "RUMBU_STORES__FILES__CHECKSUMS", with(devEnv(), "RUMBU_STORES__FILES__CHECKSUMS=always")...)
+	wantErr(t, "RUMBUFS_STORES__FILES__CHECKSUMS", with(devEnv(), "RUMBUFS_STORES__FILES__CHECKSUMS=always")...)
 }
 
 func TestMaxConnections(t *testing.T) {
 	if c, _ := mustLoad(t, devEnv()...); c.Stores["files"].MaxConnections != 64 {
 		t.Fatalf("default = %d", c.Stores["files"].MaxConnections)
 	}
-	if c, _ := mustLoad(t, with(devEnv(), "RUMBU_STORES__FILES__MAX_CONNECTIONS=8")...); c.Stores["files"].MaxConnections != 8 {
+	if c, _ := mustLoad(t, with(devEnv(), "RUMBUFS_STORES__FILES__MAX_CONNECTIONS=8")...); c.Stores["files"].MaxConnections != 8 {
 		t.Fatal("8")
 	}
-	wantErr(t, "RUMBU_STORES__FILES__MAX_CONNECTIONS", with(devEnv(), "RUMBU_STORES__FILES__MAX_CONNECTIONS=0")...)
+	wantErr(t, "RUMBUFS_STORES__FILES__MAX_CONNECTIONS", with(devEnv(), "RUMBUFS_STORES__FILES__MAX_CONNECTIONS=0")...)
 }
 
 func TestTimeouts(t *testing.T) {
@@ -281,13 +283,13 @@ func TestTimeouts(t *testing.T) {
 	if c.Server.Timeouts != want {
 		t.Fatalf("defaults = %+v", c.Server.Timeouts)
 	}
-	c, _ = mustLoad(t, with(devEnv(), "RUMBU_SERVER__TIMEOUTS__COPY=10m", "RUMBU_SERVER__TIMEOUTS__WRITE_IDLE=5s")...)
+	c, _ = mustLoad(t, with(devEnv(), "RUMBUFS_SERVER__TIMEOUTS__COPY=10m", "RUMBUFS_SERVER__TIMEOUTS__WRITE_IDLE=5s")...)
 	if c.Server.Timeouts.Copy != 10*time.Minute || c.Server.Timeouts.WriteIdle != 5*time.Second {
 		t.Fatalf("timeouts = %+v", c.Server.Timeouts)
 	}
 	for _, n := range []string{"LIST", "OBJECT", "COPY", "BATCH_DELETE", "WRITE_IDLE"} {
 		for _, v := range []string{"0s", "-1s", "5"} {
-			wantErr(t, "RUMBU_SERVER__TIMEOUTS__"+n, with(devEnv(), "RUMBU_SERVER__TIMEOUTS__"+n+"="+v)...)
+			wantErr(t, "RUMBUFS_SERVER__TIMEOUTS__"+n, with(devEnv(), "RUMBUFS_SERVER__TIMEOUTS__"+n+"="+v)...)
 		}
 	}
 	c = mustYAML(t, twoStores+"server:\n  timeouts:\n    list: 7s\n")
@@ -298,13 +300,13 @@ func TestTimeouts(t *testing.T) {
 
 func TestAPIKeyStores(t *testing.T) {
 	_, hash := newKey(t)
-	p := func(f, v string) string { return "RUMBU_API_KEYS__APP__" + f + "=" + v }
+	p := func(f, v string) string { return "RUMBUFS_API_KEYS__APP__" + f + "=" + v }
 	key := []string{p("HASH", hash), p("SCOPES", "objects:read"), p("PREFIXES", "*")}
-	second := []string{"RUMBU_STORES__OTHER__PRESET=aws", "RUMBU_STORES__OTHER__BUCKET=b", "RUMBU_STORES__OTHER__REGION=r",
-		"RUMBU_STORES__OTHER__ACCESS_KEY_ID=a", "RUMBU_STORES__OTHER__SECRET_ACCESS_KEY=s"}
+	second := []string{"RUMBUFS_STORES__OTHER__PRESET=aws", "RUMBUFS_STORES__OTHER__BUCKET=b", "RUMBUFS_STORES__OTHER__REGION=r",
+		"RUMBUFS_STORES__OTHER__ACCESS_KEY_ID=a", "RUMBUFS_STORES__OTHER__SECRET_ACCESS_KEY=s"}
 	two := with(with(devEnv(), second...), key...)
 
-	wantErr(t, "RUMBU_API_KEYS__APP__STORES is required when more than one store is configured", two...)
+	wantErr(t, "RUMBUFS_API_KEYS__APP__STORES is required when more than one store is configured", two...)
 	c, _ := mustLoad(t, with(devEnv(), key...)...)
 	if e := c.APIKeys["app"]; !slices.Equal(e.Stores, []string{"files"}) || e.AllStores {
 		t.Fatalf("entry = %+v", e)
@@ -317,8 +319,8 @@ func TestAPIKeyStores(t *testing.T) {
 	if e := c.APIKeys["app"]; !slices.Equal(e.Stores, []string{"other", "files"}) {
 		t.Fatalf("entry = %+v", e)
 	}
-	wantErr(t, "RUMBU_API_KEYS__APP__STORES element 2", with(two, p("STORES", "files,nope"))...)
-	wantErr(t, "RUMBU_API_KEYS__APP__STORES", with(two, p("STORES", "*,files"))...)
+	wantErr(t, "RUMBUFS_API_KEYS__APP__STORES element 2", with(two, p("STORES", "files,nope"))...)
+	wantErr(t, "RUMBUFS_API_KEYS__APP__STORES", with(two, p("STORES", "*,files"))...)
 
 	doc := twoStores + "api_keys:\n  app:\n    hash: " + hash + "\n    scopes: [objects:read]\n    prefixes: ['*']\n    stores: [docs]\n"
 	if e := mustYAML(t, doc).APIKeys["app"]; !slices.Equal(e.Stores, []string{"docs"}) {
@@ -333,12 +335,12 @@ func TestAPIKeyStores(t *testing.T) {
 func TestAPIKeyPrefixWarning(t *testing.T) {
 	_, hash := newKey(t)
 	env := func(prefixes string) []string {
-		return with(devEnv(), "RUMBU_API_KEYS__APP__HASH="+hash, "RUMBU_API_KEYS__APP__SCOPES=objects:read", "RUMBU_API_KEYS__APP__PREFIXES="+prefixes)
+		return with(devEnv(), "RUMBUFS_API_KEYS__APP__HASH="+hash, "RUMBUFS_API_KEYS__APP__SCOPES=objects:read", "RUMBUFS_API_KEYS__APP__PREFIXES="+prefixes)
 	}
 	_, w := mustLoad(t, env("docs")...)
 	found := false
 	for _, s := range w {
-		if strings.Contains(s, "RUMBU_API_KEYS__APP__PREFIXES element 1 has no trailing /") && strings.Contains(s, "byte prefix") {
+		if strings.Contains(s, "RUMBUFS_API_KEYS__APP__PREFIXES element 1 has no trailing /") && strings.Contains(s, "byte prefix") {
 			found = true
 		}
 	}
@@ -359,18 +361,18 @@ func TestConfigFileFlagWins(t *testing.T) {
 		read = append(read, p)
 		return []byte(twoStores), nil
 	}
-	if _, _, err := Load(Sources{Environ: []string{"RUMBU_CONFIG=/env.yaml"}, ReadFile: rf, ConfigFile: "/flag.yaml"}); err != nil {
+	if _, _, err := Load(Sources{Environ: []string{"RUMBUFS_CONFIG=/env.yaml"}, ReadFile: rf, ConfigFile: "/flag.yaml"}); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(read, []string{"/flag.yaml"}) {
 		t.Fatalf("read %q", read)
 	}
 	read = nil
-	if _, _, err := Load(Sources{Environ: []string{"RUMBU_CONFIG=/env.yaml"}, ReadFile: rf}); err != nil || !slices.Equal(read, []string{"/env.yaml"}) {
+	if _, _, err := Load(Sources{Environ: []string{"RUMBUFS_CONFIG=/env.yaml"}, ReadFile: rf}); err != nil || !slices.Equal(read, []string{"/env.yaml"}) {
 		t.Fatalf("read %q, %v", read, err)
 	}
-	if _, _, err := Load(Sources{Environ: []string{"RUMBU_CONFIG="}, ReadFile: rf}); err == nil {
-		t.Fatal("an empty RUMBU_CONFIG should be refused")
+	if _, _, err := Load(Sources{Environ: []string{"RUMBUFS_CONFIG="}, ReadFile: rf}); err == nil {
+		t.Fatal("an empty RUMBUFS_CONFIG should be refused")
 	}
 	if _, _, err := Load(Sources{ReadFile: noFiles, ConfigFile: "/missing.yaml"}); err == nil || !strings.Contains(err.Error(), "cannot read the config file") {
 		t.Fatalf("got %v", err)
@@ -388,9 +390,9 @@ func TestPublicConfig(t *testing.T) {
 	}
 
 	c, _ = mustLoad(t, with(devEnv(),
-		"RUMBU_PUBLIC__RATE_LIMIT__PER_SECOND=2.5", "RUMBU_PUBLIC__RATE_LIMIT__BURST=7", "RUMBU_PUBLIC__RATE_LIMIT__CLIENTS=9",
-		"RUMBU_PUBLIC__NEGATIVE_CACHE__TTL=0s", "RUMBU_PUBLIC__NEGATIVE_CACHE__ENTRIES=3",
-		"RUMBU_SERVER__TRUSTED_PROXIES=10.0.0.0/8, 192.0.2.7,2001:db8::1", "RUMBU_SERVER__CLIENT_IP_HEADER=x-real-ip")...)
+		"RUMBUFS_PUBLIC__RATE_LIMIT__PER_SECOND=2.5", "RUMBUFS_PUBLIC__RATE_LIMIT__BURST=7", "RUMBUFS_PUBLIC__RATE_LIMIT__CLIENTS=9",
+		"RUMBUFS_PUBLIC__NEGATIVE_CACHE__TTL=0s", "RUMBUFS_PUBLIC__NEGATIVE_CACHE__ENTRIES=3",
+		"RUMBUFS_SERVER__TRUSTED_PROXIES=10.0.0.0/8, 192.0.2.7,2001:db8::1", "RUMBUFS_SERVER__CLIENT_IP_HEADER=x-real-ip")...)
 	if c.Public.RateLimit != (ratelimit.Config{PerSecond: 2.5, Burst: 7, Clients: 9}) || c.Public.NegativeTTL != 0 || c.Public.NegativeEntries != 3 {
 		t.Fatalf("env = %+v", c.Public)
 	}
@@ -408,22 +410,22 @@ func TestPublicConfig(t *testing.T) {
 
 func TestPublicConfigRefused(t *testing.T) {
 	for _, tc := range [][2]string{
-		{"RUMBU_PUBLIC__RATE_LIMIT__PER_SECOND", "0"},
-		{"RUMBU_PUBLIC__RATE_LIMIT__PER_SECOND", "-1"},
-		{"RUMBU_PUBLIC__RATE_LIMIT__PER_SECOND", "NaN"},
-		{"RUMBU_PUBLIC__RATE_LIMIT__PER_SECOND", "Inf"},
-		{"RUMBU_PUBLIC__RATE_LIMIT__BURST", "0"},
-		{"RUMBU_PUBLIC__RATE_LIMIT__CLIENTS", "0"},
-		{"RUMBU_PUBLIC__NEGATIVE_CACHE__TTL", "-1s"},
-		{"RUMBU_PUBLIC__NEGATIVE_CACHE__TTL", "5"},
-		{"RUMBU_PUBLIC__NEGATIVE_CACHE__ENTRIES", "0"},
-		{"RUMBU_SERVER__CLIENT_IP_HEADER", "Forwarded"},
-		{"RUMBU_SERVER__CLIENT_IP_HEADER", "FORWARDED"},
-		{"RUMBU_SERVER__CLIENT_IP_HEADER", "bad header"},
-		{"RUMBU_SERVER__CLIENT_IP_HEADER", ""},
-		{"RUMBU_SERVER__TRUSTED_PROXIES", "nonsense"},
-		{"RUMBU_SERVER__TRUSTED_PROXIES", "10.0.0.0/8,"},
-		{"RUMBU_SERVER__TRUSTED_PROXIES", "10.0.0.0/33"},
+		{"RUMBUFS_PUBLIC__RATE_LIMIT__PER_SECOND", "0"},
+		{"RUMBUFS_PUBLIC__RATE_LIMIT__PER_SECOND", "-1"},
+		{"RUMBUFS_PUBLIC__RATE_LIMIT__PER_SECOND", "NaN"},
+		{"RUMBUFS_PUBLIC__RATE_LIMIT__PER_SECOND", "Inf"},
+		{"RUMBUFS_PUBLIC__RATE_LIMIT__BURST", "0"},
+		{"RUMBUFS_PUBLIC__RATE_LIMIT__CLIENTS", "0"},
+		{"RUMBUFS_PUBLIC__NEGATIVE_CACHE__TTL", "-1s"},
+		{"RUMBUFS_PUBLIC__NEGATIVE_CACHE__TTL", "5"},
+		{"RUMBUFS_PUBLIC__NEGATIVE_CACHE__ENTRIES", "0"},
+		{"RUMBUFS_SERVER__CLIENT_IP_HEADER", "Forwarded"},
+		{"RUMBUFS_SERVER__CLIENT_IP_HEADER", "FORWARDED"},
+		{"RUMBUFS_SERVER__CLIENT_IP_HEADER", "bad header"},
+		{"RUMBUFS_SERVER__CLIENT_IP_HEADER", ""},
+		{"RUMBUFS_SERVER__TRUSTED_PROXIES", "nonsense"},
+		{"RUMBUFS_SERVER__TRUSTED_PROXIES", "10.0.0.0/8,"},
+		{"RUMBUFS_SERVER__TRUSTED_PROXIES", "10.0.0.0/33"},
 	} {
 		wantErr(t, tc[0], with(devEnv(), tc[0]+"="+tc[1])...)
 	}
@@ -454,5 +456,179 @@ func TestParseProxyMappedPrefix(t *testing.T) {
 	_, err := parseProxy("::ffff:0:0/80")
 	if err == nil || !strings.Contains(err.Error(), "96") {
 		t.Errorf("short mapped prefix: %v", err)
+	}
+}
+
+// TestExpandedValuesNeverShown: a secret that a ${VAR} reference brings into
+// the wrong setting appears in no error and no warning, whatever the setting.
+func TestExpandedValuesNeverShown(t *testing.T) {
+	const canary = `s3cr3t"\\canary`
+	env := []string{"CANARY=" + canary, "SHORT=s3cr3t"}
+	refused := 0
+	for _, f := range fieldList {
+		path := strings.Split(strings.ToLower(strings.Replace(f.tmpl, "<NAME>", "docs", 1)), "__")
+		leaf := len(path) - 1
+		forms := []string{path[leaf]}
+		if f.file {
+			forms = append(forms, path[leaf]+"_file")
+		}
+		for _, name := range forms {
+			var doc strings.Builder
+			for i, p := range path[:leaf] {
+				doc.WriteString(strings.Repeat("  ", i) + p + ":\n")
+			}
+			value := `"x${SHORT}y ${CANARY}"`
+			if f.list && name == path[leaf] {
+				value = "[" + value + "]"
+			}
+			doc.WriteString(strings.Repeat("  ", leaf) + name + ": " + value + "\n")
+			_, warns, err := loadYAMLCfg(t, doc.String(), env...)
+			if err == nil {
+				t.Errorf("%s: no error", f.tmpl)
+				continue
+			}
+			if out := err.Error() + strings.Join(warns, "\n"); strings.Contains(out, "s3cr3t") || strings.Contains(out, "canary") {
+				t.Errorf("%s: %s", name, out)
+			}
+			if strings.Contains(err.Error(), "${CANARY}") {
+				refused++
+			}
+		}
+	}
+	if refused < 10 { // the message still says where the value came from.
+		t.Errorf("%d errors name the reference", refused)
+	}
+
+	for _, field := range ruleFields {
+		_, _, err := loadYAMLCfg(t, "stores:\n  docs:\n    rules:\n      - "+field+": ${CANARY}\n", env...)
+		if err == nil || strings.Contains(err.Error(), "s3cr3t") {
+			t.Errorf("rule %s: %v", field, err)
+		}
+	}
+
+	// A value written in the file itself is still shown.
+	if _, err := loadYAML(t, "server:\n  addr: nonsense\n", env...); err == nil || !strings.Contains(err.Error(), `"nonsense"`) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+// TestExpandedFilePathNotShown: the error of a file that cannot be read names
+// its path, which may come from a reference as well.
+func TestExpandedFilePathNotShown(t *testing.T) {
+	doc := "stores:\n  docs:\n    secret_access_key_file: /run/${P}\n"
+	read := func(name string) ([]byte, error) {
+		if name == cfgPath {
+			return []byte(doc), nil
+		}
+		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
+	}
+	_, _, err := Load(Sources{Environ: []string{"P=s3cr3t"}, ReadFile: read, ConfigFile: cfgPath})
+	if err == nil || strings.Contains(err.Error(), "s3cr3t") || !strings.Contains(err.Error(), `"/run/${P}"`) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+// TestExpandedValueInWarning: a warning hides it too.
+func TestExpandedValueInWarning(t *testing.T) {
+	_, hash := newKey(t)
+	doc := twoStores + "api_keys:\n  app:\n    hash: \"" + hash + "\"\n    scopes: [\"objects:read\"]\n    prefixes: [\"${P}\"]\n    stores: \"*\"\n"
+	_, warns, err := loadYAMLCfg(t, doc, "P=s3cr3t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := strings.Join(warns, "\n")
+	if strings.Contains(all, "s3cr3t") || !strings.Contains(all, "${P}") {
+		t.Errorf("warnings = %s", all)
+	}
+}
+
+// TestLongValuesNotShown: a refused value long enough to be a secret is not
+// repeated, whatever the setting and wherever it came from. A short one is,
+// so that a typing error can be seen.
+func TestLongValuesNotShown(t *testing.T) {
+	const canary = `canary-7f3a9c2e51d04b"\\-secret`
+	refused := 0
+	for _, f := range fieldList {
+		name := envPrefix + strings.Replace(f.tmpl, "<NAME>", "DOCS", 1)
+		_, warns, err := Load(Sources{Environ: []string{name + "=" + canary}})
+		if err == nil {
+			t.Errorf("%s: no error", name)
+			continue
+		}
+		if out := err.Error() + strings.Join(warns, "\n"); strings.Contains(out, "canary") {
+			t.Errorf("%s: %s", name, out)
+		}
+		if strings.Contains(err.Error(), "bytes") && !strings.Contains(err.Error(), "32 bytes") {
+			refused++
+		}
+	}
+	if refused < 10 {
+		t.Errorf("%d errors give the length", refused)
+	}
+	for _, field := range ruleFields {
+		doc := "stores:\n  docs:\n    rules:\n      - " + field + ": '" + canary + "'\n"
+		if _, _, err := loadYAMLCfg(t, doc); err == nil || strings.Contains(err.Error(), "canary") {
+			t.Errorf("rule %s: %v", field, err)
+		}
+	}
+	if _, _, err := Load(Sources{Environ: []string{"RUMBUFS_DEV=ture"}}); err == nil || !strings.Contains(err.Error(), `got "ture"`) {
+		t.Errorf("a short value: %v", err)
+	}
+	digits := strings.Repeat("9", 40)
+	if _, _, err := loadYAMLCfg(t, "stores:\n  docs:\n    rules:\n      - max_bytes: "+digits+"\n"); err == nil || strings.Contains(err.Error(), digits) {
+		t.Errorf("a long number: %v", err)
+	}
+}
+
+// TestMisplacedSecretsNotShown: a secret in the wrong setting may be accepted
+// there, or be taken for a file name. Neither an error nor a warning repeats it.
+func TestMisplacedSecretsNotShown(t *testing.T) {
+	key := strings.Repeat("Qk9HVVM", 6) + "A=" // 44 characters, as 32 bytes in base64
+	valid := append(prodEnv(), "RUMBUFS_API_KEYS__FILES__HASH=aaaaaaaaaaaa:sha256:"+strings.Repeat("0", 64),
+		"RUMBUFS_API_KEYS__FILES__SCOPES=objects:read", "RUMBUFS_API_KEYS__FILES__PREFIXES=*")
+	if _, _, err := load(t, valid...); err != nil {
+		t.Fatal(err)
+	}
+	loaded := 0
+	for _, secret := range []string{
+		"wJalrXUtnFEMIK7MDENGbPxRfiCYEXAMPLEKEYab",    // an S3 secret
+		"/JalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKE/",    // one that looks like a path
+		"rmb_planted00001_" + strings.Repeat("x", 43), // an API key
+		key, "k1:" + key, "k1:" + key + ",k2:" + key,
+	} {
+		for _, f := range fieldList {
+			for _, suffix := range []string{"", "_FILE"} {
+				if suffix != "" && !f.file {
+					continue
+				}
+				name := envPrefix + strings.Replace(f.tmpl, "<NAME>", "FILES", 1)
+				var env []string
+				for _, kv := range valid {
+					if !strings.HasPrefix(kv, name+"=") {
+						env = append(env, kv)
+					}
+				}
+				_, warns, err := Load(Sources{Environ: append(env, name+suffix+"="+secret), ReadFile: os.ReadFile})
+				out := strings.Join(warns, "\n")
+				if err != nil {
+					out += err.Error()
+				} else {
+					loaded++
+				}
+				for part := range strings.SplitSeq(secret, ",") {
+					if strings.Contains(out, part) || strings.Contains(out, strings.TrimPrefix(part, "k1:")) {
+						t.Errorf("%s%s shows it: %s", name, suffix, out)
+						break
+					}
+				}
+			}
+		}
+	}
+	const planted = "wJalrXUtnFEMIK7MDENGbPxRfiCYEXAMPLEKEYab"
+	if _, _, err := Load(Sources{Environ: append(valid, "RUMBUFS_CONFIG="+planted), ReadFile: os.ReadFile}); err == nil || strings.Contains(err.Error(), planted) || !strings.Contains(err.Error(), "no such file") {
+		t.Errorf("RUMBUFS_CONFIG: %v", err)
+	}
+	if loaded < 10 {
+		t.Errorf("only %d of these configurations loaded", loaded)
 	}
 }

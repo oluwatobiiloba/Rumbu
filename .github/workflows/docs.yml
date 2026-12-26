@@ -1,0 +1,79 @@
+name: docs
+# Publishes the docs of the newest release to GitHub Pages. It runs after the
+# release workflow has succeeded, because the docs name an image that must exist.
+# By hand, it publishes the release you name. Needs a public repository with
+# Pages set to "GitHub Actions".
+on:
+  workflow_run:
+    workflows: [release]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release to show, such as v0.1.0
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs
+  cancel-in-progress: false
+
+jobs:
+  # This job runs npm packages, so it may only read. A pull request can bring a
+  # workflow with any name; only a push to this repository counts.
+  build:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      publish: ${{ github.event_name == 'workflow_dispatch' || steps.newest.outputs.publish == 'true' }}
+    env:
+      TAG: ${{ inputs.tag || github.event.workflow_run.head_branch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: refs/tags/${{ inputs.tag || github.event.workflow_run.head_branch }}
+          persist-credentials: false
+      - name: Is this the newest release?
+        id: newest
+        if: github.event_name == 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tags=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --json tagName --jq '.[].tagName')
+          if bash scripts/newest-release.sh "$TAG" <<<"$tags"; then
+            echo "publish=true" >>"$GITHUB_OUTPUT"
+          else
+            echo "::notice::$TAG is not the newest release, so the site stays as it is"
+          fi
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - name: Build the site and check its links
+        run: REF=$TAG bash scripts/docs-site.sh dist/site
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: dist/site
+
+  publish:
+    needs: build
+    if: needs.build.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

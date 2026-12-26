@@ -5,6 +5,7 @@ run:
     - compat
     - gate
     - bench
+    - browser
 
 linters:
   enable:
@@ -28,9 +29,9 @@ linters:
       analyze-types: true
       forbid:
         - pattern: '^key\.Key\.Raw$'
-          msg: "Key.Raw is for internal/key, internal/backend, internal/access and internal/httpapi/render.go only (ADR 0008)"
+          msg: "Key.Raw is for internal/key, internal/backend, internal/access, internal/token and internal/httpapi/render.go only (ADR 0008)"
         - pattern: '^key\.Prefix\.Raw$'
-          msg: "Prefix.Raw is for internal/key, internal/backend, internal/listing and internal/httpapi/render.go only (ADR 0008)"
+          msg: "Prefix.Raw is for internal/key, internal/backend, internal/listing, internal/token and internal/httpapi/render.go only (ADR 0008)"
         - pattern: '^io\.ReadAll$'
           msg: "stream bodies; use http.MaxBytesReader for small JSON (overview §7)"
         - pattern: '^ioutil\.'
@@ -44,11 +45,11 @@ linters:
               desc: "use the standard library errors package"
   exclusions:
     rules:
-      # Key.Raw is allowed in the key package, the backends, listing, access and the renderer.
-      - path: 'internal/(key|backend|listing|access)/|internal/httpapi/render\.go'
+      # Key.Raw is allowed in the key package, the backends, listing, access, the token claims and the renderer.
+      - path: 'internal/(key|backend|listing|access|token)/|internal/httpapi/render\.go'
         linters: [forbidigo]
         text: 'Key\.Raw'
-      - path: 'internal/(key|backend|listing)/|internal/httpapi/render\.go'
+      - path: 'internal/(key|backend|listing|token)/|internal/httpapi/render\.go'
         linters: [forbidigo]
         text: 'Prefix\.Raw'
       # Ruling R-a: tests may use io.ReadAll and Key.Raw.

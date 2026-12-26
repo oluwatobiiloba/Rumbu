@@ -1,6 +1,6 @@
 # Governance
 
-Rumbu has a single maintainer, @oluwatobiiloba, who has final say on the project.
+RumbuFS has a single maintainer, @oluwatobiiloba, who has final say on the project.
 
 Significant decisions are recorded in `docs/decisions/`.
 

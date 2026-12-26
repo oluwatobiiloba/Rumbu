@@ -1,0 +1,470 @@
+{
+  "target": "aws",
+  "preset": "aws",
+  "rumbu_version": "v0.1.0-alpha.3-38-geae6efe",
+  "started": "2026-12-25T12:33:14Z",
+  "cases": [
+    {
+      "id": "BE-AbortMultipart",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-CheckBucket",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-CompleteIfNoneMatchExisting",
+      "capability": "conditional_put",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-ContentType",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-CopyAwkwardKeys",
+      "capability": "server_side_copy",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-CopyMissingSource",
+      "capability": "server_side_copy",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-CopyNewKey",
+      "capability": "server_side_copy",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-CopySelfReplace",
+      "capability": "copy_replace_metadata",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-CopyStaleIfMatch",
+      "capability": "conditional_copy",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-DeleteMissing",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-GetMissing",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-HeadIfNoneMatch304",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-HeadMissing",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-HeadersRoundTrip",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-IfMatch412",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-IfNoneMatch304",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-ListDelimiter",
+      "capability": "list_continuation",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-ListFlat",
+      "capability": "list_continuation",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-ListPaging",
+      "capability": "list_continuation",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-ListParts",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-ListPrefixScoping",
+      "capability": "list_continuation",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-ListUploads",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-MetadataRoundTrip",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-Multipart",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-NoSuchUpload",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-PresignExpires",
+      "capability": "presign",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-PresignGet",
+      "capability": "presign",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-PresignPart",
+      "capability": "presign",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-PresignPut",
+      "capability": "presign",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-PresignPutIfNoneMatch",
+      "capability": "conditional_put",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-PresignPutTampered",
+      "capability": "presign",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-PutHeadGetDelete",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-PutIfMatchCurrent",
+      "capability": "conditional_put",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-PutIfMatchStale",
+      "capability": "conditional_put",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-PutIfNoneMatchExisting",
+      "capability": "conditional_put",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-Range206",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-RangePastEnd",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "BE-ZeroByte",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "CP-ATTRS",
+      "capability": "copy_replace_metadata",
+      "status": "observed",
+      "detail": "storage_class=kept sse=kept tags=kept redirect=kept checksum=kept"
+    },
+    {
+      "id": "CP-NEWKEY",
+      "capability": "server_side_copy",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "CP-RESEND",
+      "capability": "copy_replace_metadata",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "CP-STALE",
+      "capability": "conditional_copy",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "CPUT-OBS",
+      "capability": "",
+      "status": "observed",
+      "detail": "put_if_none_match_star=412 put_if_match_stale=412 complete_if_none_match_star=412"
+    },
+    {
+      "id": "HTTP-BATCH",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-CANARY",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-COPY",
+      "capability": "server_side_copy",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-DIRECT",
+      "capability": "presign",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-DISCONNECT",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-FLIP-KEEP",
+      "capability": "copy_replace_metadata",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-FORM",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-INTAKE",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-LIST",
+      "capability": "list_continuation",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-LIST-ACCESS",
+      "capability": "list_continuation",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-MOVE",
+      "capability": "server_side_copy",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-MULTIPART",
+      "capability": "presign",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-MULTIPART-6G",
+      "capability": "presign",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-PATCH",
+      "capability": "copy_replace_metadata",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-PUB-404",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-PUB-COPY",
+      "capability": "server_side_copy",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-PUB-PII",
+      "capability": "copy_replace_metadata",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-PUB-SERVE",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-SCOPE",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-SIGNED-GET",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "HTTP-ZERO-1",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "KEYLIM",
+      "capability": "",
+      "status": "observed",
+      "detail": "base_len=39 max_segment=985 max_total=1024"
+    },
+    {
+      "id": "LC-BADTOKEN",
+      "capability": "list_continuation",
+      "status": "observed",
+      "detail": "junk: store error=kind=invalid_token, rumbufs cursor_invalid; truncated: store error=kind=invalid_token, rumbufs cursor_invalid; unsigned or truncated cursors: cursor_invalid"
+    },
+    {
+      "id": "LC-CTRLKEY",
+      "capability": "list_continuation",
+      "status": "observed",
+      "detail": "ListObjectsV2 fails: status=200; rumbufs=kind=backend_error"
+    },
+    {
+      "id": "LC-MUT",
+      "capability": "list_continuation",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "LC-REPLAY",
+      "capability": "list_continuation",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "LC-SORTED",
+      "capability": "list_continuation",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "LC-TOKPREFIX",
+      "capability": "list_continuation",
+      "status": "observed",
+      "detail": "provider_entries=5 rumbufs=cursor_invalid"
+    },
+    {
+      "id": "LC-URLENC",
+      "capability": "list_continuation",
+      "status": "observed",
+      "detail": "8 of 8 names listed; EncodingType echoed: true; form decoding (+ is a space): exact; path decoding: wrong names; no decoding: wrong names"
+    },
+    {
+      "id": "LC-WALK",
+      "capability": "list_continuation",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "MIN-PERM",
+      "capability": "",
+      "status": "unsupported",
+      "detail": "no smallest-permission credential was given"
+    },
+    {
+      "id": "PUB-TIMING",
+      "capability": "",
+      "status": "observed",
+      "detail": "n=40 private_median_ms=239.87 private_p90_ms=285.14 missing_median_ms=231.43 missing_p90_ms=294.54"
+    },
+    {
+      "id": "S4-B",
+      "capability": "",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "S4-NFC",
+      "capability": "",
+      "status": "observed",
+      "detail": "NFC and NFD stored as 2 object(s)"
+    }
+  ]
+}

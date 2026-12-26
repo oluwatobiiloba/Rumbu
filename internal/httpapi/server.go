@@ -1,10 +1,11 @@
-// Package httpapi is Rumbu's HTTP layer: the router, problem responses,
+// Package httpapi is RumbuFS's HTTP layer: the router, problem responses,
 // middleware, authentication, the operator routes and readiness.
 package httpapi
 
 import (
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -18,6 +19,7 @@ import (
 	"github.com/oluwatobiiloba/rumbu/internal/listing"
 	"github.com/oluwatobiiloba/rumbu/internal/obs"
 	"github.com/oluwatobiiloba/rumbu/internal/publicroute"
+	"github.com/oluwatobiiloba/rumbu/internal/ratelimit"
 	"github.com/oluwatobiiloba/rumbu/internal/transfer"
 )
 
@@ -26,14 +28,17 @@ type Deps struct {
 	Stores map[string]backend.Backend
 	// Policies are the stores' access policies. A store without an entry
 	// has access.DefaultPolicy().
-	Policies  map[string]*access.Policy
-	Verifier  *auth.Verifier
-	Transfer  *transfer.Service
-	Audit     *audit.Logger
-	Log       *slog.Logger
-	Metrics   *obs.Metrics
-	Readiness *Readiness
-	Version   string
+	Policies map[string]*access.Policy
+	// ReusableUploads names the stores without conditional_put that may still
+	// give out presigned PUTs.
+	ReusableUploads map[string]bool
+	Verifier        *auth.Verifier
+	Transfer        *transfer.Service
+	Audit           *audit.Logger
+	Log             *slog.Logger
+	Metrics         *obs.Metrics
+	Readiness       *Readiness
+	Version         string
 	// Timeouts are the route deadlines; a zero field takes its default.
 	Timeouts Timeouts
 	// Listing serves the list route.
@@ -45,23 +50,31 @@ type Deps struct {
 	ClientIP clientip.Resolver
 	// Public holds the public route's rate limit and negative cache.
 	Public publicroute.Settings
+	// Tokens holds the signed-token ring, lifetimes, rate limit and CORS.
+	Tokens TokenSettings
 }
 
 type server struct {
-	stores     map[string]backend.Backend
-	policies   map[string]*access.Policy
-	verifier   *auth.Verifier
-	transfer   *transfer.Service
-	audit      *audit.Logger
-	log        *slog.Logger
-	m          *obs.Metrics
-	readiness  *Readiness
-	version    string
-	newID      func() string
-	timeouts   Timeouts
-	listing    *listing.Service
-	clientAddr clientip.Resolver
-	public     *publicroute.Handler
+	stores          map[string]backend.Backend
+	policies        map[string]*access.Policy
+	reusableUploads map[string]bool
+	verifier        *auth.Verifier
+	transfer        *transfer.Service
+	audit           *audit.Logger
+	log             *slog.Logger
+	m               *obs.Metrics
+	readiness       *Readiness
+	version         string
+	newID           func() string
+	timeouts        Timeouts
+	listing         *listing.Service
+	clientAddr      clientip.Resolver
+	public          *publicroute.Handler
+	tokens          TokenSettings
+	// tokenLimiter limits the token routes per client address, and
+	// uploadLimiter the upload routes per token ID.
+	tokenLimiter  *ratelimit.Limiter
+	uploadLimiter *ratelimit.IDLimiter
 }
 
 // forgetPublic drops the public route's negative-cache entry for an object a
@@ -84,9 +97,11 @@ func newV7() string { return uuid.Must(uuid.NewV7()).String() }
 
 func newServer(d Deps) *server {
 	s := &server{
-		stores: d.Stores, policies: d.Policies, verifier: d.Verifier, transfer: d.Transfer, audit: d.Audit, log: d.Log,
+		stores: d.Stores, policies: d.Policies, reusableUploads: d.ReusableUploads, verifier: d.Verifier, transfer: d.Transfer, audit: d.Audit, log: d.Log,
 		m: d.Metrics, readiness: d.Readiness, version: d.Version, newID: d.NewID,
 		timeouts: d.Timeouts.withDefaults(), listing: d.Listing, clientAddr: d.ClientIP,
+		tokens: d.Tokens, tokenLimiter: ratelimit.New(d.Tokens.RateLimit, time.Now),
+		uploadLimiter: ratelimit.NewID(d.Tokens.UploadRateLimit, time.Now),
 	}
 	if s.newID == nil {
 		s.newID = newV7
@@ -105,7 +120,7 @@ func newServer(d Deps) *server {
 func New(d Deps) http.Handler {
 	s := newServer(d)
 	r := chi.NewRouter()
-	r.Use(s.requestID, s.accessLog, s.metrics, s.recoverer)
+	r.Use(s.requestID, s.accessLog, s.metrics, boundBody, s.recoverer)
 	notFound := func(w http.ResponseWriter, req *http.Request) {
 		writeProblem(w, req, CodeNotFound, "No such route.")
 	}
@@ -122,6 +137,25 @@ func New(d Deps) http.Handler {
 	// so it is mounted without stripping the prefix (C7, C12).
 	r.Handle("/p/*", s.public)
 
+	// The token routes have no API key: the token in the path is the
+	// credential. A preflight does no work, so it is not rate limited.
+	r.Group(func(r chi.Router) {
+		r.Use(s.cors)
+		const download, upload = "/v1/d/{token}", "/v1/u/{token}"
+		const parts, complete = upload + "/parts", upload + "/complete"
+		if len(d.Tokens.CORSOrigins) > 0 {
+			r.Options(download, preflight(http.MethodGet, "Range, If-Range"))
+			r.Options(upload, preflight("POST, DELETE", "Content-Type"))
+			r.Options(parts, preflight(http.MethodPost, "Content-Type"))
+			r.Options(complete, preflight(http.MethodPost, "Content-Type"))
+		}
+		r.With(s.limitTokens).Get(download, s.getSignedDownload) // streams: WriteIdle bounds it, not a route timeout.
+		r.With(s.limitTokens).Post(upload, s.intakeUpload)       // streams: each part has a read deadline.
+		r.With(s.limitTokens, s.withTimeout("abortMultipart", s.timeouts.Object)).Delete(upload, s.abortMultipart)
+		r.With(s.limitTokens, s.withTimeout("getMultipartPartUrls", s.timeouts.Object)).Post(parts, s.multipartPartURLs)
+		r.With(s.limitTokens, s.withTimeout("completeUpload", s.timeouts.Copy)).Post(complete, s.completeUpload)
+	})
+
 	r.Group(func(r chi.Router) {
 		r.Use(s.authn)
 		const objects = "/v1/stores/{store}/objects/*"
@@ -137,6 +171,11 @@ func New(d Deps) http.Handler {
 		r.With(s.withTimeout("deleteObject", s.timeouts.Object)).Delete(objects, s.deleteObject)
 		r.With(s.withTimeout("copyObject", s.timeouts.Copy)).Post("/v1/stores/{store}/copy", s.copyObject)
 		r.With(s.withTimeout("moveObject", s.timeouts.Copy)).Post("/v1/stores/{store}/move", s.moveObject)
+		r.With(s.withTimeout("mintUploadToken", s.timeouts.Object)).Post("/v1/stores/{store}/upload-tokens", s.mintUploadToken)
+		r.With(s.withTimeout("mintDownloadUrl", s.timeouts.Object)).Post("/v1/stores/{store}/download-urls", s.mintDownloadURL)
+		r.With(s.withTimeout("presignPut", s.timeouts.Object)).Post("/v1/stores/{store}/presign/put", s.presignPut)
+		r.With(s.withTimeout("presignGet", s.timeouts.Object)).Post("/v1/stores/{store}/presign/get", s.presignGet)
+		r.With(s.withTimeout("createMultipart", s.timeouts.Object)).Post("/v1/stores/{store}/multipart", s.createMultipart)
 		r.With(s.withTimeout("batchDeleteObjects", s.timeouts.BatchDelete)).Post("/v1/stores/{store}/batch-delete", s.batchDeleteObjects)
 	})
 	return r

@@ -2,7 +2,7 @@
 
 - **Status:** Accepted, 2026-12-09.
 - **Amended 2026-12-09 (fix round 1):** proxied part size capped at 16 MiB (design call); seaweedfs figures separated; error codes named (R29); overview section 7 updated to match.
-- **Amended 2026-12-12 (R79):** the memory bound now covers kernel socket buffers. The Phase 1 CI gate showed that cgroup v2 charges them to the container, and Linux autotuning had grown them to several MiB per connection. Rumbu now sets SO_RCVBUF and SO_SNDBUF to 256 KiB on every client and backend connection.
+- **Amended 2026-12-12 (R79):** the memory bound now covers kernel socket buffers. The Phase 1 CI gate showed that cgroup v2 charges them to the container, and Linux autotuning had grown them to several MiB per connection. RumbuFS now sets SO_RCVBUF and SO_SNDBUF to 256 KiB on every client and backend connection.
 - **Amended 2026-12-12 (Phase 2, C7, C28; R78 closed):** GET gets a 60 s write-idle deadline (section 4); an upload holding a part buffer never waits for a second (section 3).
 - **Related:** [Delivery plan](../delivery-plan.md) (Phase 1 gate: 1 GiB under 128 MiB) · [Architecture overview](../architecture/overview.md) (section 7) · [ADR 0005](0005-implementation-language.md) · [ADR 0011](0011-overwrite-and-copy.md) · [ADR 0012](0012-tokens-and-key-ring.md) · [ADR 0017](0017-state-rule-and-errors.md) · [S5](../spikes/S5-streaming-memory.md)
 
@@ -32,7 +32,7 @@ A proxied upload can arrive chunked with no length. The Phase 1 gate is 1 GiB pr
 ### 3. Memory budget: 64 MiB, not 128 MiB (the plan proposed 128 MiB)
 
 - **What was measured (S5):** with a **64 MiB** semaphore inside a **128 MiB** container with `GOMEMLIMIT=100MiB`, peak container memory was 40 and 32 MiB for one 1 GiB upload (garage, seaweedfs), 36 and 40 MiB on aws and r2 (S5 M3 1x1GiB and real-provider table), 92 and 85 MiB for 4x256 MiB, and 94 and 90 MiB for 16x64 MiB. The budget bounds part buffers only; the rest of the peak at 4 and 16 uploads (about 28 to 30 MiB on garage, 21 to 26 MiB on seaweedfs) is the client process (8.5 to 12 MiB, included in the cgroup number), the Go runtime, and HTTP and SDK buffers (S5 findings).
-- **Why 128 MiB does not fit:** a 128 MiB budget inside a 128 MiB container leaves nothing for the rest. The overview's 40 MiB per upload came from the SDK's default concurrency of 5; Rumbu's own code holds at most 2 x 8 MiB = 16 MiB per unknown-length upload (at most 2 x 16 MiB = 32 MiB for a known-length one, section 2), so a 64 MiB budget lets 4 uploads run both parts at once (2 at the largest known-length part size) and more share it by waiting.
+- **Why 128 MiB does not fit:** a 128 MiB budget inside a 128 MiB container leaves nothing for the rest. The overview's 40 MiB per upload came from the SDK's default concurrency of 5; RumbuFS's own code holds at most 2 x 8 MiB = 16 MiB per unknown-length upload (at most 2 x 16 MiB = 32 MiB for a known-length one, section 2), so a 64 MiB budget lets 4 uploads run both parts at once (2 at the largest known-length part size) and more share it by waiting.
 - **Defaults (design call):**
   - budget **64 MiB**, a process-wide semaphore;
   - at most **16 concurrent part-uploading requests** (the highest load measured, S5 recommendation); beyond that, `503`;
@@ -51,7 +51,7 @@ S5 ran no slow-client case. As built in M3, a client that trickles bytes holds a
 - on timeout: abort the multipart upload (section 1) and answer `408 client_timeout` ([ADR 0017](0017-state-rule-and-errors.md));
 - a Phase 1 test with trickling clients, and one for a client that cancels while waiting on the semaphore (also untested in S5).
 
-**Slow readers on GET (R78, closed 2026-12-12, Phase 2, C7).** Phase 1 left GET without a write deadline, and the deployment notes told operators to set idle and send timeouts on the proxy. alpha.2 closes this: GET has no total deadline, but each write to the client must finish within a **60 s write-idle deadline** (`RUMBU_SERVER__TIMEOUTS__WRITE_IDLE`), renewed after every write. A client that stops reading is cut off. A failed write to the client counts as client gone (499; [ADR 0016](0016-audit-record.md)). **Amended 2026-12-12:** a classified read is still audited when the client drops part-way, because bytes had left the proxy; a read of class none is audited only on a mid-stream store failure. Uploads keep the per-part read deadline above.
+**Slow readers on GET (R78, closed 2026-12-12, Phase 2, C7).** Phase 1 left GET without a write deadline, and the deployment notes told operators to set idle and send timeouts on the proxy. alpha.2 closes this: GET has no total deadline, but each write to the client must finish within a **60 s write-idle deadline** (`RUMBUFS_SERVER__TIMEOUTS__WRITE_IDLE`), renewed after every write. A client that stops reading is cut off. A failed write to the client counts as client gone (499; [ADR 0016](0016-audit-record.md)). **Amended 2026-12-12:** a classified read is still audited when the client drops part-way, because bytes had left the proxy; a read of class none is audited only on a mid-stream store failure. Uploads keep the per-part read deadline above.
 
 ### 5. Form uploads
 

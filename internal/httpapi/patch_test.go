@@ -74,10 +74,10 @@ func TestPatchExpiresIsHTTPDate(t *testing.T) {
 	}
 }
 
-func TestPatchPreservesRumbuNames(t *testing.T) {
+func TestPatchPreservesRumbuFSNames(t *testing.T) {
 	hn := newHarness(t)
 	hn.mem.PutRaw("docs/a", []byte("x"), map[string]string{
-		"rumbu-id": "id-1", "rumbu-key": "generated", "rumbu-v": "1", "rumbu-filename": "a.txt", "x-foreign": "keep",
+		"rumbufs-id": "id-1", "rumbufs-key": "generated", "rumbufs-v": "1", "rumbufs-filename": "a.txt", "x-foreign": "keep",
 	})
 	_, before, _ := hn.mem.Object("docs/a")
 	if r := hn.patch("docs/a", `{"cache_control":"no-cache"}`); r.Status != 200 {
@@ -132,7 +132,7 @@ func TestPatchMissing404(t *testing.T) {
 	hn.onlyAudit(0)
 }
 
-// idOf returns the rumbu-id of a stored object.
+// idOf returns the rumbufs-id of a stored object.
 func (hn *harness) idOf(k string) string {
 	hn.t.Helper()
 	_, meta, _ := hn.mem.Object(k)
@@ -140,7 +140,7 @@ func (hn *harness) idOf(k string) string {
 }
 
 // wantPatchErrorLine checks the one audit line of a refused PATCH: an error
-// of object.write that names the object by its rumbu-id.
+// of object.write that names the object by its rumbufs-id.
 func (hn *harness) wantPatchErrorLine(id, reason string) {
 	hn.t.Helper()
 	l := hn.onlyAudit(1)[0]
@@ -172,14 +172,21 @@ func TestPatchConflict409(t *testing.T) {
 }
 
 func TestPatchCapability501(t *testing.T) {
-	hn := newHarness(t)
-	hn.deps.Stores["files"] = memfake.NewWithCaps(backend.Capabilities{})
-	hn.h = New(hn.deps)
-	hn.audit.Reset()
-	hn.wantProblem(hn.patch("docs/a", `{"cache_control":"x"}`), 501, "capability_not_supported")
-	l := hn.onlyAudit(1)[0]
-	if l["event"] != audit.EventObjectWrite || l["outcome"] != "error" || l["reason"] != "capability_not_supported" {
-		t.Errorf("audit = %v", l)
+	for name, caps := range map[string]backend.Capabilities{
+		"no copy":                      {},
+		"a copy that keeps the header": {ServerSideCopy: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			hn := newHarness(t)
+			hn.deps.Stores["files"] = memfake.NewWithCaps(caps)
+			hn.h = New(hn.deps)
+			hn.audit.Reset()
+			hn.wantProblem(hn.patch("docs/a", `{"cache_control":"x"}`), 501, "capability_not_supported")
+			l := hn.onlyAudit(1)[0]
+			if l["event"] != audit.EventObjectWrite || l["outcome"] != "error" || l["reason"] != "capability_not_supported" {
+				t.Errorf("audit = %v", l)
+			}
+		})
 	}
 }
 

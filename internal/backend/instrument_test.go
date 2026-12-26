@@ -104,3 +104,37 @@ func TestInstrumentPassesListCopyCapabilities(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestInstrumentDirect(t *testing.T) {
+	t.Parallel()
+	var ops []string
+	fake := memfake.New()
+	b := backend.Instrument(fake, func(op string, _ error, _ time.Duration) { ops = append(ops, op) })
+	ctx := context.Background()
+	k, _ := key.Parse("a/b")
+	id, err := b.CreateMultipart(ctx, k, backend.PutOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.UploadPart(ctx, k, id, 4, bytes.NewReader([]byte("y")), 1); err != nil {
+		t.Fatal(err)
+	}
+	if parts, err := backend.AllParts(ctx, b, k, id); err != nil || len(parts) != 1 || parts[0].Number != 4 {
+		t.Fatalf("AllParts = %+v, %v", parts, err)
+	}
+	if page, err := b.ListMultipartUploads(ctx, backend.ListUploadsOptions{}); err != nil || len(page.Uploads) != 1 || page.Uploads[0].ID != id {
+		t.Fatalf("ListMultipartUploads = %+v, %v", page, err)
+	}
+	get, err1 := b.PresignGet(ctx, k, backend.PresignGetOptions{}, time.Minute)
+	put, err2 := b.PresignPut(ctx, k, backend.PutOptions{}, time.Minute)
+	part, err3 := b.PresignPart(ctx, k, id, 1, time.Minute)
+	if err := errors.Join(err1, err2, err3); err != nil {
+		t.Fatal(err)
+	}
+	if get.Method != "GET" || put.Method != "PUT" || part.Method != "PUT" || get.URL == "" || put.URL == part.URL {
+		t.Fatal("the presigned requests are mixed up")
+	}
+	if want := []string{"CreateMultipart", "UploadPart", "ListParts", "ListMultipartUploads"}; !slices.Equal(ops, want) {
+		t.Fatalf("observed %v, want %v (signing makes no backend call)", ops, want)
+	}
+}

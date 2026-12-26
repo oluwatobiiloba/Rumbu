@@ -32,10 +32,10 @@ func TestSetAccessFlipKeepsEverything(t *testing.T) {
 		t.Errorf("result = %+v", res)
 	}
 	_, after, _ := f.Object("docs/a")
-	if after["rumbu-visibility"] != "public" || after["x-team"] != "a" {
+	if after["rumbufs-visibility"] != "public" || after["x-team"] != "a" {
 		t.Errorf("metadata = %v", after)
 	}
-	for _, n := range []string{"rumbu-id", "rumbu-key", "rumbu-v"} {
+	for _, n := range []string{"rumbufs-id", "rumbufs-key", "rumbufs-v"} {
 		if after[n] != before[n] {
 			t.Errorf("%s = %q, was %q", n, after[n], before[n])
 		}
@@ -73,7 +73,7 @@ func TestSetAccessStampsIDWhenMissing(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, meta, _ := f.Object("a")
-	if res.Meta.ID == "" || meta["rumbu-id"] != res.Meta.ID || meta["rumbu-classification"] != "none" {
+	if res.Meta.ID == "" || meta["rumbufs-id"] != res.Meta.ID || meta["rumbufs-classification"] != "none" {
 		t.Errorf("meta = %v, res %+v", meta, res.Meta)
 	}
 }

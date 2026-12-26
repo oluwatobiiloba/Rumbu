@@ -9,12 +9,12 @@ import (
 
 // Logical metadata names (ADR 0009 section 1).
 const (
-	metaVisibility     = "rumbu-visibility"
-	metaClassification = "rumbu-classification"
-	metaKey            = "rumbu-key"
-	metaID             = "rumbu-id"
-	metaVersion        = "rumbu-v"
-	metaFilename       = "rumbu-filename"
+	metaVisibility     = "rumbufs-visibility"
+	metaClassification = "rumbufs-classification"
+	metaKey            = "rumbufs-key"
+	metaID             = "rumbufs-id"
+	metaVersion        = "rumbufs-v"
+	metaFilename       = "rumbufs-filename"
 
 	schemaVersion = "1"
 	keyGenerated  = "generated"
@@ -120,7 +120,7 @@ func ParseClass(s string, present bool) Class {
 	return ClassSensitive
 }
 
-// Meta is the access state Rumbu keeps on an object (ADR 0009).
+// Meta is the access state RumbuFS keeps on an object (ADR 0009).
 type Meta struct {
 	Visibility   Visibility
 	Class        Class
@@ -131,7 +131,7 @@ type Meta struct {
 	Filename string
 }
 
-// DecodeMeta reads the six names Rumbu knows from raw user metadata, fail
+// DecodeMeta reads the six names RumbuFS knows from raw user metadata, fail
 // closed (ADR 0009 section 3). Names match case-insensitively, values
 // exactly, and every other name is ignored.
 func DecodeMeta(m map[string]string) Meta {
@@ -204,7 +204,7 @@ func MetadataSize(m map[string]string) int {
 	return n
 }
 
-// Foreign returns every entry whose name is not one of the six Rumbu names
+// Foreign returns every entry whose name is not one of the six RumbuFS names
 // (compared case-insensitively), with names as stored.
 func Foreign(m map[string]string) map[string]string {
 	out := make(map[string]string, len(m))
@@ -230,7 +230,7 @@ func attrChar(c byte) bool {
 }
 
 // EncodeFilename percent-encodes every byte that is not an attr-char (RFC 8187
-// value-chars). It serves rumbu-filename and Content-Disposition filename*.
+// value-chars). It serves rumbufs-filename and Content-Disposition filename*.
 func EncodeFilename(s string) string {
 	var b strings.Builder
 	for i := range len(s) {

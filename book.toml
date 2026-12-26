@@ -1,0 +1,15 @@
+# The docs site. Build it with scripts/docs-site.sh, not with mdbook alone.
+[book]
+title = "RumbuFS"
+description = "A file service in front of your own S3-compatible bucket"
+src = "docs"
+language = "en"
+
+[output.html]
+site-url = "/RumbuFS/"
+no-section-label = true
+git-repository-url = "https://github.com/oluwatobiiloba/rumbu"
+edit-url-template = "https://github.com/oluwatobiiloba/rumbu/edit/main/{path}"
+
+[output.html.print]
+enable = false # one page with every document: slow, and its links would need a check of their own

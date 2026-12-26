@@ -123,7 +123,7 @@ func (hn *harness) put(k, body string, hdr ...string) resp {
 
 func TestObjectLifecycle(t *testing.T) {
 	hn := newHarness(t)
-	data := "hello, rumbu"
+	data := "hello, rumbufs"
 	p := hn.put("docs/a.txt", data, "Content-Type", "text/plain")
 	if p.Status != 201 {
 		t.Fatalf("PUT = %d %s", p.Status, p.Body)
@@ -201,7 +201,7 @@ func TestPutDefaultContentType(t *testing.T) {
 
 func TestPutIgnoresClientMetadata(t *testing.T) {
 	hn := newHarness(t)
-	p := hn.put("a", "x", "x-amz-meta-rumbu-visibility", "public", "x-amz-meta-foo", "1")
+	p := hn.put("a", "x", "x-amz-meta-rumbufs-visibility", "public", "x-amz-meta-foo", "1")
 	if p.Status != 201 {
 		t.Fatalf("PUT = %d %s", p.Status, p.Body)
 	}
@@ -215,24 +215,24 @@ func TestPutIgnoresClientMetadata(t *testing.T) {
 	if m := backend.DecodeMeta(meta); m.Visibility != backend.Private {
 		t.Errorf("visibility = %v", m.Visibility)
 	}
-	if meta["rumbu-visibility"] != "private" || meta["rumbu-v"] != "1" {
+	if meta["rumbufs-visibility"] != "private" || meta["rumbufs-v"] != "1" {
 		t.Errorf("meta = %v", meta)
 	}
 }
 
 func TestPutAccessHeaders(t *testing.T) {
 	hn := newHarness(t)
-	hn.wantProblem(hn.put("a", "x", "Rumbu-Visibility", "public"), 403, "scope_missing")
-	hn.wantProblem(hn.put("a", "x", "Rumbu-Visibility", "pubic"), 400, "invalid_request")
-	hn.wantProblem(hn.put("a", "x", "Rumbu-Classification", "PII"), 400, "invalid_request")
-	if p := hn.put("a", "x", "Rumbu-Classification", "sensitive"); p.Status != 201 {
+	hn.wantProblem(hn.put("a", "x", "Rumbufs-Visibility", "public"), 403, "scope_missing")
+	hn.wantProblem(hn.put("a", "x", "Rumbufs-Visibility", "pubic"), 400, "invalid_request")
+	hn.wantProblem(hn.put("a", "x", "Rumbufs-Classification", "PII"), 400, "invalid_request")
+	if p := hn.put("a", "x", "Rumbufs-Classification", "sensitive"); p.Status != 201 {
 		t.Fatalf("PUT sensitive = %d %s", p.Status, p.Body)
 	}
 	_, meta, _ := hn.mem.Object("a")
-	if meta["rumbu-classification"] != "sensitive" {
+	if meta["rumbufs-classification"] != "sensitive" {
 		t.Errorf("meta = %v", meta)
 	}
-	hn.wantProblem(hn.put("a", "y", "Rumbu-Classification", "none"), 409, "class_cannot_be_lowered")
+	hn.wantProblem(hn.put("a", "y", "Rumbufs-Classification", "none"), 409, "class_cannot_be_lowered")
 	if data, _, _ := hn.mem.Object("a"); string(data) != "x" {
 		t.Errorf("a refused write changed the object: %q", data)
 	}
@@ -302,11 +302,12 @@ func TestCheckOrder(t *testing.T) {
 		{"scope before store", "PUT", unknown, []string{"Authorization", readOnly}, 403, "scope_missing", true},
 		{"store before key", "PUT", "/v1/stores/nostore/objects/..", nil, 404, "not_found", true},
 		{"bad key", "PUT", objBase + "..", nil, 400, "invalid_key", true},
-		{"reserved", "PUT", objBase + ".rumbu/x", nil, 403, "reserved_prefix", true},
-		{"reserved before prefix", "PUT", objBase + ".rumbu/x", []string{"Authorization", docs}, 403, "reserved_prefix", true},
+		{"a name that XML cannot carry", "PUT", objBase + "a%EF%BF%BF", nil, 400, "invalid_key", true},
+		{"reserved", "PUT", objBase + ".rumbufs/x", nil, 403, "reserved_prefix", true},
+		{"reserved before prefix", "PUT", objBase + ".rumbufs/x", []string{"Authorization", docs}, 403, "reserved_prefix", true},
 		{"prefix", "PUT", objBase + "other", []string{"Authorization", docs}, 403, "prefix_not_allowed", true},
-		{"bad header", "PUT", objBase + "docs/a", []string{"Authorization", docs, "Rumbu-Visibility", "pubic"}, 400, "invalid_request", true},
-		{"prefix before header", "PUT", objBase + "other", []string{"Authorization", docs, "Rumbu-Visibility", "pubic"}, 403, "prefix_not_allowed", true},
+		{"bad header", "PUT", objBase + "docs/a", []string{"Authorization", docs, "Rumbufs-Visibility", "pubic"}, 400, "invalid_request", true},
+		{"prefix before header", "PUT", objBase + "other", []string{"Authorization", docs, "Rumbufs-Visibility", "pubic"}, 403, "prefix_not_allowed", true},
 		{"get unknown store", "GET", unknown, nil, 404, "not_found", true},
 	}
 	for _, s := range steps {

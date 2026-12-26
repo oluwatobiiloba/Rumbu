@@ -1,15 +1,15 @@
 version: 2
 
-project_name: rumbu
+project_name: rumbufs
 
 before:
   hooks:
     - go mod download
 
 builds:
-  - id: rumbu
-    main: ./cmd/rumbu
-    binary: rumbu
+  - id: rumbufs
+    main: ./cmd/rumbufs
+    binary: rumbufs
     env:
       - CGO_ENABLED=0
     goos: [linux, darwin]
@@ -20,12 +20,16 @@ builds:
       - -s -w -X main.version={{.Version}}
 
 archives:
-  - id: rumbu
+  - id: rumbufs
     formats: [tar.gz]
-    name_template: "rumbu_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    name_template: "rumbufs_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     files:
       - LICENSE
       - NOTICE
+
+# One SPDX file per archive, made by syft from the binary in it.
+sboms:
+  - artifacts: archive
 
 checksum:
   name_template: checksums.txt
@@ -52,5 +56,7 @@ changelog:
       - '^ci(\([[:word:]]+\))??:'
       - '^chore(\([[:word:]]+\))??:'
 
+# The release workflow creates the GitHub release, after the image is checked
+# and everything is signed.
 release:
-  prerelease: auto
+  disable: true

@@ -60,7 +60,7 @@ func TestCanaryNeverEscapes(t *testing.T) {
 		do(http.MethodHead, target, nil)
 		do(http.MethodGet, target, nil, "If-Match", `"nope"`)                                   // 412
 		do(http.MethodPut, target, []byte("x"), "Authorization", docs)                          // 403 prefix
-		do(http.MethodPut, target, []byte("x"), "Rumbu-Visibility", "public")                   // 409
+		do(http.MethodPut, target, []byte("x"), "Rumbufs-Visibility", "public")                 // 409
 		do(http.MethodGet, "/v1/stores/nostore/objects/kyc/"+canary, nil)                       // 404 store
 		hn.mem.Fail("Get", &backend.Error{Op: "Get", Kind: backend.ErrUnavailable, Cause: "x"}) // 503
 		do(http.MethodGet, target, nil)
@@ -110,7 +110,7 @@ func TestCanaryMailKeyNeverEscapes(t *testing.T) {
 	}
 	target := objBase + canaryMailKey
 	do(http.MethodGet, pubBase+canaryMailKey, nil, "Authorization", "-") // public 404, missing
-	if r := hn.obj(http.MethodPut, target, []byte("x"), "Authorization", authz, "Rumbu-Visibility", "public"); r.Status != 409 {
+	if r := hn.obj(http.MethodPut, target, []byte("x"), "Authorization", authz, "Rumbufs-Visibility", "public"); r.Status != 409 {
 		t.Fatalf("public PUT = %d %s", r.Status, r.Body) // refused: a pii name needs an opaque key.
 	} else {
 		seen = append(seen, r)
@@ -132,7 +132,7 @@ func TestCanaryMailKeyNeverEscapes(t *testing.T) {
 
 	// A flip under a generated key serves publicly.
 	cr := do(http.MethodPost, "/v1/stores/files/objects?prefix=kyc/", []byte("hello"), "Authorization", authz,
-		"Rumbu-Visibility", "public", "Content-Type", "text/plain")
+		"Rumbufs-Visibility", "public", "Content-Type", "text/plain")
 	if cr.Status != 201 {
 		t.Fatalf("create = %d %s", cr.Status, cr.Body)
 	}

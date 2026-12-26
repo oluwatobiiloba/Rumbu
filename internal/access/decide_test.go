@@ -277,3 +277,33 @@ func TestPublicHeaders(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckPresign(t *testing.T) {
+	yes, no := true, false
+	k := mustKey(t, "a/b")
+	classes := []backend.Class{backend.ClassUnset, backend.ClassNone, backend.ClassInternal, backend.ClassPII, backend.ClassSensitive, backend.ClassSensitive + 1}
+	for _, tc := range []struct {
+		name     string
+		rules    []Rule
+		get, put int // how many classes from none upwards are allowed.
+	}{
+		{"no rule", nil, 1, 3},
+		{"presign_direct true loosens nothing", []Rule{{Match: "a/**", PresignDirect: &yes}}, 1, 3},
+		{"presign_direct false", []Rule{{Match: "a/**", PresignDirect: &no}}, 0, 0},
+		{"one false is enough", []Rule{{Match: "a/**", PresignDirect: &yes}, {Match: "**", PresignDirect: &no}}, 0, 0},
+		{"a rule elsewhere", []Rule{{Match: "c/**", PresignDirect: &no}}, 1, 3},
+	} {
+		p, _, err := NewPolicy(DefaultAuto, tc.rules)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, c := range classes {
+			for upload, n := range map[bool]int{false: tc.get, true: tc.put} {
+				want := i >= 1 && i <= n
+				if err := p.CheckPresign(k, c, upload); (err == nil) != want || (err != nil && !errors.Is(err, ErrPresignNotAllowed)) {
+					t.Errorf("%s: class %d, upload %v: %v", tc.name, c, upload, err)
+				}
+			}
+		}
+	}
+}

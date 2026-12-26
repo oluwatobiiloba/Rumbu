@@ -35,7 +35,7 @@ func (s *Service) DeleteMany(ctx context.Context, be backend.Backend, keys []key
 	for range min(deleteWorkers, len(out)) {
 		wg.Go(func() {
 			for i := range next {
-				out[i].Existing, out[i].Err = s.Delete(ctx, be, out[i].Key)
+				out[i].Existing, out[i].Err = s.deleteOne(ctx, be, out[i].Key)
 			}
 		})
 	}
@@ -45,4 +45,15 @@ func (s *Service) DeleteMany(ctx context.Context, be backend.Backend, keys []key
 	close(next)
 	wg.Wait()
 	return out
+}
+
+// deleteOne is Delete for a worker: nothing above a goroutine recovers, so a
+// panic would end the process.
+func (s *Service) deleteOne(ctx context.Context, be backend.Backend, k key.Key) (existing *backend.ObjectInfo, err error) {
+	defer func() {
+		if recover() != nil {
+			existing, err = nil, ErrWorkerPanic
+		}
+	}()
+	return s.Delete(ctx, be, k)
 }

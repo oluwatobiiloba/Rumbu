@@ -6,6 +6,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/oluwatobiiloba/rumbu/internal/transfer"
 )
 
 // Production defaults (C12). They are not configurable in alpha.1.
@@ -101,7 +103,14 @@ func (r *Readiness) round(ctx context.Context) {
 			cctx, cancel := context.WithTimeout(ctx, r.t.Timeout)
 			defer cancel()
 			errc := make(chan error, 1)
-			go func() { errc <- c.CheckBucket(cctx) }()
+			go func() {
+				defer func() {
+					if recover() != nil { // nothing above a goroutine recovers.
+						errc <- transfer.ErrWorkerPanic
+					}
+				}()
+				errc <- c.CheckBucket(cctx)
+			}()
 			select {
 			case err := <-errc:
 				out <- result{name, err != nil}

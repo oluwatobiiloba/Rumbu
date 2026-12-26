@@ -144,8 +144,8 @@ func setRuleField(r *access.Rule, k, v string) error {
 		r.PresignDirect = &b
 	case "signed_url_max_ttl":
 		d, err := time.ParseDuration(v)
-		if err != nil || d <= 0 {
-			return fmt.Errorf("must be a duration above 0, such as 5m, got %q", v)
+		if err != nil || d < time.Second {
+			return fmt.Errorf("must be a duration of at least 1s, such as 5m, got %q", v)
 		}
 		r.SignedURLMaxTTL = d
 	case "public_cache_ttl":
@@ -183,7 +183,7 @@ func parseMaxBytes(v string) (int64, error) {
 	n, err := strconv.ParseInt(digits, 10, 64)
 	if err != nil {
 		if errors.Is(err, strconv.ErrRange) {
-			return 0, fmt.Errorf("%q is too large", v)
+			return 0, fmt.Errorf("is too large, got %q", v)
 		}
 		return 0, bad
 	}
@@ -192,7 +192,7 @@ func parseMaxBytes(v string) (int64, error) {
 	}
 	shift := map[string]uint{"": 0, "KiB": 10, "MiB": 20, "GiB": 30, "TiB": 40}[unit]
 	if n > math.MaxInt64>>shift {
-		return 0, fmt.Errorf("%q is too large", v)
+		return 0, fmt.Errorf("is too large, got %q", v)
 	}
 	return n << shift, nil
 }

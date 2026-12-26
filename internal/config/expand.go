@@ -1,8 +1,13 @@
 package config
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"maps"
+	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -64,4 +69,71 @@ func validVarName(n string) bool {
 		}
 	}
 	return true
+}
+
+// quoted matches a string as %q prints it.
+var quoted = regexp.MustCompile(`"(?:[^"\\]|\\.)*"`)
+
+// gotValue matches the value of a setting, as every error and warning names it.
+var gotValue = regexp.MustCompile(`got ` + quoted.String())
+
+// maxShown is the longest value a message repeats, enough to see a typing
+// error. The shortest secret RumbuFS takes for itself has 44 characters, an S3
+// secret about 40.
+const maxShown = 16
+
+// hideExpanded is safeText for an error.
+func hideExpanded(err error, used map[string]string) error {
+	if err == nil {
+		return nil
+	}
+	if msg := safeText(err.Error(), used); msg != err.Error() {
+		return errors.New(msg)
+	}
+	return err
+}
+
+// safeText returns an error or a warning with every value that came from a
+// ${NAME} reference shown as the reference, and a value of more than maxShown
+// bytes as its length. The setting may be the wrong place for a secret, and the
+// text goes to the log. A message that repeats a setting must write got %q.
+func safeText(msg string, used map[string]string) string {
+	return gotValue.ReplaceAllStringFunc(hideValues(msg, used), func(s string) string {
+		v, uerr := strconv.Unquote(strings.TrimPrefix(s, "got "))
+		if uerr != nil {
+			return "got another value"
+		}
+		own := v // without the references
+		for n := range used {
+			own = strings.ReplaceAll(own, "${"+n+"}", "")
+		}
+		if len(own) <= maxShown {
+			return s
+		}
+		return fmt.Sprintf("got a value of %d bytes", len(v))
+	})
+}
+
+// hideValues puts the references back. Messages quote every value they show, so
+// only the quoted parts are searched.
+func hideValues(msg string, used map[string]string) string {
+	names := slices.Collect(maps.Keys(used))
+	// The longest value first: a short one may be part of it.
+	slices.SortFunc(names, func(a, b string) int {
+		return cmp.Or(cmp.Compare(len(used[b]), len(used[a])), strings.Compare(a, b))
+	})
+	return quoted.ReplaceAllStringFunc(msg, func(q string) string {
+		v, err := strconv.Unquote(q)
+		if err != nil {
+			return q
+		}
+		shown := v
+		for _, n := range names {
+			shown = strings.ReplaceAll(shown, used[n], "${"+n+"}")
+		}
+		if shown == v {
+			return q
+		}
+		return strconv.Quote(shown)
+	})
 }

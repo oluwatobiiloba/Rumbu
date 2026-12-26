@@ -1,9 +1,11 @@
 # Rulings map
 
-Committed docs cite decisions as R1 to R177 and N1 to N6. N2 has no row: no ruling was recorded under that label, and no document cites it. These labels came from the Phase 0 working ledger, which is not part of the repository. This file maps each one to a one-line decision and to where the substance is recorded.
+Committed docs cite decisions as R1 to R237 and N1 to N6. N2 has no row: no ruling was recorded under that label, and no document cites it. These labels came from the Phase 0 working ledger, which is not part of the repository. This file maps each one to a one-line decision and to where the substance is recorded.
+
+The project was called Rumbu until R232 (2026-12-25). Older rows keep that name, also in formats such as `RUMBU_` and `urn:rumbu:`, which now start with `RUMBUFS_` and `urn:rumbufs:`.
 
 - "Owner" means the project owner decided. "Controller" means the person or agent coordinating the Phase 0 work decided, within the owner's standing instructions. Controller rulings that the owner later accepted wholesale (R35) are still listed as controller rulings.
-- "Task N" labels in the docs refer to the tasks of [the Phase 0 plan](../superpowers/plans/2026-12-07-phase-0-bootstrap-decisions-spikes.md). In rows R43 to R79, "Task N" refers to [the Phase 1 plan](../superpowers/plans/2026-12-11-phase-1-walking-skeleton.md); in rows R80 to R156, to [the Phase 2 plan](../superpowers/plans/2026-12-12-phase-2-object-operations.md); in rows R157 and later, to [the Phase 3 plan](../superpowers/plans/2026-12-12-phase-3-access-privacy.md).
+- "Task N" labels in the docs refer to the tasks of [the Phase 0 plan](../superpowers/plans/2026-12-07-phase-0-bootstrap-decisions-spikes.md). In rows R43 to R79, "Task N" refers to [the Phase 1 plan](../superpowers/plans/2026-12-11-phase-1-walking-skeleton.md); in rows R80 to R156, to [the Phase 2 plan](../superpowers/plans/2026-12-12-phase-2-object-operations.md); in rows R157 to R177, to [the Phase 3 plan](../superpowers/plans/2026-12-12-phase-3-access-privacy.md); in rows R178 to R215, to [the Phase 4 plan](../superpowers/plans/2026-12-22-phase-4-direct-transfers.md); in rows R216 and later, to [the Phase 5 plan](../superpowers/plans/2026-12-24-phase-5-hardening-release.md).
 - Dates are the day the ruling was made. Where the ledger gave no exact day, the date of the surrounding work is used.
 - Where a ruling is a process or housekeeping choice with no document of its own, the last column says so.
 
@@ -50,7 +52,7 @@ Committed docs cite decisions as R1 to R177 and N1 to N6. N2 has no row: no ruli
 | R37 | 2026-12-09 | Owner | Upload-token minting is intake-only. Direct-upload tokens come only from presign PUT and multipart create. | [ADR 0012](0012-tokens-and-key-ring.md) |
 | R38 | 2026-12-09 | Owner | `/metrics` is unauthenticated and must be network-restricted. | [ADR 0015](0015-config-health-capabilities.md) |
 | R39 | 2026-12-09 | Owner | The owner adopts the ten suggested decisions (U1 to U10) for risks that had no mitigation. | [Threat model](../security/threat-model.md) section 9 |
-| R40 | 2026-12-09 | Owner | Phase 0 closes with Backblaze B2 and Google Cloud Storage not tested and the design unchanged. B2 must still be run before alpha.3. **Amended 2026-12-12 (R157):** B2 runs before beta.1, not alpha.3. | [Delivery plan](../delivery-plan.md); [S1 report](../spikes/S1-presign-signed-headers.md) |
+| R40 | 2026-12-09 | Owner | Phase 0 closes with Backblaze B2 and Google Cloud Storage not tested and the design unchanged. B2 must still be run before alpha.3. **Amended 2026-12-24 (R216):** no longer needed for v0.1.0. **Amended 2026-12-12 (R157):** B2 runs before beta.1, not alpha.3. | [Delivery plan](../delivery-plan.md); [S1 report](../spikes/S1-presign-signed-headers.md) |
 | R41 | 2026-12-11 | Owner | Append `invalid_request` (400, "Invalid request") to the error catalogue, for a malformed header, parameter or body that no more specific code covers. | [ADR 0017](0017-state-rule-and-errors.md); [Phase 1 plan](../superpowers/plans/2026-12-11-phase-1-walking-skeleton.md) |
 | R42 | 2026-12-11 | Owner | In alpha.1, PUT treats `Rumbu-Visibility` absent or `private` as private and `public` as `409 visibility_above_ceiling`, because alpha.1 has no rules and its ceiling is private. A valid `Rumbu-Classification` is stamped explicit and can only be raised (`409 class_cannot_be_lowered`). | [Phase 1 plan](../superpowers/plans/2026-12-11-phase-1-walking-skeleton.md) |
 | R43 | 2026-12-11 | Controller | Plan call C1: Config is loaded by a hand-written, table-driven loader, not koanf v2, because strict unknown keys, strict scalars, `_FILE` and typed secrets are all custom. | [Phase 1 plan](../superpowers/plans/2026-12-11-phase-1-walking-skeleton.md) |
@@ -188,6 +190,66 @@ Committed docs cite decisions as R1 to R177 and N1 to N6. N2 has no row: no ruli
 | R175 | 2026-12-12 | Controller | Phase 3 call C16: Keys stay HMAC-hashed in logs for every class; the overview's `access.LogKey` exception for class `none` is not built. | [Phase 3 plan](../superpowers/plans/2026-12-12-phase-3-access-privacy.md) call C16 |
 | R176 | 2026-12-12 | Controller | Phase 3 call C17: Audit carry items: `actor.id` absent for `public`; a 404 is never audited; `capability_not_supported` and `requires_index` are audited as `outcome: error`; `policy.deny` and `auth.fail` leave out `class` and `visibility` when the object was not read. | [Phase 3 plan](../superpowers/plans/2026-12-12-phase-3-access-privacy.md) call C17 |
 | R177 | 2026-12-12 | Controller | Phase 3 call C18: `rumbu policy explain [--config <path>] [--generated] <store> <key>` loads config as `probe` does; exit 0, 1 for a refused config, 2 for usage, unknown store, invalid or reserved key. | [Phase 3 plan](../superpowers/plans/2026-12-12-phase-3-access-privacy.md) call C18 |
+| R178 | 2026-12-22 | Owner | The orphan sweeper aborts multipart uploads only. A single presigned PUT that is never completed stays in the bucket, `private`, and the docs say so. No "pending" marker is stamped: it would cost a copy per upload and a permanent metadata name. | [Phase 4 plan](../superpowers/plans/2026-12-22-phase-4-direct-transfers.md); [ADR 0011](0011-overwrite-and-copy.md) section 5 |
+| R179 | 2026-12-22 | Owner | A presigned PUT is issued for new keys only, because the old file would be lost before `complete` could reject the new one. The mint refuses an existing key, and `If-None-Match: *` is signed where the store honours it. | [Phase 4 plan](../superpowers/plans/2026-12-22-phase-4-direct-transfers.md); [ADR 0011](0011-overwrite-and-copy.md) section 5 |
+| R180 | 2026-12-22 | Owner | Cross-origin browser access is an opt-in list of origins for `/v1/u` and `/v1/d`, off by default. Direct uploads to a bucket get a CORS guide. | [Phase 4 plan](../superpowers/plans/2026-12-22-phase-4-direct-transfers.md) call R192 |
+| R181 | 2026-12-22 | Owner | The sweeper's default age is 48 hours, above the 24-hour maximum token life. | [Phase 4 plan](../superpowers/plans/2026-12-22-phase-4-direct-transfers.md); [threat model](../security/threat-model.md) U3 |
+| R182 | 2026-12-22 | Controller | The PASETO library is `aidanwoods.dev/go-paseto` v1.6.0; the v2 path has only alpha releases. Rumbu parses without the library's expiry rule and checks `exp` itself after decryption, so a forged token never learns about expiry. | [Phase 4 plan](../superpowers/plans/2026-12-22-phase-4-direct-transfers.md); [ADR 0012](0012-tokens-and-key-ring.md) section 1 |
+| R183 | 2026-12-22 | Controller | Key IDs in both rings follow ADR 0012: 1 to 32 characters of `[A-Za-z0-9_-]`. This supersedes the wider pattern in R55, so a ring using a dot or a longer ID refuses startup. | [Phase 4 plan](../superpowers/plans/2026-12-22-phase-4-direct-transfers.md); [ADR 0012](0012-tokens-and-key-ring.md) section 2 |
+| R184 | 2026-12-22 | Controller | Upload tokens carry two more claims, `size` (declared) and `oid` (the stamped `rumbu-id`), which `complete` needs for its checks. Per-token rate limits count by `jti`, never by the token string. | [Phase 4 plan](../superpowers/plans/2026-12-22-phase-4-direct-transfers.md); [ADR 0012](0012-tokens-and-key-ring.md) section 4 |
+| R185 | 2026-12-22 | Controller | A direct upload to a key that already holds an object is `409 object_exists`, a new code; `write_conflict` states a different fact. Multipart create follows the same new-keys-only rule in beta.1. | [Phase 4 plan](../superpowers/plans/2026-12-22-phase-4-direct-transfers.md) |
+| R186 | 2026-12-22 | Controller | A public multipart upload over 5,368,709,120 bytes is `501 requires_index` at mint, because `complete` could not copy the object to flip it. | [Phase 4 plan](../superpowers/plans/2026-12-22-phase-4-direct-transfers.md) |
+| R187 | 2026-12-22 | Controller | One capability flag, `presign`, covers presigned PUT, GET and part URLs: true for garage, seaweedfs, aws and r2 (S1), false for b2, gcs and custom until run. | [Phase 4 plan](../superpowers/plans/2026-12-22-phase-4-direct-transfers.md) |
+| R188 | 2026-12-22 | Controller | `complete` deletes only the object its token uploaded. A stored object whose `rumbu-id` is not the token's `oid` is `422 upload_mismatch` and is left untouched. | [Phase 4 plan](../superpowers/plans/2026-12-22-phase-4-direct-transfers.md); [ADR 0011](0011-overwrite-and-copy.md) section 5 |
+| R189 | 2026-12-22 | Controller | `mintDownloadUrl` returns the path `/v1/d/{token}`, not an absolute URL, so Rumbu never trusts the `Host` header. | [Phase 4 plan](../superpowers/plans/2026-12-22-phase-4-direct-transfers.md) |
+| R190 | 2026-12-22 | Controller | New audit event `upload.abort`: a direct multipart upload aborted by its token holder or by the sweeper. | [Phase 4 plan](../superpowers/plans/2026-12-22-phase-4-direct-transfers.md) |
+| R191 | 2026-12-22 | Controller | A declared type agrees with the bytes when they match, when the sniffed type is a container or superset of it, or when the sniffer has no answer and the declared type is not one it always recognises. Anything else is `415`. | [Phase 4 plan](../superpowers/plans/2026-12-22-phase-4-direct-transfers.md) |
+| R192 | 2026-12-22 | Controller | CORS covers only `/v1/u/*` and `/v1/d/*`, never allows credentials, and answers `OPTIONS` only when origins are configured. | [Phase 4 plan](../superpowers/plans/2026-12-22-phase-4-direct-transfers.md) |
+| R193 | 2026-12-22 | Controller | Redeeming a download token judges the object twice: on the HEAD, and again on the metadata of the GET that is about to be sent. Raising a class rewrites metadata only and can leave the ETag unchanged, so a GET conditioned on the HEAD's ETag would not notice it. A ranged read of an object that changed in between is `503 backend_unavailable`; an unranged one serves the new object if it is still allowed. | [Phase 4 plan](../superpowers/plans/2026-12-22-phase-4-direct-transfers.md); [ADR 0012](0012-tokens-and-key-ring.md) section 3 |
+| R194 | 2026-12-22 | Controller | A signed download is inline only when the token asked for it, the class is `none` and the type is PNG, JPEG, WebP or GIF, because ADR 0001 section 3 serves `pii` as an attachment. When no stored file name is sent, `filename` is `download`; without it a browser would save the file under the token. | [Phase 4 plan](../superpowers/plans/2026-12-22-phase-4-direct-transfers.md); [ADR 0001](0001-classification-defaults-and-public-pii.md) section 3 |
+| R195 | 2026-12-22 | Controller | A rule's `signed_url_max_ttl` below one second refuses startup. Tokens carry whole seconds, so such a rule would allow no lifetime at all. | [Phase 4 plan](../superpowers/plans/2026-12-22-phase-4-direct-transfers.md); [ADR 0015](0015-config-health-capabilities.md) section 8 |
+| R196 | 2026-12-22 | Controller | How R191 works in practice. `application/octet-stream` claims nothing, so it agrees with any bytes; a file with no declared type counts as that, and must be allowed by `types` like any other. Signatures that are plain letters (`BM`, `ID3`, `OTTO`) do not count in a file with no control bytes, so a CSV starting "BMI" passes. A leading comment is skipped before HTML is looked for, and a PDF header may come late in the first 512 bytes. HTML sent as `text/plain` is refused. The stored type is the declared one without parameters, except `charset`. | [Phase 4 plan](../superpowers/plans/2026-12-22-phase-4-direct-transfers.md); [ADR 0003](0003-write-only-intake-and-redacted-copies.md) section 1 |
+| R197 | 2026-12-22 | Controller | At an intake mint, `max_bytes` or `types` wider than the rules are refused (`413`, `415`), not trimmed; limits the request leaves out are not put in the token, and the rules in force at upload apply. A file over the token's size, outside its types or not of its declared type is audited as `policy.deny` by the `intake_token` actor. | [Phase 4 plan](../superpowers/plans/2026-12-22-phase-4-direct-transfers.md); [ADR 0016](0016-audit-record.md) section 5 |
+| R198 | 2026-12-22 | Controller | Until v0.4 `object.created` is one INFO log line written by `internal/httpapi`, so a log level of `warn` or `error` hides it. The `internal/events` package and its sink interface arrive with the outbox and webhooks, when there is a second sink. Only uploads through a token write the line. | [Phase 4 plan](../superpowers/plans/2026-12-22-phase-4-direct-transfers.md); [architecture overview](../architecture/overview.md) section 3.5 |
+| R199 | 2026-12-22 | Controller | A presigned GET is issued only for class `none`. ADR 0017 listed `pii` and `sensitive` as refused and did not mention `internal`; ADR 0016 section 4 and the threat model (B2, B2-1, B2-5) promise that reads of `internal` are audited and that presigned GETs exist only for `none`. The store answers the request, so Rumbu cannot audit it. The narrower reading keeps every promise, and widening it later breaks no client. | [Phase 4 plan](../superpowers/plans/2026-12-22-phase-4-direct-transfers.md); [ADR 0017](0017-state-rule-and-errors.md) section 3 |
+| R200 | 2026-12-22 | Controller | A direct token carries the limits its mint was given: `max_bytes` is the lower of the rules' and 5 GiB, and `types` is the signed type when a rule sets `allowed_types`, which makes `complete` read the first bytes (U4). A rule that is stricter than the token at `complete` is `401 token_invalid`: the file stays `private` and is not deleted, because it was within the rules when it was sent. | [Phase 4 plan](../superpowers/plans/2026-12-22-phase-4-direct-transfers.md); [ADR 0012](0012-tokens-and-key-ring.md) section 4 |
+| R201 | 2026-12-22 | Controller | `complete` publishes with a copy that is conditional on the ETag it checked. A client that swaps the file in between gets the new file checked from the start, and `409 copy_conflict` if it changes again. A `public` presigned PUT therefore needs `server_side_copy`, `copy_replace_metadata` and `conditional_copy` at mint, else `501`. | [Phase 4 plan](../superpowers/plans/2026-12-22-phase-4-direct-transfers.md); [ADR 0011](0011-overwrite-and-copy.md) section 5 |
+| R202 | 2026-12-22 | Controller | The provider URL and its token have one lifetime, capped by the class the object has while it is `private`. An upload with no class counts as `pii` (15 minutes) also when it will be public. | [Phase 4 plan](../superpowers/plans/2026-12-22-phase-4-direct-transfers.md); [ADR 0012](0012-tokens-and-key-ring.md) section 5 |
+| R203 | 2026-12-22 | Controller | A presigned multipart upload is cut in one way only: `part_size` bytes per part, numbered from 1, as computed from the declared size. `complete` must list every part once. A list that does not, or an ETag the store does not hold, is `400 invalid_request` and leaves the upload open, because the parts themselves may be fine. Parts of another size are `422 upload_mismatch` (`413` over `max_bytes`) and the upload is aborted before it becomes an object (ADR 0011 section 5). S3 refuses small parts and R2 refuses unequal ones, so the fixed cut behaves the same everywhere. | [Phase 4 plan](../superpowers/plans/2026-12-22-phase-4-direct-transfers.md); [ADR 0011](0011-overwrite-and-copy.md) section 5 |
+| R204 | 2026-12-22 | Controller | `complete` of a multipart upload looks at the key first. Another writer's object there is left alone, the upload is aborted and the answer is `422 upload_mismatch` (R188). The join carries `If-None-Match: *` where the store has `conditional_put`; without it, an object that arrives between the look and the join is replaced, as with a proxy PUT. | [Phase 4 plan](../superpowers/plans/2026-12-22-phase-4-direct-transfers.md); [ADR 0011](0011-overwrite-and-copy.md) section 1 |
+| R205 | 2026-12-22 | Controller | A part URL is a new grant: it is refused with `401 token_invalid` when the rules no longer allow direct uploads at all (`presign_direct: false`, class `sensitive`, a store without `presign`), not only when a limit changed. It lives until the token expires. An abort needs only a valid token, because it grants nothing. Minting part URLs is not audited; the token's mint is. | [Phase 4 plan](../superpowers/plans/2026-12-22-phase-4-direct-transfers.md); [ADR 0012](0012-tokens-and-key-ring.md) section 5 |
+| R206 | 2026-12-22 | Controller | How the sweeper behaves. It is on by default for every store, says so in one INFO line at startup, and `sweep_multipart: false` turns it off. Each store has its own schedule: the first sweep within 5 minutes of the start, at random, then one `interval` after the last. An upload listed without a date is never aborted. After 5 failed aborts in a row it gives up until the next sweep. Every abort, and every failed one, is audited as `upload.abort` by `system`/`sweeper`; one that is already gone is neither an error nor audited. | [Phase 4 plan](../superpowers/plans/2026-12-22-phase-4-direct-transfers.md); [deployment notes](../deployment.md) |
+| R207 | 2026-12-22 | Controller | The browser test runs in the headless Chrome that Google publishes for tests, pinned by version and SHA-256, not in a container image. Rumbu runs on its in-memory store, and the test is in `cmd/rumbu` (tag `browser`), where the server can be started that way. So it runs on any machine and in CI without storage. The storage side of the same routes is tested by the compat suite. | [Phase 4 plan](../superpowers/plans/2026-12-22-phase-4-direct-transfers.md); [compat suite](../compat/README.md) |
+| R208 | 2026-12-22 | Controller | The items carried from Phase 3 are settled in [Carried to Phase 4](#carried-to-phase-4). Three rules follow from the fixes. A config error or warning shows a value that came from `${VAR}` as the reference, never expanded. A multipart Complete that finds no upload is settled by the stored `rumbu-id`, with or without `conditional_put`: this write's own id is a success, anything else stays the store's error. `conditional_put` in `rumbu probe` needs both conditions, `If-None-Match: *` and a stale `If-Match` (reason `if_match_ignored`). | [Phase 4 plan](../superpowers/plans/2026-12-22-phase-4-direct-transfers.md); [ADR 0015](0015-config-health-capabilities.md); [ADR 0016](0016-audit-record.md) section 3 |
+| R209 | 2026-12-22 | Controller | From the whole-branch review. Where types are limited, a direct token names the one type signed into the upload. An object of another type at `complete` was changed afterwards: `422 upload_mismatch`, left untouched, not `415` and deleted. After reading the first bytes `complete` looks at the object again and starts over if its ETag, type or Rumbu metadata changed. The round trip that is left is U14. | [ADR 0011](0011-overwrite-and-copy.md) section 5; [threat model](../security/threat-model.md) U14 |
+| R210 | 2026-12-22 | Controller | Refines R206. A sweep that gives up after 5 failed aborts in a row remembers those uploads, and the next one passes over them, so uploads Rumbu may not abort cannot hide the ones behind them. A sweep that reaches the end forgets the list. It is kept in memory, per replica. | [Phase 4 plan](../superpowers/plans/2026-12-22-phase-4-direct-transfers.md); [deployment notes](../deployment.md) |
+| R211 | 2026-12-22 | Controller | Every request body has a time limit: 30 seconds for JSON, the per-part deadline for an upload, and 5 seconds for a body that no handler reads. A GET, HEAD, DELETE or OPTIONS that announces a body is read to its end (at most 256 KiB) before the handler starts, so an unsent body holds no store connection. `408 client_timeout`. The limits are fixed, not settings. | [Phase 4 plan](../superpowers/plans/2026-12-22-phase-4-direct-transfers.md); [ADR 0017](0017-state-rule-and-errors.md) section 3 |
+| R212 | 2026-12-22 | Owner | A store has an optional `presign_endpoint`: the address in its presigned URLs, for clients that cannot reach `endpoint`. The host is signed. Rumbu's own calls never use it, except the presign check of `rumbu probe`, which acts as a client. Plain HTTP only in dev mode. | [ADR 0015](0015-config-health-capabilities.md) section 8; [deployment notes](../deployment.md) |
+| R213 | 2026-12-22 | Owner | Closes U13. A store without `conditional_put` (garage; b2, gcs and custom if `presign` is switched on) gives out no presigned PUT: `501 capability_not_supported`, naming multipart as the way to go. `allow_reusable_upload_urls: true` allows it. Presigned GET and multipart are not affected, and the presets do not change. | [ADR 0011](0011-overwrite-and-copy.md) section 5; [threat model](../security/threat-model.md) U13 |
+| R214 | 2026-12-22 | Owner | `token.mint` and `url.mint` carry `token_id`, the `actor.id` of every later use, so an upload or a download can be traced to the API key that allowed it. A new optional field; `v` stays 1. | [ADR 0016](0016-audit-record.md) section 2 |
+| R215 | 2026-12-24 | Controller | Benchmark gate, amends R156: the RSS check compares the median over 5 fresh containers of each image, run in turns; one container still gives one sample, its peak over 3 runs. The limit stays 15%. The first run on this branch failed at +16.8% with one container each, but six fresh containers of alpha.2 alone peaked between 73 and 101 MB. By median beta.1 is about 6.5% above alpha.2 (six containers each). | `test/bench/compare.go`, `TestCompare`; `test/gate/run.sh` |
+| R216 | 2026-12-24 | Owner | v0.1.0 ships without Backblaze B2, which is listed as untested with its features off by default. Amends R40 and R157: B2 is no longer part of the beta.1 gate, and is added in a later release once an account exists. | [Delivery plan](../delivery-plan.md) Phase 4 row; [Phase 5 plan](../superpowers/plans/2026-12-24-phase-5-hardening-release.md) |
+| R217 | 2026-12-24 | Owner | The repository and the image become public at `v0.1.0-rc.1`, after the security work and a scan of the whole history. The author addresses in old commits stay as they are. **Time amended by R231.** | [Phase 5 plan](../superpowers/plans/2026-12-24-phase-5-hardening-release.md) Task 9 |
+| R218 | 2026-12-24 | Owner | U11 (a repeated `complete` publishes again), U12 (a presigned GET outlives a change to its object) and U14 (two access changes at the same moment) are accepted for v0.1 and stated in the guide. | [Threat model](../security/threat-model.md) section 9 |
+| R219 | 2026-12-24 | Owner | Confirms U2: rate limits on the API-key routes stay the reverse proxy's job in v0.1. The built-in limiter comes with `0.5.0-beta.1`. | [Threat model](../security/threat-model.md) U2 |
+| R220 | 2026-12-24 | Owner | The problem `type` stays `urn:rumbu:problem:<code>` and is permanent from v0.1. | [ADR 0017](0017-state-rule-and-errors.md) |
+| R221 | 2026-12-24 | Owner | The gate "key fuzzer clean for 14 nightly runs" counts 14 new nights from `rc.1`, with every fuzzer in the repository. The nine scheduled nights from 2026-12-13 to 2026-12-21 were clean, but covered only `FuzzParse` and `FuzzParseRange`. | [Phase 5 plan](../superpowers/plans/2026-12-24-phase-5-hardening-release.md) Tasks 4 and 10 |
+| R222 | 2026-12-24 | Owner | The docs site is built with mdBook and served from GitHub Pages without a custom domain, provided a trial shows that links work both on GitHub and on the site. | [Phase 5 plan](../superpowers/plans/2026-12-24-phase-5-hardening-release.md) Task 6 |
+| R223 | 2026-12-24 | Controller | What v0.1 makes permanent is held by golden files (`testdata/frozen/`): problem codes, config names, stored metadata, token claims, audit records, metrics, the API key's stored form, key hashes, commands and exit codes. A line that goes or changes needs an owner ruling and an upgrade note; a new line is an addition. `api/openapi.yaml` is compared with the last release (`test/specdiff`), which fails on a breaking change from `rc.1` on. A new problem code is not breaking: a client that does not know a code goes by the HTTP status. | [ADR 0017](0017-state-rule-and-errors.md) section 3; [API contract](../../api/README.md) |
+| R224 | 2026-12-24 | Controller | No `ordered_listing` flag. Rumbu promises no order across pages on any store, so the flag would switch nothing. | [ADR 0014](0014-listing.md) open question 2 |
+| R225 | 2026-12-24 | Controller | `EncodingType=url` (R151) stays off until the new compat case `LC-URLENC` has run on AWS and R2. Garage and SeaweedFS pass it with form decoding. The owner then decides. The contract does not change either way. | [ADR 0014](0014-listing.md) open question 5; [Phase 5 plan](../superpowers/plans/2026-12-24-phase-5-hardening-release.md) Task 7 |
+| R226 | 2026-12-24 | Controller | No `allow_insecure_endpoint` in v0.1. A store on plain HTTP needs TLS in front of it, or dev mode. The setting can be added later. | [ADR 0015](0015-config-health-capabilities.md) open question 1 |
+| R227 | 2026-12-25 | Controller | The S3 driver follows no redirect. A store that answers 3xx has failed the request. Only the configuration decides where Rumbu connects, so a wrong region or endpoint shows as an error and not as a second connection. | [Threat model](../security/threat-model.md) section 15, blocker 8 |
+| R228 | 2026-12-25 | Controller | Answers that change in Phase 5, each a defect found by a review: a repeated `prefix` on `createObject` is `400 invalid_request`; a listing whose next cursor would pass 4 KiB is `400 invalid_request`, not 500; a store that refuses its own continuation token mid-request is 503, not `cursor_invalid`; `bytes=-0` obeys the preconditions and `If-Range` before its 416; a JSON body whose connection broke is logged as 499. No code, field or route is added or removed. | [ADR 0014](0014-listing.md) section 2; [upgrade note](../upgrade/0.1.0-rc.1.md) |
+| R229 | 2026-12-25 | Controller | A startup error repeats a refused value only up to 16 bytes, and otherwise gives its length. A secret pasted into the wrong setting then stays out of the log, whether it came from the file, the environment or `${VAR}`. **Amended 2026-12-25 (branch review):** this holds for warnings too, and for the name of a `_FILE` or a config file that cannot be read. `audit.replica` is the exception, because it is there to be printed. | [ADR 0015](0015-config-health-capabilities.md) section 2 |
+| R230 | 2026-12-25 | Controller | Release order: build, SBOMs, push the image by digest without a tag, check it, sign the provenance of every file and of the image as GitHub attestations, verify the signatures, tag the image, create the GitHub release. A failure before the last two steps leaves nothing that a user would find. Signing needs a public repository, so `rc.1` is its first real run. **Amended 2026-12-25 (branch review):** a version that has a release cannot be released again, because that would move its image tags to another image. The docs site is published after the release has succeeded, and only for the newest one. | [`release.yml`](../../.github/workflows/release.yml); [Verify a release](../verify-a-release.md) |
+| R231 | 2026-12-25 | Owner | The repository becomes public as soon as the storage tests on AWS and R2 and the name are settled, before `v0.1.0-beta.1`. This replaces the time in R217 (at `rc.1`). The image still becomes public with `rc.1`. | [Phase 5 plan](../superpowers/plans/2026-12-24-phase-5-hardening-release.md) Task 9 |
+| R232 | 2026-12-25 | Owner | The project is renamed to RumbuFS: settings, headers, stored metadata, error types, metrics, program and image. The GitHub repository keeps the name `Rumbu`, and so does the Go module path. Another company runs a product called Rumbu. This changes formats that R220 and the freeze had fixed, before any public release. The old names are not accepted. | [ADR 0006](0006-project-name.md) |
+| R233 | 2026-12-25 | Owner | `v0.1.0-beta.1` is not released, because it still has the old name. Its code goes to `main` together with Phase 5, and `v0.1.0-rc.1` is the first public release. Amends R231, which counted on `beta.1`. | [Phase 5 plan](../superpowers/plans/2026-12-24-phase-5-hardening-release.md) Task 9 |
+| R234 | 2026-12-25 | Controller | An upload ID does not identify an upload. R2 returns another ID for the same open upload in every listing, and never the one from its creation; each of them works for an abort. The sweeper therefore recognises an upload that it could not abort by its key and start time, and `BE-ListUploads` checks that a listed ID ends its upload instead of comparing IDs. Found by the run on AWS and R2 on 2026-12-25. | [`sweeper.go`](../../internal/sweeper/sweeper.go); [compat README](../compat/README.md) |
+| R235 | 2026-12-25 | Owner | Listings send `EncodingType=url`, in v0.1 and not after it, which replaces R97 and R151. A name that XML cannot carry no longer breaks the listing of its folder. The list of open uploads gets the same fix, because one such upload stopped the sweeper for the whole bucket. RumbuFS itself accepts two characters of this kind (U+FFFE and U+FFFF), so this did not need another program, as R144 and ADR 0014 had assumed. No code, field or route changes. | [ADR 0014](0014-listing.md) section 5; [upgrade note](../upgrade/0.1.0-rc.1.md) |
+| R236 | 2026-12-26 | Owner | RumbuFS refuses names with U+FFFE or U+FFFF (`400 invalid_key`), as it does control characters. XML cannot carry them, and no text uses them. Listing them works since R235, but starting an upload in parts with such a name failed on AWS, R2 and Garage. Decided now, because a stricter grammar after v0.1.0 would break clients. | [ADR 0008](0008-key-grammar.md) rule 2; [upgrade note](../upgrade/0.1.0-rc.1.md) |
+| R237 | 2026-12-26 | Owner | The name RumbuFS stays. The name check is closed. With the storage tests done as well, the repository can become public (R231). | [ADR 0006](0006-project-name.md) |
 | N1 | 2026-12-09 | Controller | An absent `vis` claim resolves to the rule default at mint time, with the ADR 0010 section 3 clamping. | [ADR 0012](0012-tokens-and-key-ring.md) |
 | N3 | 2026-12-09 | Controller | `complete` re-evaluates rules. If the requested visibility is now illegal, the object stays private with a matching 409. A failed flip gives `copy_conflict` or `backend_unavailable`, and `complete` is retryable and idempotent. | [ADR 0011](0011-overwrite-and-copy.md); [ADR 0012](0012-tokens-and-key-ring.md) |
 | N4 | 2026-12-09 | Controller | `visibility_above_ceiling` (409) is added for a requested visibility above the rule ceiling. | [ADR 0017](0017-state-rule-and-errors.md) |
@@ -215,73 +277,82 @@ The final whole-branch review triaged every deferred minor. These are the ones m
 
 ## Carried to Phase 5
 
-Findings of the Phase 2 final review that alpha.2 does not fix.
+Findings of the Phase 1 and Phase 2 final reviews that alpha.2 did not fix, checked against the code on 2026-12-24. "Task" means [the Phase 5 plan](../superpowers/plans/2026-12-24-phase-5-hardening-release.md).
 
-- Treat a provider rejecting a token it issued mid-walk, or in sorted mode, as 503 rather than `cursor_invalid` (R149's any-4xx mapping widens this).
-- Cursor Encode over 4,096 bytes for pathological keys gives a 500.
-- Copy and move should also require `copy_replace_metadata`. **Done in Phase 3** (`httpapi.TestCopyNeedsReplaceMetadata`).
-- Audit a move cut short by a client going away. **Done in Phase 3** (R169; `httpapi.TestMoveFinishesAfterClientGone`).
-- Add `recover` in the DeleteMany workers.
-- Cap or aggregate the logging for a batch-wide outage.
-- Log at ERROR when a GET's backend read fails mid-stream.
-- `decodeJSON` maps a client reset to 400 rather than 499.
-- `createObject` takes a repeated `prefix` silently.
-- `bytes=-0` with a stale If-Range.
-- `probe` can exit 3 falsely on stores that normalise headers.
-- Bench Compare NaN guard for an old share of 0.
-- OpenAPI 304 and 200 header lists, and the `putObject` 409 text, for alpha.3. **Done in Phase 3** ([API contract](../../api/README.md), "alpha.3 contract additions").
-- Revisit `EncodingType=url` (R151).
-- Missing tests:
-  - a cursor with a 31-byte key;
-  - an HTTP-level sorted page;
-  - check-order interleavings;
-  - copy and batch route timeouts;
-  - the real 5 GiB default;
-  - per-key internal errors;
-  - client gone reaching the Aborted hook;
-  - PatchHeaders HEAD-compare and unverified paths;
-  - 429 and 404 with `InvalidContinuation`.
-- Compat and real-provider harness tidy-ups:
-  - a `-run`-filtered run overwrites `out/<target>.json`;
-  - `contract.go` prints `e.Reason`, which may echo body values;
-  - the `http_test` config directory comes from the first subtest's `TempDir`;
-  - CPUT-OBS and KEYLIM do not sweep after themselves;
-  - the matrix `raws[target]` collision;
-  - a go test timeout skips `writeReports`;
-  - `run.sh` does not scrub `RUMBU_COMPAT_CHECKSUMS` or `RUMBU_COMPAT_SWEEP` exported by the caller;
-  - the `run.sh` signal trap can exit 0;
-  - the sweep has no `-timeout`;
-  - versioned buckets keep old versions;
-  - there is no `sweepPrefix` guard unit test;
-  - the env-name `sed` misses `export` forms.
+**Already done:**
+
+- Copy and move also require `copy_replace_metadata` (Phase 3; `httpapi.TestCopyNeedsReplaceMetadata`).
+- A move cut short by a client going away is audited (R169; `httpapi.TestMoveFinishesAfterClientGone`).
+- The OpenAPI 304 and 200 header lists, and the `putObject` 409 text (Phase 3; [API contract](../../api/README.md), "alpha.3 contract additions").
+- Tests for a cursor with a 31-byte key, for a batch-delete route timeout (`httpapi.TestBatchDeleteRouteTimeoutAuditsEveryKey`), for 4xx and 5xx answers with `InvalidContinuation`, for the `Aborted` hook, and for unverified PATCH copies (`transfer.TestUnverifiedCopyMovePatchFireHook`).
+- `run.sh` also unsets names that the env file defines with `export`.
+
+**Task 3, done 2026-12-25** (R228 has the answers that changed):
+
+- A panic in a worker of a batch delete, of `include=access`, of a readiness check or of the sweeper stopped the whole process and printed the panic, which can hold a key. Each is recovered now (`httpapi.TestWorkerPanic`, `httpapi.TestReadyCheckThatPanicsIsDegraded`, `sweeper.TestSweepPanic`).
+- A provider that refuses its own token mid-walk (`listing.TestProviderRejectsOwnToken`), an over-long cursor (`listing.TestCursorTooLong`, `httpapi.TestListCursorTooLong`), a repeated `prefix` (`httpapi.TestCreateRepeatedPrefix`), and `bytes=-0` with conditions (`httpapi.TestEmptySuffixRange`).
+- A batch-wide outage logs one line per code with a count (`httpapi.TestBatchOutageLogsOnce`); a download the store breaks off is logged at ERROR (`httpapi.TestBrokenDownloadIsLogged`); a client that drops inside a JSON body is a 499 in the log (`httpapi.TestJSONBodyEnds`).
+- `probe` accepts normalised headers (`cmd.TestProbeNormalisedHeaders`). Bench Compare refuses an old share of 0.
+- Found on the way: a route timeout on copy, move, access, metadata and multipart calls could answer 500 instead of 503 (`httpapi.TestRouteTimedOut`, `httpapi.TestCopyRouteTimeout`).
+- The carried tests: an HTTP-level sorted page, two faults at once, route timeouts, the real 5 GiB limit, per-key internal errors, and the PatchHeaders HEAD comparison.
+
+**Task 7, done 2026-12-25:** `EncodingType=url` (R151) is adopted (R235).
+
+**Task 4, done 2026-12-25:** `FuzzParseRange` was skipped when `FuzzParse` failed. Each fuzzer has its own nightly job now (`archtest.TestNightlyFuzzesAll`).
+
+**Task 5, done 2026-12-25:** the GitHub release is created last (R230); `check-pinned.sh` wants 64 hex characters everywhere (`scripts/check-pinned-test.sh`).
+
+**Task 6, done 2026-12-25:** the condition of R222 is met: every link works on GitHub (`TestMarkdownLinks`) and on the site (`scripts/docs-site.sh` fails on a broken one). Links to files that are not on the site go to GitHub. The site is published at `rc.1`, when the repository is public. Task 8's script is `test/readme/run.sh`.
+
+**Task 7 (compat and real-provider harness), done 2026-12-25 as far as it needs no credentials:**
+
+- A run with `-run` or `-skip` writes to `out/partial/` and leaves the full report alone.
+- `contract.go` names the place that breaks the contract, not the value.
+- `run.sh` clears the suite's settings that the caller exported, exits with 130 or 143 when it is stopped, and gives the sweep more time than the sweep takes for itself.
+- The matrix tool refuses two reports for one target.
+- The run prefix must be `rp/<letters, digits, - and _>/`, with a test (`TestRunPrefixGuard`).
+- `MIN-PERM` runs every conformance case and `rumbu probe` with the smallest permissions (U9).
+- CPUT-OBS and KEYLIM already swept after themselves.
+
+**Accepted:** a run that reaches the time limit of `go test` writes no report. The config file of the suite's server goes when its first subtest ends, after the server has read it. Versioned buckets keep old versions, and are unsupported (U8).
+
+**Not planned:** the RSS of the part-buffer pool. The memory gate bounds it.
 
 ## Carried to Phase 4
 
-Findings of the Phase 3 final review and task reviews that alpha.3 does not fix.
+Findings of the Phase 3 final review and task reviews that alpha.3 did not fix, as settled on 2026-12-22 (R208).
 
-- A public request racing a `Forget` can re-add a stale negative-cache entry; it is bounded by the 5 s TTL.
+**Fixed in beta.1:**
+
+- Config errors and warnings echoed a value that came from `${VAR}`. They now show the reference.
+- A retried Complete after a landed write gave `NoSuchUpload`, so the client could see a 5xx for a stored write. Rumbu now looks at the stored object. The path where that look fails is tested.
+- The authenticated route read only the first `If-Match` or `If-None-Match` line, and an empty line counted as present on the public route only. Both routes now join the lines, and a header that names no tag is no condition.
+- `policy.deny` records left out class and visibility although the object was read.
+- `policy explain` has a `--` terminator and prints whole seconds.
+- The probe also checks that a stale `If-Match` is refused.
+- The compat suite refuses to run against a store other than garage and seaweedfs without a run prefix.
+- Tests added: the `createObject` form-field ceiling and scope, the PATCH `copy_replace_metadata` 501, and a throttled or cancelled HEAD in `include=access`.
+
+**Accepted, no change planned:**
+
+- A public request racing a `Forget` can re-add a stale negative-cache entry. It can only delay a new public object, for at most the 5 s TTL; it never exposes one.
+- On the public route, 304 and 412 on a plain GET open and close a full backend body. The route makes one backend call by design, and the body is not read.
+- `409 ConditionalRequestConflict` is mapped for every operation. Only conditional writes can receive it.
+- The PATCH `content_type` 415 precedes the HEAD, so a missing key gets 415. It saves a backend call and tells the caller nothing about the key.
+- `policy explain` checks the key before the config, so a bad key with a bad config exits 2, not 1. Both are reported as errors.
+- A self-copy on a store with `server_side_copy` but not `conditional_copy` may report `copy_conflict` when the store recomputes the ETag. No preset has that pair of flags.
+- `clearHeader` drops middleware headers on `/p/*`, which is what the route wants.
+- The negative cache and `forget()` do nothing without a log-HMAC secret. A running Rumbu always has one: `RUMBU_LOG_HMAC_KEY` is required at startup, and dev mode generates it. So the deployment guide does not mention the case.
+
+**Carried on, tests and style only:**
+
+- YAML list element paths count from 0 for existing lists and from 1 for rules. A change would break messages that people may match on; decide before v1.0.
 - The `generatedID` package-level test seam in `httpapi/create.go`.
-- `policy explain` prints a sub-second TTL remainder (`1.5s`) while the route sends `max-age=1`.
-- `policy explain` has no `--` terminator, so a key starting with `-` cannot be explained.
-- The probe checks `If-None-Match` only, not a stale `If-Match`.
-- A self-copy on a store with `server_side_copy` but not `conditional_copy` may report `copy_conflict` when the store recomputes the ETag.
-- Config errors echo expanded `${VAR}` scalar values.
-- YAML list element paths count from 0 for existing lists and from 1 for rules.
-- `policy explain` checks the key before the config, so a bad key with a bad config exits 2, not 1.
-- The compat suite does not refuse an empty run prefix for aws or r2; `test/realprovider/run.sh` always sets one.
 - Some compat tests print raw SDK errors; the real-provider leak check covers them.
 - The gate and quickstart scripts' `docker compose down -v` also stops the shared backend containers, and they force-remove fixed container names.
 - The lower bound in `TestListIncludeAccessConcurrency` relies on a 5 ms sleep.
 - The unit canary tests drop some response headers (the create 201, the list response).
 - `TestDecideCopy` and the ADR-golden test are partly self-referential.
 - The compat canary's final access-log line can land after the check.
-- The PATCH `content_type` 415 precedes the HEAD, so a missing key gets 415.
-- Step-10 `policy.deny` records omit class and visibility although the object was read.
-- Missing tests: the `createObject` form-field ceiling and scope, and the PATCH `copy_replace_metadata` 501.
-- `409 ConditionalRequestConflict` is mapped for every operation. A retried Complete after a landed write gives `NoSuchUpload`, so the client may see a 5xx for a stored write. The `resolveCond` HEAD-error path is untested.
-- No tests for a throttled or cancelled HEAD in `include=access`.
-- `EvalPreconditions` reads the header map uncanonicalised. An empty `If-Match` line counts as present on the public route but not on the authenticated route. One test name is inverted.
-- On the public route, 304 and 412 on a plain GET open and close a full backend body.
-- `clearHeader` drops middleware headers on `/p/*`, and `forget()` is not gated on the secret.
-- `docs/deployment.md` does not say the negative cache is off without a log-HMAC secret.
+- One `EvalPreconditions` test name is inverted.
 - Cosmetic engine items: tie-winner naming, the Source and ClassSource names, `effective.go` re-deriving the public class, the duplicated `keepFilename`, and missing `Effective` rows for a stamp above the rule class.

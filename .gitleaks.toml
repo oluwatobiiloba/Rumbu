@@ -3,8 +3,8 @@
 useDefault = true
 
 [[rules]]
-id = "rumbu-api-key"
-description = "Rumbu API key"
+id = "rumbufs-api-key"
+description = "RumbuFS API key"
 regex = '''rmb_[a-z2-7]{12}_[a-z2-7]{52}'''
 keywords = ["rmb_"]
 

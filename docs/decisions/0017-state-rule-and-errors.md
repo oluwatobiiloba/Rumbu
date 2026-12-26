@@ -6,6 +6,8 @@
 - **Amended 2026-12-12 (R159):** `write_conflict` (409) appended to section 3, for a content write that lost a race on a store that honours conditional writes.
 - **Amended 2026-12-12 (Phase 2, C26):** `Retry-After: 1` is also sent with a throttled `backend_unavailable` (section 2). The catalogue table in section 3 is unchanged.
 - **Amended 2026-12-12 (Phase 2, final review):** the orphan sweeper in the state rule table is not in alpha.2; use a bucket lifecycle rule that aborts incomplete multipart uploads (see [deployment notes](../deployment.md), "Orphaned multipart uploads").
+- **Amended 2026-12-22 (R209, R211):** `client_timeout` also covers a JSON body and a body on a request that takes none; `unsupported_media_type` and `upload_mismatch` at `complete` are worded as built. No code is added.
+- **Amended 2026-12-24 (R223):** a client that gets a code it does not know goes by the HTTP status (section 3).
 - **Related:** [Delivery plan](../delivery-plan.md) (change 9, the state rule, Phase 0 decisions) · [ADR 0001](0001-classification-defaults-and-public-pii.md) (the 409 rules, byte-identical public 404s) · [ADR 0004](0004-compliance-readiness-and-audit-integrity.md) · [ADR 0016](0016-audit-record.md) (audit `reason` uses these codes) · [Architecture overview](../architecture/overview.md) (section 3 flows)
 
 ## Context
@@ -25,7 +27,7 @@ With `index: none` the service keeps nothing durable:
 | `Idempotency-Key` | In memory, per replica, best effort | Durable |
 | Share `max_downloads`, intake `max_uses`, quotas, visibility filters | `400 requires_index` | Enforced |
 | Audit | Structured log lines, keys HMAC-hashed, no raw PII | Queryable table and export; hash-chained from v0.7 |
-| Orphaned multipart uploads | Sweeper over `ListMultipartUploads` by age (not in alpha.2: use a bucket lifecycle rule) | Same |
+| Orphaned multipart uploads | Sweeper over `ListMultipartUploads` by age (from beta.1; before that, use a bucket lifecycle rule) | Same |
 | Rate limit, negative cache | In memory, per replica, size-bounded | Same |
 
 **Which status `requires_index` takes:**
@@ -41,12 +43,12 @@ v0.1 has no index (it arrives in v0.3), so every `requires_index` case applies t
 
 | Member | Value |
 | --- | --- |
-| `type` | `urn:rumbu:problem:<code>`. Fixed per code, never dereferenced |
+| `type` | `urn:rumbufs:problem:<code>`. Fixed per code, never dereferenced |
 | `title` | Fixed per code (section 3). Never varies with the request |
 | `status` | The HTTP status, as an integer |
 | `code` | A code from section 3 |
 | `detail` | Request-specific English text. Never contains raw keys, filenames, query strings, tokens or secrets; a key appears only as its `hmac:` form |
-| `request_id` | A UUIDv7 that Rumbu generates per request. Never taken from the client. The same value as in the audit record ([ADR 0016](0016-audit-record.md)) |
+| `request_id` | A UUIDv7 that RumbuFS generates per request. Never taken from the client. The same value as in the audit record ([ADR 0016](0016-audit-record.md)) |
 
 - **`instance` is never sent,** because it would echo the request path, and the path holds the key.
 - **No other members in v0.1.** Clients ignore unknown members, so later releases can add optional ones.
@@ -57,7 +59,7 @@ v0.1 has no index (it arrives in v0.3), so every `requires_index` case applies t
 | `code` | Status | `title` | When |
 | --- | --- | --- | --- |
 | `invalid_key` | 400 | Invalid key | The key breaks the key grammar, or the path is malformed (never a redirect) |
-| `reserved_prefix` | 403 | Reserved prefix | The key is under Rumbu's reserved internal prefix |
+| `reserved_prefix` | 403 | Reserved prefix | The key is under RumbuFS's reserved internal prefix |
 | `not_found` | 404 | Not found | The store or object does not exist. On the public route, every private or missing object (section 4) |
 | `unauthenticated` | 401 | Unauthenticated | No credential, or an unknown or invalid API key or JWT |
 | `scope_missing` | 403 | Scope missing | The credential lacks the scope, for example `access:write` |
@@ -65,51 +67,52 @@ v0.1 has no index (it arrives in v0.3), so every `requires_index` case applies t
 | `capability_not_supported` | 501 | Capability not supported | The store's provider preset does not declare a capability the operation needs |
 | `requires_index` | 400, or 501 for async features | Requires an index | The state rule (section 1) |
 | `sort_requires_index` | 400 | Sorting requires an index | Sorting by name, size or date in a folder over the sorted-mode cap (the listing record) |
-| `public_pii_needs_opaque_key` | 409 | Public PII needs an opaque key | A `pii` object made public under a key Rumbu did not generate ([ADR 0001](0001-classification-defaults-and-public-pii.md) section 4) |
+| `public_pii_needs_opaque_key` | 409 | Public PII needs an opaque key | A `pii` object made public under a key RumbuFS did not generate ([ADR 0001](0001-classification-defaults-and-public-pii.md) section 4) |
 | `sensitive_cannot_be_public` | 409 | Sensitive objects cannot be public | Any attempt to make a `sensitive` object public |
 | `class_cannot_be_lowered` | 409 | Class cannot be lowered | A request explicitly asks for a class below the object's explicit class or its rule's class |
 | `precondition_failed` | 412 | Precondition failed | An `If-*` condition fails on the authenticated route |
 | `range_not_satisfiable` | 416 | Range not satisfiable | The Range lies outside the object, on the authenticated route |
 | `payload_too_large` | 413 | Payload too large | A body, part or batch exceeds its limit: rule, token `max_bytes` or a service limit |
-| `unsupported_media_type` | 415 | Unsupported media type | The sniffed or stored type is outside the rule's or token's allowed types (at `complete` the object is deleted), or the request body type is wrong |
+| `unsupported_media_type` | 415 | Unsupported media type | The type is outside the rule's or token's allowed types, the file's first bytes do not agree with its type (at `complete` the object is then deleted), or the request body type is wrong |
 | `rate_limited` | 429 | Too many requests | A rate limiter refused the request |
 | `budget_exhausted` | 503 | Upload buffer budget exhausted | The global part-buffer budget is full (the streaming record) |
 | `backend_unavailable` | 503 | Backend unavailable | The provider is unreachable, timed out, or failed after retries. On the public route it is the fixed 503 of section 4 |
 | `token_invalid` | 401 | Invalid token | A signed URL or upload token is malformed, fails to verify, or does not match the request. Also a verified token that exceeds a class cap or rule ceiling now in force at redemption (design call; the token record) |
 | `token_expired` | 401 | Token expired | A verified token is past its expiry |
 | `token_revoked` | 401 | Token revoked | The token's key ID is not in the key ring |
-| `upload_mismatch` | 422 | Upload does not match its token | At `complete`, the stored size differs from the declared size, or the stamped metadata differs from the token; the object is deleted or quarantined. A size over the token's `max_bytes` is `payload_too_large` and a disallowed type is `unsupported_media_type` |
+| `upload_mismatch` | 422 | Upload does not match its token | At `complete`, the stored size differs from the declared size, or the stamped metadata differs from the token; the object is deleted or quarantined. An object that the token did not upload, or whose type was changed later, gives this code too and is left untouched (R188, R209). A size over the token's `max_bytes` is `payload_too_large` |
 | `cursor_invalid` | 400 | Invalid cursor | A list cursor is malformed or bound to another store or prefix |
 | `form_field_after_file` | 400 | Form field after file | A form field comes after the file part |
 | `internal` | 500 | Internal error | Anything else. `detail` is generic; `request_id` finds the log line |
 | `copy_conflict` | 409 | Copy conflict | A conditional copy during a visibility or class flip failed because the object changed (stale ETag) and the retry did not resolve it (the overwrite-and-copy record) |
-| `client_timeout` | 408 | Client too slow | A proxied upload part did not arrive within the per-part read deadline (the streaming record) |
+| `client_timeout` | 408 | Client too slow | A proxied upload part did not arrive within the per-part read deadline (the streaming record), a JSON body within 30 seconds, or a body on a request that takes none within 5 seconds (R211) |
 | `multiple_files` | 400 | Multiple files | A form upload has more than one file part (the streaming record) |
 | `bound_meta_too_large` | 400 | Bound metadata too large | An upload token's `bound_meta` is over 1 KB at mint time (the token record) |
 | `visibility_above_ceiling` | 409 | Visibility above ceiling | A request asks for a visibility above the matching rules' `max_visibility`, or `complete` finds it so (the rule record) |
-| `presign_not_allowed` | 409 | Presign not allowed | A rule or class refuses a provider presign: `sensitive` in either direction, a matching rule with `presign_direct: false`, or a presign GET of `pii` (explicit or derived). A provider preset that lacks presign is `capability_not_supported` (R33, owner) |
+| `presign_not_allowed` | 409 | Presign not allowed | A rule or class refuses a provider presign: `sensitive` in either direction, a matching rule with `presign_direct: false`, or a presign GET of any class but `none`, explicit or derived (R199). A provider preset that lacks presign is `capability_not_supported` (R33, owner) |
 | `invalid_request` | 400 | Invalid request | A header, parameter or body is malformed and no more specific code applies (R41, owner) |
-| `write_conflict` | 409 | Write conflict | A content write lost a race: the object changed between Rumbu's read and its write, on a store that honours conditional writes. Nothing was stored (R159, owner) |
+| `write_conflict` | 409 | Write conflict | A content write lost a race: the object changed between RumbuFS's read and its write, on a store that honours conditional writes. Nothing was stored (R159, owner) |
+| `object_exists` | 409 | Object already exists | A direct upload was asked for a key that already holds an object (R179, owner; R185) |
 
 - Rows from `copy_conflict` down were appended in fix round 1 (R29, N4); `presign_not_allowed` was appended by owner ruling R33. Missing signing or cursor keys outside development mode are a startup error, not an HTTP code (the config record).
 
 - **Checks run in a fixed order:** a token's signature before its expiry, so `token_expired` never confirms a forged token; authentication before scope and prefix; scope and prefix before any backend call.
-- **Codes are append-only.** A code never changes its status or meaning. Removing or renaming one is a breaking change. Codes from later releases, such as `audit_sink_unavailable` ([ADR 0004](0004-compliance-readiness-and-audit-integrity.md), v0.7), are added by amending this record.
+- **Codes are append-only.** A code never changes its status or meaning. **Amended 2026-12-24 (R223):** a client that gets a code it does not know goes by the HTTP status, so a new code in a later release is not a breaking change. Removing or renaming one is a breaking change. Codes from later releases, such as `audit_sink_unavailable` ([ADR 0004](0004-compliance-readiness-and-audit-integrity.md), v0.7), are added by amending this record.
 - **The OpenAPI `Problem.code` enum equals this table exactly.** A contract test checks it.
 
 ### 4. The public route
 The public route (fix round 1, R25, design call: the overwrite-and-copy record wins) answers 200 or 206 only for an object verified `public`, plus a locally built 304, 412 or 416 for such an object. Its only errors are three, each with a fixed body and no `detail` or `request_id`:
 
 ```json
-{"type":"urn:rumbu:problem:not_found","title":"Not found","status":404,"code":"not_found"}
+{"type":"urn:rumbufs:problem:not_found","title":"Not found","status":404,"code":"not_found"}
 ```
 
 ```json
-{"type":"urn:rumbu:problem:rate_limited","title":"Too many requests","status":429,"code":"rate_limited"}
+{"type":"urn:rumbufs:problem:rate_limited","title":"Too many requests","status":429,"code":"rate_limited"}
 ```
 
 ```json
-{"type":"urn:rumbu:problem:backend_unavailable","title":"Backend unavailable","status":503,"code":"backend_unavailable"}
+{"type":"urn:rumbufs:problem:backend_unavailable","title":"Backend unavailable","status":503,"code":"backend_unavailable"}
 ```
 
 - **404:** missing, unstamped or private objects, and invalid keys, return the same 404 bytes and headers. Conditions and Range are evaluated only after visibility is known, so an unsatisfiable Range or a failed condition on a private or missing object is that same 404. A visitor cannot tell a private object from a missing one ([ADR 0001](0001-classification-defaults-and-public-pii.md) section 4). The overwrite-and-copy record carries the spike S2 design that achieves this.
@@ -121,7 +124,7 @@ The public route (fix round 1, R25, design call: the overwrite-and-copy record w
 
 - **Positive:**
   - Every deployment mode behaves predictably, and the docs can state each feature's stateless behaviour.
-  - Clients, SDKs and the contract share one closed list of codes.
+  - Clients, SDKs and the contract share one list of codes, closed within a release (R223).
   - Error bodies cannot leak keys or the existence of private objects.
 - **Negative:**
   - `requires_index` has two statuses, so clients must read `code`.
@@ -142,10 +145,10 @@ The public route (fix round 1, R25, design call: the overwrite-and-copy record w
 Accepted by the owner on 2026-12-09 with no vetoes (R35).
 
 1. The exact 400 versus 501 split for `requires_index` in section 1, including search with `q` as 400.
-2. `type` is `urn:rumbu:problem:<code>`, not a docs URL. It uses an unregistered URN namespace, which RFC 9457 tolerates because `type` need not resolve. Veto before v0.1 if a docs-site URL is preferred.
+2. `type` is `urn:rumbufs:problem:<code>`, not a docs URL. It uses an unregistered URN namespace, which RFC 9457 tolerates because `type` need not resolve. Veto before v0.1 if a docs-site URL is preferred. **Settled 2026-12-24 (R220, owner):** it stays, and is permanent from v0.1.
 3. The `title` strings in section 3.
 4. `instance` is never sent.
-5. `request_id` is a UUIDv7 generated by Rumbu, never taken from the client.
+5. `request_id` is a UUIDv7 generated by RumbuFS, never taken from the client.
 6. `Cache-Control: no-store` on every problem response, including the public 404.
 7. The public route's fixed bodies omit `detail` and `request_id`. Private and missing objects return the same 404, and any backend or internal failure returns the same 503 (R25: an outage is not hidden as "not found").
 8. An unknown key ID in a token gives `token_revoked`, since removing a key from the ring is how v0.1 revokes. A forged token with an unknown key ID gets the same code; it is still refused.

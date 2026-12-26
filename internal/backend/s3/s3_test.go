@@ -179,8 +179,8 @@ func TestErrorStringRedactsURL(t *testing.T) {
 		pathStyle bool
 	}{
 		{"path style refused port", "http://127.0.0.1:1", true},
-		{"virtual-hosted unresolvable host", "http://rumbu-test.invalid", false},
-		{"path style unresolvable host", "http://rumbu-test.invalid", true},
+		{"virtual-hosted unresolvable host", "http://rumbufs-test.invalid", false},
+		{"path style unresolvable host", "http://rumbufs-test.invalid", true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -199,7 +199,7 @@ func TestErrorStringRedactsURL(t *testing.T) {
 			if time.Since(start) > 3*time.Second {
 				t.Errorf("took %v, want a fast failure", time.Since(start))
 			}
-			for _, leak := range []string{"canary-7f3a9c2e", "kyc%2F", "kyc/", "bucket-canary-name", "rumbu-test", "127.0.0.1"} {
+			for _, leak := range []string{"canary-7f3a9c2e", "kyc%2F", "kyc/", "bucket-canary-name", "rumbufs-test", "127.0.0.1"} {
 				if strings.Contains(err.Error(), leak) {
 					t.Errorf("error string %q contains %q", err.Error(), leak)
 				}
@@ -251,8 +251,8 @@ func TestMetadataLogicalNames(t *testing.T) {
 		}
 		w.Header().Set("ETag", `"e"`)
 		w.Header().Set("Content-Length", "3")
-		w.Header().Set("X-Amz-Meta-Rumbu-V", "1")
-		w.Header().Set("X-Amz-Meta-Rumbu-Visibility", "private")
+		w.Header().Set("X-Amz-Meta-Rumbufs-V", "1")
+		w.Header().Set("X-Amz-Meta-Rumbufs-Visibility", "private")
 		w.Header().Set("Last-Modified", time.Now().UTC().Format(http.TimeFormat))
 	}))
 	defer srv.Close()
@@ -263,20 +263,20 @@ func TestMetadataLogicalNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Metadata["rumbu-v"] != "1" || info.Metadata["rumbu-visibility"] != "private" || len(info.Metadata) != 2 {
+	if info.Metadata["rumbufs-v"] != "1" || info.Metadata["rumbufs-visibility"] != "private" || len(info.Metadata) != 2 {
 		t.Errorf("Metadata = %v, want logical lowercase names", info.Metadata)
 	}
 
 	_, err = d.Put(context.Background(), k, strings.NewReader("abc"), 3, backend.PutOptions{
-		Metadata: map[string]string{"rumbu-v": "1"},
+		Metadata: map[string]string{"rumbufs-v": "1"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if sent.Get("X-Amz-Meta-Rumbu-V") != "1" {
-		t.Errorf("PUT headers lack x-amz-meta-rumbu-v: %v", sent)
+	if sent.Get("X-Amz-Meta-Rumbufs-V") != "1" {
+		t.Errorf("PUT headers lack x-amz-meta-rumbufs-v: %v", sent)
 	}
 }
 

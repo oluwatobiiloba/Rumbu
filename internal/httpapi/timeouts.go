@@ -31,7 +31,7 @@ func (t Timeouts) withDefaults() Timeouts {
 var errRouteTimeout = errors.New("route timeout")
 
 // withTimeout bounds a route to d. route is the OpenAPI operationId: it labels
-// rumbu_route_timeouts_total, so it must never be a path.
+// rumbufs_route_timeouts_total, so it must never be a path.
 func (s *server) withTimeout(route string, d time.Duration) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -45,9 +45,15 @@ func (s *server) withTimeout(route string, d time.Duration) func(http.Handler) h
 	}
 }
 
-// routeTimedOut reports whether the request context ended by a route timeout.
+// routeTimedOut reports whether the route timeout of the request has passed. A
+// detached context has a timer of its own for the same deadline, which can end
+// the work a moment before the request context ends, so the time decides.
 func routeTimedOut(ctx context.Context) bool {
-	return ctx.Err() != nil && errors.Is(context.Cause(ctx), errRouteTimeout)
+	if ctx.Err() != nil {
+		return errors.Is(context.Cause(ctx), errRouteTimeout)
+	}
+	dl, ok := ctx.Deadline()
+	return ok && !time.Now().Before(dl)
 }
 
 // detached returns a context for server-side work that must finish when the

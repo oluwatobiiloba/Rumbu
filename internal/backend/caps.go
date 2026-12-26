@@ -17,16 +17,20 @@ type Capabilities struct {
 	// ConditionalPut: Put and CompleteMultipart honour If-Match and
 	// If-None-Match (R159).
 	ConditionalPut bool
+	// Presign: presigned GET, PUT and part URLs work, and the store refuses a
+	// presigned PUT whose signed headers were changed, dropped or added to
+	// (S1, R187).
+	Presign bool
 }
 
 var presets = map[string]Capabilities{
-	"aws":       {ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true, ConditionalPut: true},
+	"aws":       {ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true, ConditionalPut: true, Presign: true},
 	"b2":        {},
 	"custom":    {},
-	"garage":    {ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true},
+	"garage":    {ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true, Presign: true},
 	"gcs":       {},
-	"r2":        {ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true, ConditionalPut: true},
-	"seaweedfs": {ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true, ConditionalPut: true},
+	"r2":        {ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true, ConditionalPut: true, Presign: true},
+	"seaweedfs": {ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true, ConditionalPut: true, Presign: true},
 }
 
 // Preset returns the capabilities of a named provider.
@@ -47,7 +51,7 @@ func PresetNames() []string {
 
 // FlagNames lists the capability flag names, sorted.
 func FlagNames() []string {
-	return []string{"conditional_copy", "conditional_put", "copy_replace_metadata", "list_continuation", "server_side_copy"}
+	return []string{"conditional_copy", "conditional_put", "copy_replace_metadata", "list_continuation", "presign", "server_side_copy"}
 }
 
 func (c *Capabilities) field(name string) *bool {
@@ -60,6 +64,8 @@ func (c *Capabilities) field(name string) *bool {
 		return &c.CopyReplaceMetadata
 	case "list_continuation":
 		return &c.ListContinuation
+	case "presign":
+		return &c.Presign
 	case "server_side_copy":
 		return &c.ServerSideCopy
 	}

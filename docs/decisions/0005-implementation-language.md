@@ -12,13 +12,13 @@ Before any code exists, the owner asked whether Rust would be better, for two re
 2. **Safety and security**: a stronger story for a service that holds PII.
 
 Two facts weigh heavily:
-- Rumbu is built by **one person, full-time, over about 50 weeks**.
+- RumbuFS is built by **one person, full-time, over about 50 weeks**.
 - The builder is **new to both languages**.
 
-## What Rumbu's workload is
+## What RumbuFS's workload is
 
 The language matters only where the service spends its effort.
-- **Network-bound.** Every request waits on an object store: tens of milliseconds to S3 or R2, more on a cold connection. Proxying copies bytes from one socket to another through a fixed buffer. Rumbu does almost no CPU work per byte: no transcoding, no image processing (delegated to imgproxy), no encryption (deferred by [ADR 0002](0002-envelope-encryption-and-key-management.md)).
+- **Network-bound.** Every request waits on an object store: tens of milliseconds to S3 or R2, more on a cold connection. Proxying copies bytes from one socket to another through a fixed buffer. RumbuFS does almost no CPU work per byte: no transcoding, no image processing (delegated to imgproxy), no encryption (deferred by [ADR 0002](0002-envelope-encryption-and-key-management.md)).
 - **Memory is set by design, not by the language.** Memory use is buffer size × concurrent streams, plus multipart part buffers. A careless design in either language buffers whole bodies. A careful design in either language stays flat (overview, section 7).
 - **The serious risks are logic bugs.** The v0.1 security blockers are: a private object served publicly, forged visibility on a presigned PUT, PII in logs, download XSS, SSRF. No language rules these out. Types, tests, fuzzing and exit gates do.
 
@@ -26,7 +26,7 @@ The language matters only where the service spends its effort.
 
 Figures marked *est.* are judgement, not measurements. The Phase 1 benchmark replaces them with numbers for Go.
 
-| Dimension | Go | Rust | Weight for Rumbu |
+| Dimension | Go | Rust | Weight for RumbuFS |
 | --- | --- | --- | --- |
 | Idle memory | *est.* 20–40 MB RSS with the AWS SDK loaded | *est.* 5–15 MB | Low: the gate is 128 MiB under a 1 GiB proxy |
 | Memory per stream | One pooled 32 KiB copy buffer; part buffers under a global budget | Same design, same numbers | None: set by design |
@@ -38,7 +38,7 @@ Figures marked *est.* are judgement, not measurements. The Phase 1 benchmark rep
 | Logic bugs (the main risk) | Not prevented | Not prevented | Equal |
 | Resumable uploads (v0.5) | [tusd](https://github.com/tus/tusd) embeds as a library; mature, the reference tus server | [fileloft](https://docs.rs/crate/fileloft-core/0.3.0) v0.3 or [tus-protocol](https://docs.rs/tus-protocol); young | High: the spec says embed, never reimplement |
 | S3 access | [AWS SDK for Go v2](https://github.com/aws/aws-sdk-go-v2) | [AWS SDK for Rust](https://github.com/awslabs/aws-sdk-rust) | Equal |
-| Storage abstraction | Own `Backend` interface (the plan already chose this) | [Apache OpenDAL](https://opendal.apache.org/), pre-1.0, breaking changes between releases ([v0.56](https://newreleases.io/project/github/apache/opendal/release/v0.56.0)); hides S3 details Rumbu needs (signed metadata headers, copy-with-replace, conditional copy) | Low: Rumbu would use the SDK directly either way |
+| Storage abstraction | Own `Backend` interface (the plan already chose this) | [Apache OpenDAL](https://opendal.apache.org/), pre-1.0, breaking changes between releases ([v0.56](https://newreleases.io/project/github/apache/opendal/release/v0.56.0)); hides S3 details RumbuFS needs (signed metadata headers, copy-with-replace, conditional copy) | Low: RumbuFS would use the SDK directly either way |
 | Static builds | [`modernc.org/sqlite`](https://pkg.go.dev/modernc.org/sqlite) is pure Go, so `CGO_ENABLED=0` holds | SQLite through a bundled C build needs a C toolchain per target | Medium: the multi-arch distroless image |
 | Azure (v0.6) | `azblob`, mature | Azure's Rust SDK is younger; check when v0.6 starts | Medium |
 | Image size | *est.* 20–30 MB (spec's figure) | *est.* 10–20 MB | Low: the gate is 30 MB or less |
@@ -48,7 +48,7 @@ Figures marked *est.* are judgement, not measurements. The Phase 1 benchmark rep
 
 ## Decision
 
-**Go.** Rust's real advantages, a lower memory floor and compile-time race and enum checks, matter little for a network-bound proxy. They cost the most where Rumbu is most exposed: one builder, new to both languages, a 50-week plan, and a tus dependency that only Go has in mature form.
+**Go.** Rust's real advantages, a lower memory floor and compile-time race and enum checks, matter little for a network-bound proxy. They cost the most where RumbuFS is most exposed: one builder, new to both languages, a 50-week plan, and a tus dependency that only Go has in mature form.
 
 Both motivations are met by design instead:
 - **Performance and memory:** streaming only, pooled buffers, a global part-buffer budget, `GOMEMLIMIT`, and a CI benchmark (overview, section 7).

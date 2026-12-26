@@ -8,9 +8,9 @@ import (
 // The three fixed answers of ADR 0017 section 4. Their bodies carry no detail
 // and no request_id, and end without a newline, as httpapi's writeProblem does.
 var (
-	body404 = []byte(`{"type":"urn:rumbu:problem:not_found","title":"Not found","status":404,"code":"not_found"}`)
-	body429 = []byte(`{"type":"urn:rumbu:problem:rate_limited","title":"Too many requests","status":429,"code":"rate_limited"}`)
-	body503 = []byte(`{"type":"urn:rumbu:problem:backend_unavailable","title":"Backend unavailable","status":503,"code":"backend_unavailable"}`)
+	body404 = []byte(`{"type":"urn:rumbufs:problem:not_found","title":"Not found","status":404,"code":"not_found"}`)
+	body429 = []byte(`{"type":"urn:rumbufs:problem:rate_limited","title":"Too many requests","status":429,"code":"rate_limited"}`)
+	body503 = []byte(`{"type":"urn:rumbufs:problem:backend_unavailable","title":"Backend unavailable","status":503,"code":"backend_unavailable"}`)
 )
 
 // clearHeader drops every header already set, so a fixed answer carries

@@ -18,6 +18,11 @@ func oracleValid(s string) bool {
 			return false
 		}
 	}
+	for _, r := range s {
+		if r == 0xFFFE || r == 0xFFFF {
+			return false
+		}
+	}
 	for _, seg := range strings.Split(s, "/") {
 		if seg == "." || seg == ".." {
 			return false

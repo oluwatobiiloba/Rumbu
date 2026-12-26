@@ -189,22 +189,22 @@ func TestErrorCodesMatchCatalogue(t *testing.T) {
 		}
 	}
 
-	// x-rumbu-codes carries each code's status list and title so the table can be checked.
-	ext, ok := p.Extensions.Get("x-rumbu-codes")
+	// x-rumbufs-codes carries each code's status list and title so the table can be checked.
+	ext, ok := p.Extensions.Get("x-rumbufs-codes")
 	if !ok {
-		t.Fatal("Problem is missing x-rumbu-codes")
+		t.Fatal("Problem is missing x-rumbufs-codes")
 	}
 	var specCodes map[string]struct {
 		Status []int  `yaml:"status"`
 		Title  string `yaml:"title"`
 	}
 	if err := ext.Decode(&specCodes); err != nil {
-		t.Fatalf("decode x-rumbu-codes: %v", err)
+		t.Fatalf("decode x-rumbufs-codes: %v", err)
 	}
 	for c, e := range cat {
 		s, ok := specCodes[c]
 		if !ok {
-			t.Errorf("x-rumbu-codes lacks %q", c)
+			t.Errorf("x-rumbufs-codes lacks %q", c)
 			continue
 		}
 		a, b := slices.Clone(s.Status), slices.Clone(e.statuses)
@@ -219,7 +219,7 @@ func TestErrorCodesMatchCatalogue(t *testing.T) {
 	}
 	for c := range specCodes {
 		if _, ok := cat[c]; !ok {
-			t.Errorf("x-rumbu-codes has %q, which is not in ADR 0017", c)
+			t.Errorf("x-rumbufs-codes has %q, which is not in ADR 0017", c)
 		}
 	}
 }
@@ -529,8 +529,8 @@ func TestRequestHeadersAndIdempotency(t *testing.T) {
 		for _, p := range o.o.Parameters {
 			names[p.Name] = p.In
 		}
-		if (o.id == "putObject" || o.id == "createObject") && (names["Rumbu-Visibility"] != "header" || names["Rumbu-Classification"] != "header") {
-			t.Errorf("%s must take Rumbu-Visibility and Rumbu-Classification headers (R34)", o.id)
+		if (o.id == "putObject" || o.id == "createObject") && (names["Rumbufs-Visibility"] != "header" || names["Rumbufs-Classification"] != "header") {
+			t.Errorf("%s must take Rumbufs-Visibility and Rumbufs-Classification headers (R34)", o.id)
 		}
 		if names["visibility"] == "query" && o.id != "listObjects" || names["classification"] == "query" {
 			t.Errorf("%s takes visibility or classification in the query (R34)", o.id)

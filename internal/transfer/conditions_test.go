@@ -26,3 +26,25 @@ func TestReadConditions(t *testing.T) {
 		t.Fatalf("empty headers: %+v", z)
 	}
 }
+
+// TestConditionListsJoin: the lines of one list header count together, and a
+// header with no tag in it is no condition. Both readers agree.
+func TestConditionListsJoin(t *testing.T) {
+	h := http.Header{"If-Match": {`"a"`, `"b"`}, "If-None-Match": {`"c"`, `"d"`}}
+	if c := ReadConditions(h); c.IfMatch != `"a","b"` || c.IfNoneMatch != `"c","d"` {
+		t.Errorf("conditions = %+v", c)
+	}
+	now := time.Now()
+	if p := EvalPreconditions(h, `"b"`, now, now); p != PreconditionPass {
+		t.Errorf("a match in the second line: %v", p)
+	}
+	for _, v := range [][]string{{""}, {" "}, {"", ""}, {" , ,\t"}} {
+		h := http.Header{"If-Match": v, "If-None-Match": v}
+		if c := ReadConditions(h); c.IfMatch != "" || c.IfNoneMatch != "" {
+			t.Errorf("%q: conditions = %+v", v, c)
+		}
+		if p := EvalPreconditions(h, `"b"`, now, now); p != PreconditionPass {
+			t.Errorf("%q: %v", v, p)
+		}
+	}
+}

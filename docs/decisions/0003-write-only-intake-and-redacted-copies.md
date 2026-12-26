@@ -25,9 +25,9 @@ The plan already builds a signed upload token in `0.1.0-beta.1`. A separate inta
   - expiry: 15 minutes by default, never above the class's maximum lifetime (the lower applies; [ADR 0012](0012-tokens-and-key-ring.md) section 5);
   - optional `bound_meta`, which the host application uses to match the upload to its records;
   - optional `max_uses`, which needs an index. Without one the request returns `400 requires_index`.
-- **What Rumbu enforces on upload:**
+- **What RumbuFS enforces on upload:**
   - visibility is always `private`;
-  - the client's filename and path are ignored, and the key is generated (`<prefix><UUIDv7>`, `rumbu-key: generated`);
+  - the client's filename and path are ignored, and the key is generated (`<prefix><UUIDv7>`, `rumbufs-key: generated`);
   - the MIME type is sniffed from the file's bytes and the size is enforced while streaming;
   - uploads are rate-limited per IP and per token.
 - **What the response contains:** a receipt only, `{object_id, sha256, size_bytes, classification}`. There is no key, bucket name or download URL.

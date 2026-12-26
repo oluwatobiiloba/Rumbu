@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 
@@ -92,6 +93,8 @@ func (s *server) batchDeleteObjects(w http.ResponseWriter, r *http.Request) {
 	// Every outcome is audited whatever became of the request: a delete that
 	// happened always has its line (C29).
 	n := 0
+	failed := map[Code]int{}
+	first := map[Code]error{}
 	for i, it := range items {
 		if it.code != "" {
 			continue
@@ -104,13 +107,21 @@ func (s *server) batchDeleteObjects(w http.ResponseWriter, r *http.Request) {
 				if c, _ := problemFor(out.Err); c != CodeBackendUnavailable {
 					code = CodeInternal
 				}
-				s.logFailure(r, code, out.Err)
+				if failed[code]++; failed[code] == 1 {
+					first[code] = out.Err
+				}
 			}
 			items[i].code = code
 			s.audit.Emit(s.keyRecordEvent(r, o, it.k, audit.EventObjectDelete, audit.OutcomeError, string(code)))
 			continue
 		}
 		s.auditDelete(r, o, it.k, out.Existing)
+	}
+	// An outage fails every key: one line per code, not one per key.
+	for _, code := range []Code{CodeBackendUnavailable, CodeInternal} {
+		if failed[code] > 0 {
+			s.logFailure(r, code, first[code], slog.Int("keys", failed[code]))
+		}
 	}
 	if r.Context().Err() != nil {
 		if !routeTimedOut(r.Context()) {

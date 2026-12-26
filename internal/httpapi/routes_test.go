@@ -163,26 +163,16 @@ func TestForwardedHeadersNotTrusted(t *testing.T) {
 
 func TestUnknownRoutes404(t *testing.T) {
 	hn := newHarness(t)
-	cases := []struct {
-		method, path string
-		inSpec       bool
-	}{
-		{http.MethodGet, "/nope", false},
-		{http.MethodPost, "/v1/stores/files/objects/a", false},
-		{http.MethodPost, "/v1/stores/files/presign/put", true},
-		{http.MethodPost, "/health", false},
-		{http.MethodGet, "/health/", false},
-		{http.MethodGet, "//v1//stores", false},
+	cases := []struct{ method, path string }{
+		{http.MethodGet, "/nope"},
+		{http.MethodPost, "/v1/stores/files/objects/a"},
+		{http.MethodPost, "/health"},
+		{http.MethodGet, "/health/"},
+		{http.MethodGet, "//v1//stores"},
 	}
 	for _, c := range cases {
-		var resp reply
-		var body []byte
-		if c.inSpec {
-			resp, body = hn.do(c.method, c.path, hn.bearer())
-		} else {
-			resp, body = hn.serve(c.method, c.path, hn.bearer(), "192.0.2.10:1")
-			checkProblemResponse(t, resp, body)
-		}
+		resp, body := hn.serve(c.method, c.path, hn.bearer(), "192.0.2.10:1")
+		checkProblemResponse(t, resp, body)
 		switch resp.StatusCode {
 		case 301, 302, 307, 308, 405:
 			t.Errorf("%s %s: status %d", c.method, c.path, resp.StatusCode)
@@ -206,23 +196,6 @@ func TestAuthenticatedObjectRouteReachesHandler(t *testing.T) {
 			t.Errorf("%s: valid key refused", m)
 		}
 	}
-}
-
-// notYetImplemented lists the spec operations the alpha.1 core does not
-// register, each with its target release.
-//
-//nolint:gosec // operation ids and release names, not credentials.
-var notYetImplemented = map[string]string{
-	"presignPut":           "0.1.0-beta.1",
-	"presignGet":           "0.1.0-beta.1",
-	"createMultipart":      "0.1.0-beta.1",
-	"mintUploadToken":      "0.1.0-beta.1",
-	"mintDownloadUrl":      "0.1.0-beta.1",
-	"intakeUpload":         "0.1.0-beta.1",
-	"abortMultipart":       "0.1.0-beta.1",
-	"getMultipartPartUrls": "0.1.0-beta.1",
-	"completeUpload":       "0.1.0-beta.1",
-	"getSignedDownload":    "0.1.0-beta.1",
 }
 
 func TestRoutesMatchSpec(t *testing.T) {
@@ -254,9 +227,6 @@ func TestRoutesMatchSpec(t *testing.T) {
 			return nil
 		}
 		registered[id] = true
-		if _, nyi := notYetImplemented[id]; nyi {
-			t.Errorf("%s is registered but listed as not yet implemented", id)
-		}
 		return nil
 	})
 	if err != nil {
@@ -265,21 +235,9 @@ func TestRoutesMatchSpec(t *testing.T) {
 	if !registered["headObject"] {
 		t.Error("HEAD is not matched to headObject")
 	}
-	if len(notYetImplemented) != 10 {
-		t.Fatalf("notYetImplemented has %d entries, want 10", len(notYetImplemented))
-	}
-	specIDs := map[string]bool{}
 	for _, id := range specOps {
-		specIDs[id] = true
-	}
-	for id := range notYetImplemented {
-		if !specIDs[id] {
-			t.Errorf("notYetImplemented lists %s, which is not a spec operationId", id)
-		}
-	}
-	for _, id := range specOps {
-		if _, nyi := notYetImplemented[id]; !registered[id] && !nyi {
-			t.Errorf("spec operation %s is neither registered nor listed as not yet implemented", id)
+		if !registered[id] {
+			t.Errorf("spec operation %s is not registered", id)
 		}
 	}
 }

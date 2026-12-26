@@ -22,6 +22,9 @@ var (
 	ErrAboveMaxBytes = errors.New("above max_bytes")
 	// ErrTypeNotAllowed is returned when the content type is not allowed.
 	ErrTypeNotAllowed = errors.New("content type not allowed")
+	// ErrPresignNotAllowed is returned when a rule or the class forbids a
+	// provider URL.
+	ErrPresignNotAllowed = errors.New("presign not allowed")
 )
 
 // publicBlock says why an object of class cls (the derived public class when
@@ -83,6 +86,23 @@ func (p *Policy) CheckContent(k key.Key, size int64, contentType string) error {
 	}
 	if !ev.TypeAllowed(contentType) {
 		return ErrTypeNotAllowed
+	}
+	return nil
+}
+
+// CheckPresign says whether a provider URL may be issued for an object of k
+// whose effective class is cls. An upload is refused for sensitive. A download
+// is refused for every class but none, because the store serves it without the
+// audit record that ADR 0016 promises for the others (R199). A matching rule
+// with presign_direct false refuses both.
+func (p *Policy) CheckPresign(k key.Key, cls backend.Class, upload bool) error {
+	highest := backend.ClassNone
+	if upload {
+		highest = backend.ClassPII
+	}
+	direct := p.Evaluate(k).PresignDirect
+	if (direct.Set && !direct.Value) || cls < backend.ClassNone || cls > highest {
+		return ErrPresignNotAllowed
 	}
 	return nil
 }

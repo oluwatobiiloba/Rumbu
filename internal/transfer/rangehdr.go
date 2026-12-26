@@ -1,8 +1,11 @@
 package transfer
 
 import (
+	"net/http"
 	"strconv"
 	"strings"
+
+	"github.com/oluwatobiiloba/rumbu/internal/backend"
 )
 
 // ByteRange is one normalised byte range. End is -1 for an open end
@@ -54,6 +57,25 @@ func ParseRange(h string) (ByteRange, RangeResult) {
 		return ByteRange{}, RangeNone
 	}
 	return ByteRange{Start: start, End: end}, RangeOK
+}
+
+// ResolveRange applies the Range and If-Range headers of a request to an
+// object already described by info. RangeOK gives absolute offsets with
+// 0 <= start <= end < size. RangeNone means the whole object, which is also
+// the answer to a stale If-Range, before any 416 (RFC 9110 13.1.5).
+func ResolveRange(h http.Header, info backend.ObjectInfo) (start, end int64, res RangeResult) {
+	br, res := ParseRange(h.Get("Range"))
+	if ir, ok := h["If-Range"]; ok && !IfRangeMatches(ir[0], info.ETag, info.LastModified) {
+		return 0, 0, RangeNone
+	}
+	if res != RangeOK {
+		return 0, 0, res
+	}
+	start, end, ok := br.Resolve(info.Size)
+	if !ok {
+		return 0, 0, RangeUnsatisfiable
+	}
+	return start, end, RangeOK
 }
 
 func digits(s string) bool {

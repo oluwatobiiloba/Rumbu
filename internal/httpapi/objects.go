@@ -23,13 +23,18 @@ const defaultContentType = "application/octet-stream"
 
 // objReq is a request that passed steps 1 to 6 of the check order.
 type objReq struct {
-	p     auth.Principal
+	p auth.Principal
+	// actor names the caller of a token route in audit records. It is unset
+	// on a route with an API key, where p does.
+	actor audit.Actor
 	store string
 	be    backend.Backend
 	pol   *access.Policy
 	k     key.Key
-	// objectID is the object's rumbu-id once known; records name it.
+	// objectID is the object's rumbufs-id once known; records name it.
 	objectID string
+	// seen is the state of the object, once it was read. A refusal records it.
+	seen access.Effective
 	// detached is set by a handler whose backend work runs on detached(r): a
 	// client that left does not end that work, so a failure of it is still
 	// audited and logged.
@@ -38,11 +43,16 @@ type objReq struct {
 
 // record starts an audit record for this request.
 func (s *server) record(r *http.Request, p auth.Principal, event, outcome, reason, store string) audit.Record {
+	return s.recordAs(r, audit.Actor{Type: actorAPIKey, ID: p.KeyID}, event, outcome, reason, store)
+}
+
+// recordAs is record for any actor.
+func (s *server) recordAs(r *http.Request, actor audit.Actor, event, outcome, reason, store string) audit.Record {
 	return audit.Record{
 		Event:     event,
 		Outcome:   outcome,
 		Reason:    reason,
-		Actor:     audit.Actor{Type: actorAPIKey, ID: p.KeyID},
+		Actor:     actor,
 		Store:     store,
 		RequestID: requestIDFrom(r.Context()),
 		ClientIP:  s.clientIP(r),
@@ -51,10 +61,23 @@ func (s *server) record(r *http.Request, p auth.Principal, event, outcome, reaso
 
 func (s *server) objRecord(r *http.Request, o *objReq, event, outcome, reason string) audit.Record {
 	rec := s.record(r, o.p, event, outcome, reason, o.store)
+	if o.actor != (audit.Actor{}) {
+		rec.Actor = o.actor
+	}
 	if o.k != (key.Key{}) { // a request that failed before its key existed names none.
 		rec.KeyHMAC = key.Ref{Store: o.store, Key: o.k}.HMAC()
 	}
 	rec.ObjectID = o.objectID
+	return rec
+}
+
+// refusedRecord is objRecord for a refusal: it also says what state the object
+// has, when it was read (ADR 0016).
+func (s *server) refusedRecord(r *http.Request, o *objReq) audit.Record {
+	rec := s.objRecord(r, o, "", "", "")
+	if o.seen.Class != backend.ClassUnset {
+		rec.Class, rec.Visibility = o.seen.Class.String(), o.seen.Visibility.String()
+	}
 	return rec
 }
 
@@ -158,12 +181,19 @@ func hasCap(c backend.Capabilities, flag string) bool {
 		return c.CopyReplaceMetadata
 	case "ConditionalCopy":
 		return c.ConditionalCopy
+	case "Presign":
+		return c.Presign
 	}
 	return false
 }
 
 // problemFor maps a service error to its problem code and a fixed detail.
 func problemFor(err error) (Code, string) {
+	var kept *transfer.KeptPrivateError
+	if errors.As(err, &kept) {
+		c, detail := problemFor(kept.Err)
+		return c, detail + " The object was kept private."
+	}
 	switch {
 	case errors.Is(err, access.ErrAccessWriteNeeded):
 		return CodeScopeMissing, "The API key lacks the access:write scope."
@@ -174,11 +204,19 @@ func problemFor(err error) (Code, string) {
 	case errors.Is(err, access.ErrSensitiveCannotBePublic):
 		return CodeSensitiveCannotBePublic, "A sensitive object cannot be public."
 	case errors.Is(err, access.ErrPublicPIINeedsOpaqueKey):
-		return CodePublicPiiNeedsOpaqueKey, "A public pii object needs a key that Rumbu generated."
+		return CodePublicPiiNeedsOpaqueKey, "A public pii object needs a key that RumbuFS generated."
 	case errors.Is(err, access.ErrAboveMaxBytes):
 		return CodePayloadTooLarge, "The body is larger than this store's rules allow."
 	case errors.Is(err, access.ErrTypeNotAllowed):
 		return CodeUnsupportedMediaType, "This store's rules do not allow that content type."
+	case errors.Is(err, access.ErrPresignNotAllowed):
+		return CodePresignNotAllowed, "The rules or the object's class do not allow a direct transfer."
+	case errors.Is(err, transfer.ErrUploadMismatch):
+		return CodeUploadMismatch, "The stored object is not the one this token describes."
+	case errors.Is(err, transfer.ErrPartList):
+		return CodeInvalidRequest, "parts must name every part of the upload once, with the etag the store gave it."
+	case errors.Is(err, transfer.ErrTypeMismatch):
+		return CodeUnsupportedMediaType, "The file's content does not match its declared type."
 	case errors.Is(err, transfer.ErrBudgetExhausted):
 		return CodeBudgetExhausted, "The upload buffer is full. Retry shortly."
 	case errors.Is(err, transfer.ErrClientTimeout):
@@ -203,7 +241,8 @@ func problemFor(err error) (Code, string) {
 		return CodePreconditionFailed, "A precondition failed."
 	case errors.Is(err, backend.ErrRangeNotSatisfiable):
 		return CodeRangeNotSatisfiable, "The range cannot be satisfied."
-	case errors.Is(err, backend.ErrUnavailable), errors.Is(err, backend.ErrThrottled):
+	case errors.Is(err, backend.ErrUnavailable), errors.Is(err, backend.ErrThrottled),
+		errors.Is(err, backend.ErrNoSuchUpload): // the store dropped an upload that RumbuFS was writing.
 		return CodeBackendUnavailable, "The storage backend is unavailable."
 	}
 	return CodeInternal, "An internal error occurred."
@@ -219,6 +258,7 @@ func problemFor(err error) (Code, string) {
 func (s *server) fail(w http.ResponseWriter, r *http.Request, o *objReq, event string, err error) {
 	// net/http cancels the request context on any failed body read, a timeout
 	// or a malformed chunk included, and those two still get their answer.
+	upload := event == audit.EventObjectWrite || event == audit.EventIntakeUpload
 	bodyErr := errors.Is(err, transfer.ErrClientTimeout) || errors.Is(err, transfer.ErrBodyBroken)
 	timedOut := routeTimedOut(r.Context())
 	clientLeft := r.Context().Err() != nil && !bodyErr && !timedOut
@@ -227,7 +267,7 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, o *objReq, event s
 		// An upload whose client half-closed is still connected, and an empty
 		// 200 would tell it the object was stored. The access log keeps 499
 		// and nothing is audited.
-		if event == audit.EventObjectWrite && (r.Method == http.MethodPut || r.Method == http.MethodPost) && !headerWritten(r) {
+		if upload && (r.Method == http.MethodPut || r.Method == http.MethodPost) && !headerWritten(r) {
 			writeProblem(w, r, CodeInvalidRequest, "The request body ended early.")
 		}
 		return
@@ -245,11 +285,11 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, o *objReq, event s
 	status := catalogue[code].Status
 	switch {
 	case isPolicyDeny(err):
-		s.deny(w, r, s.objRecord(r, o, "", "", ""), code, detail)
+		s.deny(w, r, s.refusedRecord(r, o), code, detail)
 		return
 	case status >= 500 && (r.Method == http.MethodHead || event == ""):
 		// HEAD and the access GET (no event) are never audited (plan C8, C9).
-	case status >= 500, event == audit.EventObjectWrite && (code == CodeClientTimeout || code == CodePayloadTooLarge || code == CodeWriteConflict):
+	case status >= 500, upload && (code == CodeClientTimeout || code == CodePayloadTooLarge || code == CodeWriteConflict || code == CodeUploadMismatch):
 		s.audit.Emit(s.objRecord(r, o, event, audit.OutcomeError, string(code)))
 	}
 	switch {
@@ -270,13 +310,13 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, o *objReq, event s
 	writeProblem(w, r, code, detail)
 }
 
-// isPolicyDeny reports an error that the access policy raised: the request
-// was refused by a rule, so it is audited as policy.deny (C8).
+// isPolicyDeny reports a request refused by an access rule or by the limits of
+// an upload token, which is audited as policy.deny (C8).
 func isPolicyDeny(err error) bool {
 	for _, target := range []error{
 		access.ErrAccessWriteNeeded, access.ErrVisibilityAboveCeiling, access.ErrClassCannotBeLowered,
 		access.ErrSensitiveCannotBePublic, access.ErrPublicPIINeedsOpaqueKey,
-		access.ErrAboveMaxBytes, access.ErrTypeNotAllowed,
+		access.ErrAboveMaxBytes, access.ErrTypeNotAllowed, access.ErrPresignNotAllowed, transfer.ErrTypeMismatch,
 	} {
 		if errors.Is(err, target) {
 			return true
@@ -314,7 +354,7 @@ func (s *server) routeTimeout(r *http.Request) {
 
 // logFailure writes one ERROR line for a 5xx answer. A backend error carries
 // driver-sanitised fields; any other error logs its type only.
-func (s *server) logFailure(r *http.Request, code Code, err error) {
+func (s *server) logFailure(r *http.Request, code Code, err error, more ...slog.Attr) {
 	attrs := []slog.Attr{
 		slog.String("request_id", requestIDFrom(r.Context())),
 		slog.String("code", string(code)),
@@ -322,10 +362,12 @@ func (s *server) logFailure(r *http.Request, code Code, err error) {
 	var be *backend.Error
 	if errors.As(err, &be) {
 		attrs = append(attrs, slog.String("op", be.Op), slog.String("kind", be.Kind.Error()), slog.String("cause", be.Cause))
+	} else if errors.Is(err, transfer.ErrWorkerPanic) {
+		attrs = append(attrs, slog.String("cause", "panic"))
 	} else {
 		attrs = append(attrs, slog.String("err_type", fmt.Sprintf("%T", err)))
 	}
-	s.log.LogAttrs(r.Context(), slog.LevelError, "request failed", attrs...)
+	s.log.LogAttrs(r.Context(), slog.LevelError, "request failed", append(attrs, more...)...)
 }
 
 // notModified answers a 304 when err is one, with the ETag the backend gave.
@@ -348,22 +390,22 @@ func notModified(w http.ResponseWriter, err error) bool {
 	return true
 }
 
-// accessHeaders reads the Rumbu-Visibility and Rumbu-Classification request
+// accessHeaders reads the Rumbufs-Visibility and Rumbufs-Classification request
 // headers into a WriteRequest. It answers 400 for an invalid or repeated one.
 func accessHeaders(w http.ResponseWriter, r *http.Request) (access.WriteRequest, bool) {
 	var req access.WriteRequest
-	if v := r.Header.Values("Rumbu-Visibility"); len(v) > 0 {
+	if v := r.Header.Values("Rumbufs-Visibility"); len(v) > 0 {
 		vis, ok := backend.LookupVisibility(v[0])
 		if !ok || len(v) > 1 {
-			writeProblem(w, r, CodeInvalidRequest, "The Rumbu-Visibility header is not a valid visibility.")
+			writeProblem(w, r, CodeInvalidRequest, "The Rumbufs-Visibility header is not a valid visibility.")
 			return req, false
 		}
 		req.Visibility, req.VisibilitySet = vis, true
 	}
-	if v := r.Header.Values("Rumbu-Classification"); len(v) > 0 {
+	if v := r.Header.Values("Rumbufs-Classification"); len(v) > 0 {
 		class, ok := backend.LookupClass(v[0])
 		if !ok || len(v) > 1 {
-			writeProblem(w, r, CodeInvalidRequest, "The Rumbu-Classification header is not a valid classification.")
+			writeProblem(w, r, CodeInvalidRequest, "The Rumbufs-Classification header is not a valid classification.")
 			return req, false
 		}
 		req.Class = class
@@ -391,6 +433,7 @@ func (s *server) putObject(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := s.transfer.Put(r.Context(), o.be, o.pol, o.k, r.Body, size, contentType, req, http.NewResponseController(w))
 	if err != nil {
+		o.objectID, o.seen.Class, o.seen.Visibility = res.Meta.ID, res.Class, res.Visibility
 		s.fail(w, r, o, audit.EventObjectWrite, err)
 		return
 	}
@@ -449,8 +492,7 @@ func (s *server) getObject(w http.ResponseWriter, r *http.Request) {
 	br, res := transfer.ParseRange(r.Header.Get("Range"))
 	switch res {
 	case transfer.RangeUnsatisfiable:
-		s.rangeNotSatisfiable(w, r, o)
-		return
+		rr.Unsatisfiable = true
 	case transfer.RangeOK:
 		rr.Range, rr.RangeSet = br, true
 	case transfer.RangeNone:
@@ -461,7 +503,7 @@ func (s *server) getObject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if errors.Is(err, backend.ErrRangeNotSatisfiable) {
-			s.rangeNotSatisfiable(w, r, o)
+			s.rangeNotSatisfiable(w, r, o, err)
 			return
 		}
 		s.fail(w, r, o, audit.EventObjectRead, err)
@@ -470,7 +512,29 @@ func (s *server) getObject(w http.ResponseWriter, r *http.Request) {
 	defer func() { _ = obj.Body.Close() }()
 
 	eff, id := objectHeaders(w, o.pol, o.k, obj.Info)
-	class := eff.Class
+	failed := s.sendObject(w, r, obj)
+
+	// Bytes have left the proxy, so a classified read is audited even if the
+	// client dropped part-way. A read of class none is audited only when the
+	// backend failed mid-stream.
+	if eff.Class == backend.ClassNone && !failed {
+		return
+	}
+	rec := s.objRecord(r, o, audit.EventObjectRead, audit.OutcomeAllow, "")
+	rec.ObjectID, rec.Class, rec.Visibility = id, eff.Class.String(), eff.Visibility.String()
+	if failed {
+		rec.Outcome, rec.Reason = audit.OutcomeError, string(CodeBackendUnavailable)
+	}
+	s.audit.Emit(rec)
+}
+
+// errShortObject is an object body that ended before the size the store gave.
+var errShortObject = &backend.Error{Op: "Get", Kind: backend.ErrUnavailable, Cause: "the object ended early"}
+
+// sendObject writes the status, the length headers and the body of a 200 or a
+// 206; the caller has set the other headers. It reports whether the backend
+// failed mid-stream. A client that left is marked gone and is not a failure.
+func (s *server) sendObject(w http.ResponseWriter, r *http.Request, obj *backend.Object) (failed bool) {
 	h := w.Header()
 	status, length := http.StatusOK, obj.Info.Size
 	if cr := obj.Range; cr != nil {
@@ -483,37 +547,38 @@ func (s *server) getObject(w http.ResponseWriter, r *http.Request) {
 	// cut off after WriteIdle however large the object is (C7).
 	rc := http.NewResponseController(w)
 	src := &trackReader{r: obj.Body}
-	_, copyErr := io.Copy(idleWriter{w: w, rc: rc, idle: s.timeouts.WriteIdle}, src)
+	n, err := io.Copy(idleWriter{w: w, rc: rc, idle: s.timeouts.WriteIdle}, src)
 	_ = rc.SetWriteDeadline(time.Time{})
-
-	// Bytes have left the proxy, so a classified read is audited even if the
-	// client dropped part-way. A read of class none is audited only when the
-	// backend failed mid-stream. A copy that failed while the backend body
-	// was still readable failed on the client's side (C30).
-	gone := copyErr != nil && (src.err == nil || r.Context().Err() != nil)
-	if gone {
+	// A copy that failed while the backend body was still readable failed on
+	// the client's side (C30).
+	if err != nil && (src.err == nil || r.Context().Err() != nil) {
 		markGone(r)
+		return false
 	}
-	failed := copyErr != nil && !gone
-	if class == backend.ClassNone && !failed {
-		return
+	if err == nil && n != length {
+		err = errShortObject
 	}
-	rec := s.objRecord(r, o, audit.EventObjectRead, audit.OutcomeAllow, "")
-	rec.ObjectID, rec.Class, rec.Visibility = id, class.String(), eff.Visibility.String()
-	if failed {
-		rec.Outcome, rec.Reason = audit.OutcomeError, string(CodeBackendUnavailable)
+	if err != nil {
+		// The status is out, so this line is what tells the operator.
+		s.logFailure(r, CodeBackendUnavailable, err)
 	}
-	s.audit.Emit(rec)
+	return err != nil
 }
 
 // rangeNotSatisfiable answers 416 with Content-Range: bytes */<size>. The size
-// comes from a HEAD; a missing object is a 404 and any other failure is the
-// HEAD's own.
-func (s *server) rangeNotSatisfiable(w http.ResponseWriter, r *http.Request, o *objReq) {
-	size, err := s.transfer.Size(r.Context(), o.be, o.k)
-	if err != nil {
-		s.fail(w, r, o, audit.EventObjectRead, err)
-		return
+// comes from the refusal or a HEAD; a missing object is a 404 and any other
+// failure is the HEAD's own.
+func (s *server) rangeNotSatisfiable(w http.ResponseWriter, r *http.Request, o *objReq, refusal error) {
+	var size int64
+	var known *transfer.RangeError
+	if errors.As(refusal, &known) {
+		size = known.Size
+	} else {
+		var err error
+		if size, err = s.transfer.Size(r.Context(), o.be, o.k); err != nil {
+			s.fail(w, r, o, audit.EventObjectRead, err)
+			return
+		}
 	}
 	w.Header().Set("Content-Range", "bytes */"+strconv.FormatInt(size, 10))
 	writeProblem(w, r, CodeRangeNotSatisfiable, "The range cannot be satisfied.")

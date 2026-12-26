@@ -100,7 +100,7 @@ func bodyErr(err error) error {
 		return err
 	case isTimeout(err):
 		return ErrClientTimeout
-	case isGone(err):
+	case IsGone(err):
 		return ErrClientGone
 	}
 	return nil

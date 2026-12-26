@@ -1,7 +1,7 @@
 // Package audit writes zero-PII audit records as one JSON line each (ADR 0016).
 package audit
 
-// Events (closed set; alpha.1 subset).
+// Events (closed set; ADR 0016 section 4).
 const (
 	EventObjectRead   = "object.read"
 	EventObjectWrite  = "object.write"
@@ -9,6 +9,11 @@ const (
 	EventObjectCopy   = "object.copy"
 	EventObjectMove   = "object.move"
 	EventAccessChange = "access.change"
+	EventURLMint      = "url.mint"
+	EventURLRedeem    = "url.redeem"
+	EventTokenMint    = "token.mint"
+	EventIntakeUpload = "intake.upload"
+	EventUploadAbort  = "upload.abort"
 	EventAuthFail     = "auth.fail"
 	EventPolicyDeny   = "policy.deny"
 	EventConfigLoad   = "config.load"
@@ -44,4 +49,6 @@ type Record struct {
 	RequestID  string `json:"request_id,omitempty"`
 	Replica    string `json:"replica"`
 	ClientIP   string `json:"client_ip,omitempty"`
+	// TokenID is the actor id that every use of a minted link or token has.
+	TokenID string `json:"token_id,omitempty"`
 }

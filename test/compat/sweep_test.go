@@ -4,35 +4,44 @@ package compat
 
 import (
 	"context"
+	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
 	"github.com/oluwatobiiloba/rumbu/internal/key"
 )
 
-// sweepPrefix returns RUMBU_COMPAT_RUN_PREFIX after the safety checks: it must
-// start with rp/ and end with /, so a sweep can never reach outside one run.
+var runPrefix = regexp.MustCompile(`^rp/[A-Za-z0-9][A-Za-z0-9_-]*/$`)
+
+// validRunPrefix reports whether p names one run: it starts with rp/, ends with
+// / and has a name in between.
+func validRunPrefix(p string) bool { return runPrefix.MatchString(p) }
+
+// sweepPrefix returns RUMBUFS_COMPAT_RUN_PREFIX after the safety checks, so a
+// sweep can never reach outside one run.
 func sweepPrefix(t *testing.T) string {
 	t.Helper()
-	p := os.Getenv("RUMBU_COMPAT_RUN_PREFIX")
-	if p == "" || !strings.HasPrefix(p, "rp/") || !strings.HasSuffix(p, "/") || p == "rp/" {
-		t.Fatal("RUMBU_COMPAT_RUN_PREFIX must be rp/<run>/ for a sweep; refusing to list or delete")
+	p := os.Getenv("RUMBUFS_COMPAT_RUN_PREFIX")
+	if !validRunPrefix(p) {
+		t.Fatal("RUMBUFS_COMPAT_RUN_PREFIX must be rp/<run>/ for a sweep; refusing to list or delete")
 	}
 	return p
 }
 
-// TestSweepRunPrefix deletes everything under RUMBU_COMPAT_RUN_PREFIX on each
+// TestSweepRunPrefix deletes everything under RUMBUFS_COMPAT_RUN_PREFIX on each
 // target, then lists again and fails if anything remains. It runs only with
-// RUMBU_COMPAT_SWEEP=1 and logs counts, never keys.
+// RUMBUFS_COMPAT_SWEEP=1 and logs counts, never keys.
 func TestSweepRunPrefix(t *testing.T) {
-	if os.Getenv("RUMBU_COMPAT_SWEEP") != "1" {
-		t.Skip("RUMBU_COMPAT_SWEEP is not 1")
+	if os.Getenv("RUMBUFS_COMPAT_SWEEP") != "1" {
+		t.Skip("RUMBUFS_COMPAT_SWEEP is not 1")
 	}
 	prefix := sweepPrefix(t) // before any call
 	pfx, err := key.ParsePrefix(prefix)
@@ -66,21 +75,28 @@ func TestSweepRunPrefix(t *testing.T) {
 			}
 			// Abort the open multipart uploads under the run prefix first.
 			type upload struct{ key, id string }
+			decode := func(s *string) string {
+				raw, err := url.QueryUnescape(aws.ToString(s))
+				if err != nil {
+					t.Fatal("the store listed a name that cannot be decoded")
+				}
+				return raw
+			}
 			listUploads := func() []upload {
 				var ups []upload
 				var keyMarker, idMarker *string
 				for {
-					out, err := sdk.ListMultipartUploads(ctx, &s3.ListMultipartUploadsInput{Bucket: bucket, Prefix: aws.String(prefix), KeyMarker: keyMarker, UploadIdMarker: idMarker})
+					out, err := sdk.ListMultipartUploads(ctx, &s3.ListMultipartUploadsInput{Bucket: bucket, Prefix: aws.String(prefix), KeyMarker: keyMarker, UploadIdMarker: idMarker, EncodingType: types.EncodingTypeUrl})
 					if err != nil {
 						t.Fatalf("list uploads failed (%T)", err)
 					}
 					for _, u := range out.Uploads {
-						ups = append(ups, upload{aws.ToString(u.Key), aws.ToString(u.UploadId)})
+						ups = append(ups, upload{decode(u.Key), aws.ToString(u.UploadId)})
 					}
 					if !aws.ToBool(out.IsTruncated) {
 						return ups
 					}
-					keyMarker, idMarker = out.NextKeyMarker, out.NextUploadIdMarker
+					keyMarker, idMarker = aws.String(decode(out.NextKeyMarker)), out.NextUploadIdMarker
 				}
 			}
 			ups := listUploads()

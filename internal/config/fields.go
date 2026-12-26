@@ -18,9 +18,10 @@ import (
 	"github.com/oluwatobiiloba/rumbu/internal/auth"
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
 	"github.com/oluwatobiiloba/rumbu/internal/key"
+	"github.com/oluwatobiiloba/rumbu/internal/token"
 )
 
-// field is one settable config variable. tmpl is the name without the RUMBU_
+// field is one settable config variable. tmpl is the name without the RUMBUFS_
 // prefix, with <NAME> standing for a store or API key name. Levels are
 // joined by "__"; field names use single underscores only.
 type field struct {
@@ -77,6 +78,10 @@ func capabilityFields() []*field {
 	return out
 }
 
+// minSweepAge is above the 24 hours a token may live, with an hour for clocks
+// that differ.
+const minSweepAge = 25 * time.Hour
+
 func setPositiveDuration(dst *time.Duration, v string) error {
 	d, err := time.ParseDuration(v)
 	if err != nil || d <= 0 {
@@ -89,6 +94,27 @@ func setPositiveDuration(dst *time.Duration, v string) error {
 func timeout(name string, dst func(*Timeouts) *time.Duration) *field {
 	return scalar("SERVER__TIMEOUTS__"+name, func(l *loader, _, v string) error {
 		return setPositiveDuration(dst(&l.cfg.Server.Timeouts), v)
+	})
+}
+
+// setLowered sets a duration of at least one second that may only be lowered
+// from its default (ADR 0012 section 5).
+func setLowered(dst *time.Duration, limit time.Duration, v string) error {
+	d, err := time.ParseDuration(v)
+	if err != nil || d < time.Second {
+		return fmt.Errorf("must be a duration of at least 1s, such as 10m, got %q", v)
+	}
+	if d > limit {
+		return fmt.Errorf("can only be lowered; the maximum is %s, got %q", limit, v)
+	}
+	*dst = d
+	return nil
+}
+
+func ttlCap(name string, dst func(*token.Caps) *time.Duration) *field {
+	return scalar("TOKENS__TTL_CAP__"+name, func(l *loader, _, v string) error {
+		def := token.DefaultCaps()
+		return setLowered(dst(&l.cfg.Tokens.Caps), *dst(&def), v)
 	})
 }
 
@@ -124,18 +150,44 @@ var baseFields = []*field{
 		l.cfg.Server.ClientIPHeader = v
 		return nil
 	}),
-	scalar("PUBLIC__RATE_LIMIT__PER_SECOND", func(l *loader, _, v string) error {
-		f, err := strconv.ParseFloat(v, 64)
-		if err != nil || !(f > 0) || math.IsInf(f, 0) {
-			return fmt.Errorf("must be a decimal above 0, got %q", v)
-		}
-		l.cfg.Public.RateLimit.PerSecond = f
-		return nil
-	}),
+	scalar("PUBLIC__RATE_LIMIT__PER_SECOND", func(l *loader, _, v string) error { return setRate(&l.cfg.Public.RateLimit.PerSecond, v) }),
 	scalar("PUBLIC__RATE_LIMIT__BURST", func(l *loader, _, v string) error { return setInt(&l.cfg.Public.RateLimit.Burst, v) }),
 	scalar("PUBLIC__RATE_LIMIT__CLIENTS", func(l *loader, _, v string) error { return setInt(&l.cfg.Public.RateLimit.Clients, v) }),
 	scalar("PUBLIC__NEGATIVE_CACHE__TTL", func(l *loader, _, v string) error { return setDuration(&l.cfg.Public.NegativeTTL, v) }),
 	scalar("PUBLIC__NEGATIVE_CACHE__ENTRIES", func(l *loader, _, v string) error { return setInt(&l.cfg.Public.NegativeEntries, v) }),
+	ttlCap("NONE", func(c *token.Caps) *time.Duration { return &c.None }),
+	ttlCap("INTERNAL", func(c *token.Caps) *time.Duration { return &c.Internal }),
+	ttlCap("PII", func(c *token.Caps) *time.Duration { return &c.PII }),
+	ttlCap("SENSITIVE", func(c *token.Caps) *time.Duration { return &c.Sensitive }),
+	scalar("TOKENS__INTAKE_DEFAULT_TTL", func(l *loader, _, v string) error {
+		return setLowered(&l.cfg.Tokens.IntakeDefaultTTL, token.DefaultTTL, v)
+	}),
+	scalar("TOKENS__RATE_LIMIT__PER_SECOND", func(l *loader, _, v string) error { return setRate(&l.cfg.Tokens.RateLimit.PerSecond, v) }),
+	scalar("TOKENS__RATE_LIMIT__BURST", func(l *loader, _, v string) error { return setInt(&l.cfg.Tokens.RateLimit.Burst, v) }),
+	scalar("TOKENS__RATE_LIMIT__CLIENTS", func(l *loader, _, v string) error { return setInt(&l.cfg.Tokens.RateLimit.Clients, v) }),
+	scalar("TOKENS__UPLOAD_RATE_LIMIT__PER_SECOND", func(l *loader, _, v string) error {
+		return setRate(&l.cfg.Tokens.UploadRateLimit.PerSecond, v)
+	}),
+	scalar("TOKENS__UPLOAD_RATE_LIMIT__BURST", func(l *loader, _, v string) error { return setInt(&l.cfg.Tokens.UploadRateLimit.Burst, v) }),
+	scalar("TOKENS__UPLOAD_RATE_LIMIT__TOKENS", func(l *loader, _, v string) error { return setInt(&l.cfg.Tokens.UploadRateLimit.Clients, v) }),
+	list("TOKENS__CORS_ORIGINS", true, func(l *loader, _ string, vals []string) error {
+		if len(vals) == 0 {
+			return errors.New("must list at least one origin, or be *")
+		}
+		var out []string
+		for i, v := range vals {
+			v = strings.TrimSpace(v)
+			if v == "*" && len(vals) > 1 {
+				return errors.New("* must be the only value")
+			}
+			if v != "*" && !isOrigin(v) {
+				return fmt.Errorf("element %d is not an origin as a browser sends it, such as https://app.example.com: lower case, no path, no trailing slash and no default port", i+1)
+			}
+			out = append(out, v)
+		}
+		l.cfg.Tokens.CORSOrigins = out
+		return nil
+	}),
 	timeout("LIST", func(t *Timeouts) *time.Duration { return &t.List }),
 	timeout("OBJECT", func(t *Timeouts) *time.Duration { return &t.Object }),
 	timeout("COPY", func(t *Timeouts) *time.Duration { return &t.Copy }),
@@ -162,6 +214,18 @@ var baseFields = []*field{
 	scalar("TRANSFER__MAX_CONCURRENT_UPLOADS", func(l *loader, _, v string) error { return setInt(&l.cfg.Transfer.MaxConcurrentUploads, v) }),
 	scalar("TRANSFER__PART_READ_TIMEOUT", func(l *loader, _, v string) error { return setDuration(&l.cfg.Transfer.PartReadTimeout, v) }),
 
+	scalar("SWEEPER__MAX_AGE", func(l *loader, _, v string) error {
+		d, err := time.ParseDuration(v)
+		if err != nil || d < minSweepAge {
+			return fmt.Errorf("must be a duration of at least %s, such as 48h, got %q", minSweepAge, v)
+		}
+		l.cfg.Sweeper.MaxAge = d
+		return nil
+	}),
+	scalar("SWEEPER__INTERVAL", func(l *loader, _, v string) error { return setPositiveDuration(&l.cfg.Sweeper.Interval, v) }),
+	scalar("STORES__<NAME>__SWEEP_MULTIPART", func(l *loader, n, v string) error {
+		return setBool(&l.store(n, "SWEEP_MULTIPART").SweepMultipart, v)
+	}),
 	scalar("STORES__<NAME>__PRESET", func(l *loader, n, v string) error {
 		if _, ok := backend.Preset(v); !ok {
 			return fmt.Errorf("must be one of %s, got %q", strings.Join(backend.PresetNames(), ", "), v)
@@ -194,6 +258,16 @@ var baseFields = []*field{
 		}
 		l.store(n, "ENDPOINT").Endpoint = v
 		return nil
+	}),
+	scalar("STORES__<NAME>__PRESIGN_ENDPOINT", func(l *loader, n, v string) error {
+		if err := checkEndpoint(v); err != nil {
+			return err
+		}
+		l.store(n, "PRESIGN_ENDPOINT").PresignEndpoint = v
+		return nil
+	}),
+	scalar("STORES__<NAME>__ALLOW_REUSABLE_UPLOAD_URLS", func(l *loader, n, v string) error {
+		return setBool(&l.store(n, "ALLOW_REUSABLE_UPLOAD_URLS").ReusableUploadURLs, v)
 	}),
 	scalar("STORES__<NAME>__REGION", func(l *loader, n, v string) error {
 		if v == "" {
@@ -229,7 +303,7 @@ var baseFields = []*field{
 
 	scalar("API_KEYS__<NAME>__HASH", func(l *loader, n, v string) error {
 		if strings.HasPrefix(v, "rmb_") {
-			return errors.New("store the hash from `rumbu apikey new`, not the key")
+			return errors.New("store the hash from `rumbufs apikey new`, not the key")
 		}
 		id, hash, err := auth.ParseStored(v)
 		if err != nil {
@@ -274,8 +348,8 @@ var baseFields = []*field{
 				return fmt.Errorf("element %d is empty", i+1)
 			case p == "*":
 				return errors.New("* must be the only value")
-			case strings.HasPrefix(p, ".rumbu/") || strings.HasPrefix(".rumbu/", p):
-				return fmt.Errorf("element %d is under the reserved .rumbu/ prefix", i+1)
+			case strings.HasPrefix(p, ".rumbufs/") || strings.HasPrefix(".rumbufs/", p):
+				return fmt.Errorf("element %d is under the reserved .rumbufs/ prefix", i+1)
 			}
 			if _, err := key.ParsePrefix(p); err != nil {
 				return fmt.Errorf("element %d is not a valid prefix: %w", i+1, err)
@@ -344,6 +418,15 @@ func setInt(dst *int, v string) error {
 	return nil
 }
 
+func setRate(dst *float64, v string) error {
+	f, err := strconv.ParseFloat(v, 64)
+	if err != nil || !(f > 0) || math.IsInf(f, 0) {
+		return fmt.Errorf("must be a decimal above 0, got %q", v)
+	}
+	*dst = f
+	return nil
+}
+
 func setDuration(dst *time.Duration, v string) error {
 	d, err := time.ParseDuration(v)
 	if err != nil || d < 0 {
@@ -371,6 +454,9 @@ func setLevel(dst *slog.Level, v string) error {
 
 func setAddr(dst *string, v string) error {
 	_, port, err := net.SplitHostPort(v)
+	if err == nil && port != "" {
+		_, err = net.LookupPort("tcp", port) // else k1:<signing key> is an address
+	}
 	if err != nil || port == "" {
 		return fmt.Errorf("must be host:port, got %q", v)
 	}
@@ -394,6 +480,24 @@ func checkEndpoint(v string) error {
 		return bad
 	}
 	return nil
+}
+
+// isOrigin reports whether v is an http or https origin in the one form a
+// browser sends (RFC 6454 section 6.1). Any other spelling would never match
+// an Origin header, so it is refused at startup and not ignored.
+func isOrigin(v string) bool {
+	u, err := url.Parse(v)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || v != u.Scheme+"://"+u.Host {
+		return false
+	}
+	host, port := u.Hostname(), u.Port()
+	if strings.HasSuffix(u.Host, ":") || (u.Scheme == "http" && port == "80") || (u.Scheme == "https" && port == "443") {
+		return false
+	}
+	if a, err := netip.ParseAddr(host); err == nil {
+		return a.String() == host
+	}
+	return host != "" && strings.Trim(host, "abcdefghijklmnopqrstuvwxyz0123456789-.") == ""
 }
 
 func setHMAC(dst *Secret, v string) error {

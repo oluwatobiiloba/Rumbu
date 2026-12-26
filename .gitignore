@@ -1,4 +1,4 @@
-/rumbu
+/rumbufs
 /dist/
 *.test
 *.out
@@ -13,3 +13,5 @@ node_modules/
 api/ts-check/schema.gen.d.ts
 test/gate/out/
 test/compat/out/
+test/browser/.cache/
+test/docsite/.cache/

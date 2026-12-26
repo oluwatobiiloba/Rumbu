@@ -196,8 +196,8 @@ func validateRule(n int, r Rule) error {
 	if r.Class > backend.ClassSensitive {
 		return bad("classification", "unknown value")
 	}
-	if r.SignedURLMaxTTL < 0 {
-		return bad("signed_url_max_ttl", "must not be negative")
+	if r.SignedURLMaxTTL != 0 && r.SignedURLMaxTTL < time.Second {
+		return bad("signed_url_max_ttl", "must be at least 1s")
 	}
 	if r.PublicCacheTTL != nil && (*r.PublicCacheTTL < 0 || *r.PublicCacheTTL > maxPublicCacheTTL) {
 		return bad("public_cache_ttl", "must be between 0 and 1h")
@@ -210,7 +210,7 @@ func validateRule(n int, r Rule) error {
 			return bad("allowed_types", "must not be empty")
 		}
 		for _, t := range r.AllowedTypes {
-			if !validType(t) {
+			if !ValidType(t) {
 				return bad("allowed_types", "entries must be lowercase type/subtype or type/*, without parameters")
 			}
 		}
@@ -230,7 +230,9 @@ func tokenChar(c byte) bool {
 	return strings.IndexByte("!#$&-^_.+", c) >= 0
 }
 
-func validType(s string) bool {
+// ValidType reports whether s can stand in a list of allowed types: lowercase
+// type/subtype or type/*, without parameters.
+func ValidType(s string) bool {
 	typ, sub, ok := strings.Cut(s, "/")
 	if !ok || typ == "" || sub == "" || typ == "*" {
 		return false
@@ -311,22 +313,26 @@ type Eval struct {
 // type, compared as the media type without parameters, lowercased. With no
 // list at all everything is allowed.
 func (e Eval) TypeAllowed(contentType string) bool {
-	ct, _, _ := strings.Cut(contentType, ";")
-	ct = strings.ToLower(strings.TrimSpace(ct))
-	typ, _, _ := strings.Cut(ct, "/")
 	for _, l := range e.AllowedTypes {
-		found := false
-		for _, t := range l.Types {
-			if t == ct || (strings.HasSuffix(t, "/*") && strings.TrimSuffix(t, "*") == typ+"/") {
-				found = true
-				break
-			}
-		}
-		if !found {
+		if !TypeIn(l.Types, contentType) {
 			return false
 		}
 	}
 	return true
+}
+
+// TypeIn reports whether one list of allowed types covers contentType, whose
+// parameters are ignored. A type/* is covered only by the same type/*.
+func TypeIn(types []string, contentType string) bool {
+	ct, _, _ := strings.Cut(contentType, ";")
+	ct = strings.ToLower(strings.TrimSpace(ct))
+	typ, _, _ := strings.Cut(ct, "/")
+	for _, t := range types {
+		if t == ct || (strings.HasSuffix(t, "/*") && strings.TrimSuffix(t, "*") == typ+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 // ceiling folds a value into s; stricter reports whether v beats s.Value.

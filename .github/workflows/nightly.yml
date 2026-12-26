@@ -9,21 +9,35 @@ permissions:
 
 jobs:
   fuzz:
+    name: ${{ matrix.fuzz }}
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 20
+    strategy:
+      # One failure must not hide the others.
+      fail-fast: false
+      matrix:
+        # archtest.TestNightlyFuzzesAll compares this list with the code.
+        include:
+          - {pkg: ./internal/key, fuzz: FuzzParse}
+          - {pkg: ./internal/transfer, fuzz: FuzzParseRange}
+          - {pkg: ./internal/transfer, fuzz: FuzzResolve}
+          - {pkg: ./internal/token, fuzz: FuzzVerify}
+          - {pkg: ./internal/access, fuzz: FuzzOverlap}
+          - {pkg: ./internal/listing, fuzz: FuzzDecodeCursor}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
-      - name: Fuzz key.Parse
-        run: go test ./internal/key -run '^$' -fuzz '^FuzzParse$' -fuzztime 10m
-      - name: Fuzz transfer.ParseRange
-        run: go test ./internal/transfer -run '^$' -fuzz '^FuzzParseRange$' -fuzztime 10m
+      - name: Fuzz for ten minutes
+        env:
+          PKG: ${{ matrix.pkg }}
+          FUZZ: ${{ matrix.fuzz }}
+        run: go test "$PKG" -run '^$' -fuzz "^$FUZZ\$" -fuzztime 10m
       - name: Upload failing corpus
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: fuzz-failures
+          name: fuzz-failures-${{ matrix.fuzz }}
           path: internal/*/testdata/fuzz
           if-no-files-found: warn

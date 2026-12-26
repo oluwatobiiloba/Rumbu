@@ -43,9 +43,10 @@ type part struct {
 }
 
 type upload struct {
-	key   string
-	opts  backend.PutOptions
-	parts map[int32]part
+	key       string
+	opts      backend.PutOptions
+	parts     map[int32]part
+	initiated time.Time
 }
 
 // Fake is an in-memory backend. It is safe for concurrent use.
@@ -66,13 +67,16 @@ type Fake struct {
 	ignorePutCond bool
 	running       map[string]int
 	peak          map[string]int
+
+	base           string // where Serve listens
+	acceptTampered bool
 }
 
 var _ backend.Backend = (*Fake)(nil)
 
 // New returns an empty fake with every capability flag true.
 func New() *Fake {
-	return NewWithCaps(backend.Capabilities{ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true, ConditionalPut: true})
+	return NewWithCaps(backend.Capabilities{ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true, ConditionalPut: true, Presign: true})
 }
 
 // NewWithCaps returns an empty fake that reports caps. The fake behaves the
@@ -132,6 +136,15 @@ func (f *Fake) Calls() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.calls)
+}
+
+// AgeUploads makes every open upload look d older.
+func (f *Fake) AgeUploads(d time.Duration) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, u := range f.uploads {
+		u.initiated = u.initiated.Add(-d)
+	}
 }
 
 // OpenUploads counts multipart uploads that are neither completed nor aborted.
@@ -385,7 +398,7 @@ func (f *Fake) Put(ctx context.Context, k key.Key, body io.ReadSeeker, size int6
 	obj := newObject(data, quote(sum[:]), o)
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err := f.checkWrite("Put", k, o.Cond); err != nil {
+	if err := f.checkWrite("Put", k.Raw(), o.Cond); err != nil {
 		return backend.ObjectInfo{}, err
 	}
 	f.objects[k.Raw()] = obj
@@ -394,11 +407,11 @@ func (f *Fake) Put(ctx context.Context, k key.Key, body io.ReadSeeker, size int6
 
 // checkWrite evaluates a write condition against the stored object. The caller
 // holds f.mu. A fake told to ignore conditions accepts every write.
-func (f *Fake) checkWrite(op string, k key.Key, c backend.WriteCondition) error {
+func (f *Fake) checkWrite(op, raw string, c backend.WriteCondition) error {
 	if c.IsZero() || f.ignorePutCond {
 		return nil
 	}
-	o, ok := f.objects[k.Raw()]
+	o, ok := f.objects[raw]
 	if c.IfNoneMatch && ok {
 		return fail(op, backend.ErrPreconditionFailed, "")
 	}
@@ -444,6 +457,8 @@ func (f *Fake) CreateMultipart(ctx context.Context, k key.Key, o backend.PutOpti
 		key:   k.Raw(),
 		opts:  backend.PutOptions{ContentType: o.ContentType, Metadata: maps.Clone(o.Metadata)},
 		parts: map[int32]part{},
+
+		initiated: time.Now().UTC(),
 	}
 	return id, nil
 }
@@ -451,7 +466,7 @@ func (f *Fake) CreateMultipart(ctx context.Context, k key.Key, o backend.PutOpti
 func (f *Fake) openUpload(op, id, k string) (*upload, error) {
 	u, ok := f.uploads[id]
 	if !ok || u.key != k {
-		return nil, fail(op, backend.ErrNotFound, "no such upload")
+		return nil, fail(op, backend.ErrNoSuchUpload, "")
 	}
 	return u, nil
 }
@@ -474,7 +489,7 @@ func (f *Fake) UploadPart(ctx context.Context, k key.Key, uploadID string, n int
 	if err != nil {
 		return "", err
 	}
-	if n < 1 || n > 10000 {
+	if n < 1 || n > backend.MaxParts {
 		return "", fail("UploadPart", backend.ErrBackend, "part number out of range")
 	}
 	p := part{data: data, etag: quote(sum[:]), sum: sum}
@@ -509,7 +524,7 @@ func (f *Fake) CompleteMultipart(ctx context.Context, k key.Key, uploadID string
 		data = append(data, p.data...)
 		sums = append(sums, p.sum[:]...)
 	}
-	if err := f.checkWrite("CompleteMultipart", k, cond); err != nil {
+	if err := f.checkWrite("CompleteMultipart", k.Raw(), cond); err != nil {
 		return backend.ObjectInfo{}, err
 	}
 	total := md5Sum(sums)

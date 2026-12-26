@@ -11,8 +11,8 @@ import (
 // HTTP-date is ignored (zero time).
 func ReadConditions(h http.Header) backend.Conditions {
 	c := backend.Conditions{
-		IfMatch:     h.Get("If-Match"),
-		IfNoneMatch: h.Get("If-None-Match"),
+		IfMatch:     etagList(h, "If-Match"),
+		IfNoneMatch: etagList(h, "If-None-Match"),
 	}
 	if t, err := http.ParseTime(h.Get("If-Modified-Since")); err == nil {
 		c.IfModifiedSince = t

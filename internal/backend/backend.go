@@ -1,4 +1,4 @@
-// Package backend defines what Rumbu needs from an object store. Drivers
+// Package backend defines what RumbuFS needs from an object store. Drivers
 // (internal/backend/s3) and the in-memory fake (memfake) implement Backend;
 // the conformance suite in backendtest holds them to the same behaviour.
 package backend
@@ -31,6 +31,26 @@ type Backend interface {
 	// Copy copies src to dst inside the store. It always replaces the
 	// content headers and the metadata with the ones in o (S3 REPLACE).
 	Copy(ctx context.Context, src, dst key.Key, o CopyOptions) (ObjectInfo, error)
+
+	// ListParts returns one page of the parts of an open multipart upload, by
+	// ascending part number. AllParts walks every page.
+	ListParts(ctx context.Context, k key.Key, uploadID string, o ListPartsOptions) (PartPage, error)
+	// ListMultipartUploads returns one page of the open multipart uploads of
+	// the whole bucket, whoever started them.
+	ListMultipartUploads(ctx context.Context, o ListUploadsOptions) (UploadPage, error)
+
+	// PresignGet, PresignPut and PresignPart return a request that a client
+	// without credentials can send to the store until ttl has passed. They
+	// make no call to the store, need Capabilities.Presign, and take a ttl of
+	// whole seconds from MinPresignTTL to MaxPresignTTL. The URL is a secret:
+	// whoever holds it can use it.
+	PresignGet(ctx context.Context, k key.Key, o PresignGetOptions, ttl time.Duration) (PresignedRequest, error)
+	// PresignPut signs the content type, the metadata and the condition of o,
+	// so the store refuses a request that changes, drops or adds one. An empty
+	// ContentType is signed as DefaultContentType. The body size is not
+	// signed: the client chooses it (ADR 0011 section 5).
+	PresignPut(ctx context.Context, k key.Key, o PutOptions, ttl time.Duration) (PresignedRequest, error)
+	PresignPart(ctx context.Context, k key.Key, uploadID string, n int32, ttl time.Duration) (PresignedRequest, error)
 }
 
 // Conditions are the RFC 9110 preconditions. A zero value means absent.
@@ -48,7 +68,7 @@ type GetOptions struct {
 }
 
 // PutOptions describe a write. Metadata uses the logical (lowercase)
-// rumbu-* names; drivers hide the provider encoding.
+// rumbufs-* names; drivers hide the provider encoding.
 type PutOptions struct {
 	ContentType string
 	Metadata    map[string]string

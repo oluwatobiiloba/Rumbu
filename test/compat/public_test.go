@@ -50,11 +50,23 @@ func pubPath(target, k string) string {
 	return "/p/" + target + "/" + strings.Join(segs, "/")
 }
 
-// pub sends one anonymous GET to the public route and checks the answer
-// against the OpenAPI contract.
+// pub sends one anonymous GET to the public route.
 func (e *httpEnv) pub(t *testing.T, k string, hdr map[string]string) apiResp {
 	t.Helper()
-	req, err := http.NewRequest(http.MethodGet, e.srv.base+pubPath(e.target, k), nil)
+	return e.anon(t, http.MethodGet, pubPath(e.target, k), hdr)
+}
+
+// anon sends one request with no API key and checks the answer against the
+// OpenAPI contract. A failure never prints the target, which can hold a token.
+func (e *httpEnv) anon(t *testing.T, method, target string, hdr map[string]string) apiResp {
+	t.Helper()
+	return e.anonBody(t, method, target, hdr, nil)
+}
+
+// anonBody is anon with a request body.
+func (e *httpEnv) anonBody(t *testing.T, method, target string, hdr map[string]string, body []byte) apiResp {
+	t.Helper()
+	req, err := http.NewRequest(method, e.srv.base+target, bytes.NewReader(body))
 	if err != nil {
 		t.Fatalf("request: %v", err)
 	}
@@ -63,18 +75,18 @@ func (e *httpEnv) pub(t *testing.T, k string, hdr map[string]string) apiResp {
 	}
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		t.Fatalf("public GET: transport error")
+		t.Fatalf("anonymous %s: transport error", method)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {
-		t.Fatalf("public GET: reading the response: %v", err)
+		t.Fatalf("anonymous %s: reading the response: %v", method, err)
 	}
-	checkContract(t, http.MethodGet, req.URL.Path, resp, data)
+	checkContract(t, method, req.URL.Path, resp, data)
 	return apiResp{resp.StatusCode, resp.Header, data}
 }
 
-// putWith stores body under k through Rumbu with extra request headers.
+// putWith stores body under k through RumbuFS with extra request headers.
 func (e *httpEnv) putWith(t *testing.T, k, contentType, body string, hdr map[string]string) apiResp {
 	t.Helper()
 	sweep(t, e.target, k)
@@ -138,7 +150,7 @@ func (e *httpEnv) wantPublic404(t *testing.T, what, k string) {
 }
 
 // sdkPut writes body under raw with the SDK, so the object carries exactly the
-// metadata given and nothing Rumbu stamps.
+// metadata given and nothing RumbuFS stamps.
 func (e *httpEnv) sdkPut(t *testing.T, raw, contentType string, meta map[string]string, body string) {
 	t.Helper()
 	sweep(t, e.target, raw)
@@ -249,13 +261,13 @@ func httpPub404(t *testing.T, e *httpEnv) {
 	control := base + "public-control"
 	e.sdkPut(t, objects[1].key, "text/plain", nil, content)
 	e.putWith(t, objects[2].key, "text/plain", content, nil)
-	e.sdkPut(t, objects[3].key, "text/plain", map[string]string{"rumbu-visibility": "Public", "rumbu-v": "1"}, content)
-	e.sdkPut(t, objects[4].key, "text/plain", map[string]string{"rumbu-visibility": "public", "rumbu-classification": "PII", "rumbu-v": "1"}, content)
-	e.sdkPut(t, objects[5].key, "text/plain", map[string]string{"rumbu-visibility": "public", "rumbu-classification": "pii", "rumbu-v": "1"}, content)
-	e.sdkPut(t, objects[6].key, "text/plain", map[string]string{"rumbu-visibility": "public", "rumbu-classification": "sensitive", "rumbu-v": "1"}, content)
+	e.sdkPut(t, objects[3].key, "text/plain", map[string]string{"rumbufs-visibility": "Public", "rumbufs-v": "1"}, content)
+	e.sdkPut(t, objects[4].key, "text/plain", map[string]string{"rumbufs-visibility": "public", "rumbufs-classification": "PII", "rumbufs-v": "1"}, content)
+	e.sdkPut(t, objects[5].key, "text/plain", map[string]string{"rumbufs-visibility": "public", "rumbufs-classification": "pii", "rumbufs-v": "1"}, content)
+	e.sdkPut(t, objects[6].key, "text/plain", map[string]string{"rumbufs-visibility": "public", "rumbufs-classification": "sensitive", "rumbufs-v": "1"}, content)
 	// The positive control: an SDK-planted object that is legally public is
 	// served, so the 404s above are not an artefact of how the objects are planted.
-	e.sdkPut(t, control, "text/plain", map[string]string{"rumbu-visibility": "public", "rumbu-classification": "none", "rumbu-v": "1"}, content)
+	e.sdkPut(t, control, "text/plain", map[string]string{"rumbufs-visibility": "public", "rumbufs-classification": "none", "rumbufs-v": "1"}, content)
 	if g := e.pub(t, control, nil); g.status != http.StatusOK || string(g.body) != content {
 		t.Errorf("the SDK-planted public control: status %d, body match %v, want 200 and its body", g.status, string(g.body) == content)
 	}
@@ -297,7 +309,7 @@ func httpPub404(t *testing.T, e *httpEnv) {
 func httpPubServe(t *testing.T, e *httpEnv) {
 	k := testKey(t, "pubserve-"+newUUID(t))
 	data := payload(2048)
-	r := e.putWith(t, k, "text/plain", string(data), map[string]string{"Rumbu-Visibility": "public"})
+	r := e.putWith(t, k, "text/plain", string(data), map[string]string{"Rumbufs-Visibility": "public"})
 	e.want(t, "public PUT", r, http.StatusCreated)
 
 	g := e.pub(t, k, nil)
@@ -387,13 +399,13 @@ func httpPubPII(t *testing.T, e *httpEnv) {
 
 	// Case 3: an explicit pii object under a caller key cannot be public.
 	kp := base + "explicit-pii"
-	e.want(t, "PUT with class pii", e.putWith(t, kp, "text/plain", "pii", map[string]string{"Rumbu-Classification": "pii"}), http.StatusCreated)
+	e.want(t, "PUT with class pii", e.putWith(t, kp, "text/plain", "pii", map[string]string{"Rumbufs-Classification": "pii"}), http.StatusCreated)
 	e.wantAccess(t, "explicit pii", kp, "private", "pii", "object")
 	e.wantProblem(t, "flip of pii under a caller key", e.patchAccess(t, kp, map[string]string{"visibility": "public"}), http.StatusConflict, "public_pii_needs_opaque_key")
 	e.wantPublic404(t, "after the refused flip", kp)
 	kq := base + "pii-put-public"
 	e.wantProblem(t, "PUT public pii under a caller key",
-		e.putWith(t, kq, "text/plain", "pii", map[string]string{"Rumbu-Classification": "pii", "Rumbu-Visibility": "public"}),
+		e.putWith(t, kq, "text/plain", "pii", map[string]string{"Rumbufs-Classification": "pii", "Rumbufs-Visibility": "public"}),
 		http.StatusConflict, "public_pii_needs_opaque_key")
 	e.wantPublic404(t, "after the refused PUT", kq)
 
@@ -404,7 +416,7 @@ func httpPubPII(t *testing.T, e *httpEnv) {
 		{"SVG", "image/svg+xml", "attachment"},
 	} {
 		r := e.call(t, http.MethodPost, e.objects()+"?prefix="+url.QueryEscape(base+"gen/"),
-			map[string]string{"Content-Type": c.contentType, "Rumbu-Classification": "pii"}, []byte("not really "+c.name))
+			map[string]string{"Content-Type": c.contentType, "Rumbufs-Classification": "pii"}, []byte("not really "+c.name))
 		e.want(t, c.name+" create", r, http.StatusCreated)
 		gen := decode[objectInfo](t, r).Key
 		sweep(t, e.target, gen)
@@ -431,12 +443,12 @@ func httpPubPII(t *testing.T, e *httpEnv) {
 
 	// Case 4: sensitive is never public, on a write or on a flip.
 	ks := base + "sensitive"
-	e.want(t, "PUT with class sensitive", e.putWith(t, ks, "text/plain", "s", map[string]string{"Rumbu-Classification": "sensitive"}), http.StatusCreated)
+	e.want(t, "PUT with class sensitive", e.putWith(t, ks, "text/plain", "s", map[string]string{"Rumbufs-Classification": "sensitive"}), http.StatusCreated)
 	e.wantProblem(t, "flip of sensitive", e.patchAccess(t, ks, map[string]string{"visibility": "public"}), http.StatusConflict, "sensitive_cannot_be_public")
 	e.wantPublic404(t, "sensitive after the refused flip", ks)
 	kt := base + "sensitive-put"
 	e.wantProblem(t, "PUT public sensitive",
-		e.putWith(t, kt, "text/plain", "s", map[string]string{"Rumbu-Classification": "sensitive", "Rumbu-Visibility": "public"}),
+		e.putWith(t, kt, "text/plain", "s", map[string]string{"Rumbufs-Classification": "sensitive", "Rumbufs-Visibility": "public"}),
 		http.StatusConflict, "sensitive_cannot_be_public")
 	e.wantPublic404(t, "sensitive after the refused PUT", kt)
 }
@@ -451,7 +463,7 @@ func httpPubCopy(t *testing.T, e *httpEnv) {
 		t.Helper()
 		var hdr map[string]string
 		if class != "" {
-			hdr = map[string]string{"Rumbu-Classification": class}
+			hdr = map[string]string{"Rumbufs-Classification": class}
 		}
 		e.want(t, "PUT", e.putWith(t, k, "text/plain", "x", hdr), http.StatusCreated)
 	}
@@ -514,17 +526,18 @@ func httpPubCopy(t *testing.T, e *httpEnv) {
 	e.want(t, "GET of the moved source", e.call(t, http.MethodGet, e.objectPath(base+"move-src"), nil, nil), http.StatusNotFound)
 }
 
-// httpZero1 is ADR 0001's zero-rules case 1: no provider-presigned GET exists,
+// httpZero1 is ADR 0001's zero-rules case 1: no provider-presigned GET is given,
 // a private read is audited as class pii, and the key is hashed in the logs.
 func httpZero1(t *testing.T, e *httpEnv) {
 	name := "zero1-" + newUUID(t)
 	k := testKey(t, name)
-	r := e.callRaw(t, http.MethodPost, "/v1/stores/"+e.target+"/presign/get", jsonHdr, e.jsonBody(t, map[string]string{"key": k}))
-	if r.status != http.StatusNotFound {
-		t.Errorf("POST presign/get: status %d, want 404 (the route does not exist)", r.status)
-	}
-
 	e.put(t, k, "text/plain", "private read")
+	r := e.presign(t, "get", map[string]any{"key": k})
+	if hasFlag(e.target, "presign") {
+		e.wantProblem(t, "presign get", r, http.StatusConflict, "presign_not_allowed")
+	} else {
+		e.wantProblem(t, "presign get", r, http.StatusNotImplemented, "capability_not_supported")
+	}
 	e.getBody(t, k)
 	ref := e.srv.logRef(e.target, k)
 	var line map[string]any
@@ -555,44 +568,20 @@ func httpZero1(t *testing.T, e *httpEnv) {
 	}
 }
 
-// callRaw is call without the contract check, for a route the contract lists
-// but this build does not serve.
-func (e *httpEnv) callRaw(t *testing.T, method, target string, hdr map[string]string, body []byte) apiResp {
-	t.Helper()
-	req, err := http.NewRequest(method, e.srv.base+target, bytes.NewReader(body))
-	if err != nil {
-		t.Fatalf("request: %v", err)
-	}
-	req.Header.Set("Authorization", "Bearer "+e.srv.fullKey)
-	for n, v := range hdr {
-		req.Header.Set(n, v)
-	}
-	resp, err := httpClient.Do(req)
-	if err != nil {
-		t.Fatalf("%s: transport error", method)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	data, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatalf("%s: reading the response: %v", method, err)
-	}
-	return apiResp{resp.StatusCode, resp.Header, data}
-}
-
 // httpFlipKeep is ADR 0009 verification 6: a visibility flip on an object
 // written with the SDK keeps the foreign metadata, the six content headers
-// and rumbu-id, rumbu-key and rumbu-v.
+// and rumbufs-id, rumbufs-key and rumbufs-v.
 func httpFlipKeep(t *testing.T, e *httpEnv) {
 	needs(t, e.target, "server_side_copy")
 	k := testKey(t, "flipkeep-"+newUUID(t))
 	sweep(t, e.target, k)
 	id := newV7()
 	meta := map[string]string{
-		"compat-foreign":   "kept-value",
-		"rumbu-id":         id,
-		"rumbu-key":        "generated",
-		"rumbu-v":          "1",
-		"rumbu-visibility": "private",
+		"compat-foreign":     "kept-value",
+		"rumbufs-id":         id,
+		"rumbufs-key":        "generated",
+		"rumbufs-v":          "1",
+		"rumbufs-visibility": "private",
 	}
 	if err := rawPut(opCtx(t), e.sdk, e.bucket, k, fullHeaders, meta, "flip keep"); err != nil {
 		t.Fatalf("SDK put: %v", errKind(err))
@@ -616,7 +605,7 @@ func httpFlipKeep(t *testing.T, e *httpEnv) {
 	if got := backend.Foreign(after.Metadata)["compat-foreign"]; got != "kept-value" {
 		t.Errorf("the foreign metadata was not kept")
 	}
-	for name, want := range map[string]string{"rumbu-id": id, "rumbu-key": "generated", "rumbu-v": "1", "rumbu-visibility": "public"} {
+	for name, want := range map[string]string{"rumbufs-id": id, "rumbufs-key": "generated", "rumbufs-v": "1", "rumbufs-visibility": "public"} {
 		if got := after.Metadata[name]; got != want {
 			t.Errorf("%s after the flip = %q, want %q", name, got, want)
 		}
@@ -630,12 +619,12 @@ func httpListAccess(t *testing.T, e *httpEnv) {
 	needs(t, e.target, "copy_replace_metadata")
 	base := testKey(t, "lacc/"+newUUID(t)+"/")
 	e.put(t, base+"plain", "text/plain", "p")
-	e.want(t, "PUT", e.putWith(t, base+"internal", "text/plain", "i", map[string]string{"Rumbu-Classification": "internal"}), http.StatusCreated)
+	e.want(t, "PUT", e.putWith(t, base+"internal", "text/plain", "i", map[string]string{"Rumbufs-Classification": "internal"}), http.StatusCreated)
 	e.put(t, base+"flipped", "text/plain", "f")
 	e.want(t, "flip", e.patchAccess(t, base+"flipped", map[string]string{"visibility": "public"}), http.StatusOK)
 	e.sdkPut(t, base+"ruled/x", "text/plain", nil, "r")
-	e.sdkPut(t, base+"sdk-public", "text/plain", map[string]string{"rumbu-visibility": "public", "rumbu-v": "1"}, "s")
-	e.sdkPut(t, base+"sdk-wrong-case", "text/plain", map[string]string{"rumbu-visibility": "Public", "rumbu-v": "1"}, "w")
+	e.sdkPut(t, base+"sdk-public", "text/plain", map[string]string{"rumbufs-visibility": "public", "rumbufs-v": "1"}, "s")
+	e.sdkPut(t, base+"sdk-wrong-case", "text/plain", map[string]string{"rumbufs-visibility": "Public", "rumbufs-v": "1"}, "w")
 	want := map[string]accessInfo{
 		base + "plain":          {"private", "pii", "default"},
 		base + "internal":       {"private", "internal", "object"},
@@ -787,18 +776,19 @@ func httpCanary(t *testing.T, e *httpEnv) {
 	add("HEAD", e.call(t, http.MethodHead, obj, nil, nil), false, false)
 	add("GET If-Match", e.call(t, http.MethodGet, obj, map[string]string{"If-Match": `"nope"`}, nil), false, false)
 	add("PUT public pii", e.call(t, http.MethodPut, obj,
-		map[string]string{"Content-Type": "text/plain", "Rumbu-Classification": "pii", "Rumbu-Visibility": "public"}, []byte("x")), false, false)
+		map[string]string{"Content-Type": "text/plain", "Rumbufs-Classification": "pii", "Rumbufs-Visibility": "public"}, []byte("x")), false, false)
 	add("PATCH public pii", e.patchAccess(t, k, map[string]string{"visibility": "public", "classification": "pii"}), false, false)
 	add("access GET", e.call(t, http.MethodGet, e.accessPath(k), nil, nil), false, false)
 	add("GET on an unknown store", e.call(t, http.MethodGet, "/v1/stores/nostore/objects/"+url.PathEscape(k), nil, nil), false, false)
 	add("GET with a bad key", e.callAs(t, "rbk_notakey", http.MethodGet, obj, nil, nil), false, false)
-	add("presign get", e.callRaw(t, http.MethodPost, "/v1/stores/"+e.target+"/presign/get", jsonHdr, e.jsonBody(t, map[string]string{"key": k})), false, false)
+	add("presign get", e.presign(t, "get", map[string]any{"key": k}), false, false)
+	add("presign put", e.presign(t, "put", map[string]any{"key": k}), false, false)
 	add("public GET of a private object", e.pub(t, k, nil), false, false)
 	add("public ranged GET of a private object", e.pub(t, k, map[string]string{"Range": "bytes=0-0"}), false, false)
 	add("list with a bad cursor", e.call(t, http.MethodGet, e.objects()+"?cursor=garbage&prefix="+url.QueryEscape(dir), nil, nil), false, false)
 
 	pr := add("PUT public", e.call(t, http.MethodPut, e.objectPath(kPub),
-		map[string]string{"Content-Type": "text/plain", "Rumbu-Visibility": "public"}, []byte("public canary body")), true, false)
+		map[string]string{"Content-Type": "text/plain", "Rumbufs-Visibility": "public"}, []byte("public canary body")), true, false)
 	e.want(t, "PUT public", pr, http.StatusCreated)
 	pg := add("public GET", e.pub(t, kPub, nil), false, true)
 	if pg.status != http.StatusOK {

@@ -16,7 +16,7 @@ import (
 const (
 	maxKeyBytes = 1024
 	redacted    = "redacted"
-	reserved    = ".rumbu/"
+	reserved    = ".rumbufs/"
 )
 
 // ErrInvalid is wrapped by every error from Parse and ParsePrefix. The
@@ -58,7 +58,7 @@ func ParsePrefix(s string) (Prefix, error) {
 // the response renderer may call it.
 func (p Prefix) Raw() string { return p.s }
 
-// IsReserved reports whether the prefix starts with ".rumbu/".
+// IsReserved reports whether the prefix starts with ".rumbufs/".
 func (p Prefix) IsReserved() bool { return strings.HasPrefix(p.s, reserved) }
 
 // IsEmpty reports whether the prefix is the empty string.
@@ -106,6 +106,9 @@ func validate(s string) error {
 			return invalid("contains a control character")
 		}
 	}
+	if strings.ContainsAny(s, "\ufffe\uffff") { // like most control characters, XML cannot carry them
+		return invalid("contains U+FFFE or U+FFFF")
+	}
 	for seg := range strings.SplitSeq(s, "/") {
 		if seg == "." || seg == ".." {
 			return invalid("contains a dot segment")
@@ -124,7 +127,7 @@ func (k Key) Raw() string { return k.s }
 // IsFolderMarker reports whether the key ends with "/".
 func (k Key) IsFolderMarker() bool { return strings.HasSuffix(k.s, "/") }
 
-// IsReserved reports whether the key starts with ".rumbu/".
+// IsReserved reports whether the key starts with ".rumbufs/".
 func (k Key) IsReserved() bool { return strings.HasPrefix(k.s, reserved) }
 
 // HasPrefix is a byte-prefix test on the raw key, so callers such as auth

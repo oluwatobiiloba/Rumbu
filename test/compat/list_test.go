@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
@@ -227,6 +228,7 @@ func TestListing(t *testing.T) {
 	}{
 		{"LC-WALK", lcWalk}, {"LC-REPLAY", lcReplay}, {"LC-MUT", lcMut}, {"LC-SORTED", lcSorted},
 		{"LC-TOKPREFIX", lcTokPrefix}, {"LC-BADTOKEN", lcBadToken}, {"LC-CTRLKEY", lcCtrlKey},
+		{"LC-URLENC", lcURLEncoding}, {"LC-UPLOADS", lcUploads},
 	}
 	for _, target := range targetList(t) {
 		t.Run(target, func(t *testing.T) {
@@ -382,7 +384,7 @@ func lcSorted(t *testing.T, tr *lcTree) {
 }
 
 // lcTokPrefix records what the store does with a continuation token from one
-// prefix used on another, and asserts that Rumbu's cursor refuses it.
+// prefix used on another, and asserts that RumbuFS's cursor refuses it.
 func lcTokPrefix(t *testing.T, tr *lcTree) {
 	ctx := opCtx(t)
 	a, b := tr.base+"d0/", tr.base+"d1/"
@@ -402,14 +404,14 @@ func lcTokPrefix(t *testing.T, tr *lcTree) {
 	r.Limit = 5
 	first, err := tr.svc.List(ctx, tr.d, r)
 	if err != nil || first.NextCursor == "" {
-		t.Fatalf("first Rumbu page: err=%v cursor=%v", errKind(err), first.NextCursor != "")
+		t.Fatalf("first RumbuFS page: err=%v cursor=%v", errKind(err), first.NextCursor != "")
 	}
 	r = tr.req(t, b, "/")
 	r.Limit, r.Cursor = 5, first.NextCursor
 	if _, err := tr.svc.List(ctx, tr.d, r); !errors.Is(err, listing.ErrCursorInvalid) {
 		t.Errorf("a cursor of one prefix on another: %v, want cursor_invalid", errKind(err))
 	}
-	observe(t, tr.target, "LC-TOKPREFIX", "list_continuation", detail+" rumbu=cursor_invalid")
+	observe(t, tr.target, "LC-TOKPREFIX", "list_continuation", detail+" rumbufs=cursor_invalid")
 }
 
 func mustPrefix(t *testing.T, raw string) key.Prefix {
@@ -426,7 +428,7 @@ func mustPrefix(t *testing.T, raw string) key.Prefix {
 // cut short is cursor_invalid, and a validly signed cursor wrapping a token
 // the store rejects is cursor_invalid or 503, never a page and never a 500.
 // A store that accepts the junk token and serves a page is recorded as
-// store_accepts_junk_token: Rumbu cannot tell, because a signed cursor only
+// store_accepts_junk_token: RumbuFS cannot tell, because a signed cursor only
 // ever holds a token the same store issued.
 func lcBadToken(t *testing.T, tr *lcTree) {
 	ctx := opCtx(t)
@@ -444,7 +446,7 @@ func lcBadToken(t *testing.T, tr *lcTree) {
 	for _, tk := range tokens {
 		out, storeErr := tr.d.List(ctx, backend.ListOptions{Prefix: p, Delimiter: "/", Token: tk.token, MaxKeys: 5})
 
-		// A cursor Rumbu itself signed around the bad store token.
+		// A cursor RumbuFS itself signed around the bad store token.
 		pt, err := json.Marshal(tk.token)
 		if err != nil {
 			t.Fatalf("marshal: %v", err)
@@ -458,7 +460,7 @@ func lcBadToken(t *testing.T, tr *lcTree) {
 		res, err := tr.svc.List(ctx, tr.d, r)
 
 		if storeErr == nil {
-			parts = append(parts, fmt.Sprintf("%s: store_accepts_junk_token entries=%d, rumbu page_of_%d", tk.name, len(out.Objects)+len(out.Prefixes), len(res.Entries)))
+			parts = append(parts, fmt.Sprintf("%s: store_accepts_junk_token entries=%d, rumbufs page_of_%d", tk.name, len(out.Objects)+len(out.Prefixes), len(res.Entries)))
 			continue
 		}
 		answer := ""
@@ -469,83 +471,162 @@ func lcBadToken(t *testing.T, tr *lcTree) {
 			answer = "503"
 		case err != nil:
 			answer = "other:" + errKind(err)
-			t.Errorf("%s token rejected by the store: Rumbu answered %s, want cursor_invalid or 503", tk.name, answer)
+			t.Errorf("%s token rejected by the store: RumbuFS answered %s, want cursor_invalid or 503", tk.name, answer)
 		default:
 			answer = fmt.Sprintf("page_of_%d", len(res.Entries))
-			t.Errorf("%s token rejected by the store: Rumbu served a page, want cursor_invalid or 503", tk.name)
+			t.Errorf("%s token rejected by the store: RumbuFS served a page, want cursor_invalid or 503", tk.name)
 		}
-		parts = append(parts, fmt.Sprintf("%s: store error=%s, rumbu %s", tk.name, errKind(storeErr), answer))
+		parts = append(parts, fmt.Sprintf("%s: store error=%s, rumbufs %s", tk.name, errKind(storeErr), answer))
 	}
 
-	// A cursor that is not Rumbu's own never reaches the store.
+	// A cursor that is not RumbuFS's own never reaches the store.
 	r := tr.req(t, prefix, "/")
 	r.Limit = 5
 	first, err := tr.svc.List(ctx, tr.d, r)
 	if err != nil || first.NextCursor == "" {
-		t.Fatalf("first Rumbu page: err=%v cursor=%v", errKind(err), first.NextCursor != "")
+		t.Fatalf("first RumbuFS page: err=%v cursor=%v", errKind(err), first.NextCursor != "")
 	}
 	for _, bad := range []string{"Zm9v", first.NextCursor[:len(first.NextCursor)/2]} {
 		r.Cursor = bad
 		if res, err := tr.svc.List(ctx, tr.d, r); !errors.Is(err, listing.ErrCursorInvalid) {
-			t.Errorf("a cursor that is not Rumbu's: err=%v entries=%d, want cursor_invalid", errKind(err), len(res.Entries))
+			t.Errorf("a cursor that is not RumbuFS's: err=%v entries=%d, want cursor_invalid", errKind(err), len(res.Entries))
 		}
 	}
 	observe(t, tr.target, "LC-BADTOKEN", "list_continuation", strings.Join(parts, "; ")+"; unsigned or truncated cursors: cursor_invalid")
 }
 
-// lcCtrlKey is C14: keys with control bytes. The store may refuse them, list
-// them, or fail the listing; when it lists them Rumbu must omit them.
+// oddNames are names that an encoded listing must give back unchanged. XML
+// cannot carry 0x1f, U+FFFE and U+FFFF at all.
+var oddNames = []string{"a b", "a+b", "a%20b", "a%2Bb", "x&y=z", "\u00e9", "c\x1fd", "c\x7fd", "c\uffffd", "c\ufffed", "f +/k"}
+
+// unaddressable are the characters in oddNames that RumbuFS refuses (ADR 0008).
+const unaddressable = "\x1f\x7f\ufffe\uffff"
+
+// refused reports whether the store answered with an error status. A store
+// that keeps the name but answers with XML that nobody can read did not refuse.
+func refused(err error) bool {
+	var re *awshttp.ResponseError
+	return errors.As(err, &re) && re.HTTPStatusCode() >= 400
+}
+
+// putOdd writes the odd names under prefix and returns the keys the store took.
+func putOdd(t *testing.T, tr *lcTree, prefix string) []string {
+	t.Helper()
+	sdk, bucket := sdkClient(t, tr.target), aws.String(env(t, tr.target, "BUCKET"))
+	var keys []string
+	for _, n := range oddNames {
+		k := prefix + n
+		sweep(t, tr.target, k)
+		_, err := sdk.PutObject(opCtx(t), &s3.PutObjectInput{Bucket: bucket, Key: aws.String(k), Body: strings.NewReader("x")})
+		switch {
+		case err == nil:
+			keys = append(keys, k)
+		case refused(err) && strings.ContainsAny(n, unaddressable):
+			t.Logf("the store refuses an odd name: %s", errKind(err))
+		default:
+			t.Fatalf("put: %v", errKind(err))
+		}
+	}
+	return keys
+}
+
+// lcCtrlKey: a folder with names that XML cannot carry is listed. RumbuFS leaves
+// out those it cannot address.
 func lcCtrlKey(t *testing.T, tr *lcTree) {
+	prefix := tr.base + "ctl/"
+	var want []string
+	for _, k := range putOdd(t, tr, prefix) {
+		if !strings.ContainsAny(k, unaddressable) {
+			want = append(want, k)
+		}
+	}
+	got, err := tr.walkAll(opCtx(t), tr.req(t, prefix, ""))
+	if err != nil {
+		t.Fatalf("RumbuFS listing: %v", errKind(err))
+	}
+	sameStrings(t, "folder with odd names", sorted(names(got)), sorted(want))
+}
+
+// lcURLEncoding: the driver gives back every name and folder as it was written.
+// A wrong decoding would turn one key into another (ADR 0014 section 5).
+func lcURLEncoding(t *testing.T, tr *lcTree) {
+	prefix := tr.base + "enc +/"
+	var want, got []string
+	for _, k := range putOdd(t, tr, prefix) {
+		want = append(want, strings.TrimSuffix(k, "k"))
+	}
+	p, err := key.ParsePrefix(prefix)
+	if err != nil {
+		t.Fatalf("prefix: %v", err)
+	}
+	for o, page := (backend.ListOptions{Prefix: p, Delimiter: "/", MaxKeys: 3}), 0; ; page++ {
+		out, err := tr.d.List(opCtx(t), o)
+		if err != nil || page == 20 {
+			t.Fatalf("page %d: %v", page, errKind(err))
+		}
+		for _, e := range out.Objects {
+			got = append(got, e.Key)
+		}
+		got = append(got, out.Prefixes...)
+		if !out.Truncated {
+			break
+		}
+		o.Token = out.NextToken
+	}
+	sameStrings(t, "names", sorted(got), sorted(want))
+}
+
+// lcUploads: one open upload with a name that XML cannot carry does not hide the
+// others from the sweeper, whatever the page size.
+func lcUploads(t *testing.T, tr *lcTree) {
 	ctx := opCtx(t)
 	sdk, bucket := sdkClient(t, tr.target), aws.String(env(t, tr.target, "BUCKET"))
-	prefix := tr.base + "ctl/"
-	ok, us, del := prefix+"ok", prefix+"a\x1fb", prefix+"c\x7fd"
-	sweep(t, tr.target, ok, us, del)
-	var written []string
-	var putKinds []string
-	for _, raw := range []string{ok, us, del} {
-		if _, err := sdk.PutObject(ctx, &s3.PutObjectInput{Bucket: bucket, Key: aws.String(raw), Body: strings.NewReader("x")}); err != nil {
-			putKinds = append(putKinds, errKind(err))
+	prefix := tr.base + "up +/"
+	walk := func(size int32) (ups []backend.Upload) {
+		t.Helper()
+		token := ""
+		for range 2000 {
+			page, err := tr.d.ListMultipartUploads(ctx, backend.ListUploadsOptions{Token: token, Max: size})
+			if err != nil {
+				t.Fatalf("list of uploads: %v", errKind(err))
+			}
+			for _, u := range page.Uploads {
+				if strings.HasPrefix(u.Key, prefix) {
+					ups = append(ups, u)
+				}
+			}
+			if !page.Truncated {
+				return ups
+			}
+			token = page.NextToken
+		}
+		t.Fatal("the list of uploads does not end")
+		return nil
+	}
+	var want []string
+	for _, n := range oddNames {
+		_, err := sdk.CreateMultipartUpload(ctx, &s3.CreateMultipartUploadInput{Bucket: bucket, Key: aws.String(prefix + n)})
+		if refused(err) {
+			t.Logf("the store refuses an odd name: %s", errKind(err))
 			continue
 		}
-		written = append(written, raw)
+		want = append(want, prefix+n) // an answer that cannot be read is an open upload too
 	}
-	if !slices.Contains(written, ok) {
-		t.Fatalf("the ordinary key could not be written")
-	}
-	if len(written) < 3 {
-		observe(t, tr.target, "LC-CTRLKEY", "list_continuation", "control-byte put refused: "+strings.Join(putKinds, ","))
-		return
-	}
-
-	rawList, err := sdk.ListObjectsV2(ctx, &s3.ListObjectsV2Input{Bucket: bucket, Prefix: aws.String(prefix)})
-	if err != nil {
-		detail := "ListObjectsV2 fails: " + errKind(err)
-		// The store cannot list them, so Rumbu cannot either; it must not
-		// answer with a page that hides the failure as success.
-		if _, lerr := tr.svc.List(ctx, tr.d, tr.req(t, prefix, "")); lerr == nil {
-			detail += "; rumbu=page"
-		} else {
-			detail += "; rumbu=" + errKind(lerr)
+	var ups []backend.Upload
+	for _, size := range []int32{1, 4, 0} {
+		ups = walk(size)
+		var got []string
+		for _, u := range ups {
+			got = append(got, u.Key)
 		}
-		observe(t, tr.target, "LC-CTRLKEY", "list_continuation", detail)
-		return
+		sameStrings(t, fmt.Sprintf("uploads, page size %d", size), sorted(got), sorted(want))
 	}
-	listed := 0
-	for _, o := range rawList.Contents {
-		if n := aws.ToString(o.Key); strings.ContainsAny(n, "\x1f\x7f") {
-			listed++
+	for _, u := range ups {
+		if _, err := sdk.AbortMultipartUpload(ctx, &s3.AbortMultipartUploadInput{Bucket: bucket, Key: aws.String(u.Key), UploadId: aws.String(u.ID)}); err != nil {
+			t.Errorf("abort: %v", errKind(err))
 		}
 	}
-	got, err := tr.walkAll(ctx, tr.req(t, prefix, ""))
-	if err != nil {
-		t.Fatalf("Rumbu listing: %v", errKind(err))
+	if left := walk(0); len(left) != 0 {
+		t.Errorf("%d uploads left after the aborts", len(left))
 	}
-	for _, e := range got {
-		if strings.ContainsAny(entryName(e), "\x1f\x7f") {
-			t.Errorf("Rumbu listed a key with a control byte")
-		}
-	}
-	observe(t, tr.target, "LC-CTRLKEY", "list_continuation",
-		fmt.Sprintf("ListObjectsV2 lists %d of 2 control-byte keys; rumbu lists %d of 3 keys", listed, len(got)))
 }

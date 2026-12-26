@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -53,16 +54,14 @@ func TestListRequestAndPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]string{"list-type": "2", "prefix": "p/", "delimiter": "/", "continuation-token": "tok1", "max-keys": "3"}
+	want := map[string]string{"list-type": "2", "prefix": "p/", "delimiter": "/", "continuation-token": "tok1", "max-keys": "3", "encoding-type": "url"}
 	for k, v := range want {
 		if q.Get(k) != v {
 			t.Errorf("query %s = %q, want %q", k, q.Get(k), v)
 		}
 	}
-	for _, k := range []string{"start-after", "encoding-type"} {
-		if _, ok := q[k]; ok {
-			t.Errorf("query has %s", k)
-		}
+	if q.Has("start-after") {
+		t.Error("query has start-after")
 	}
 	if len(page.Objects) != 2 || page.Objects[0].Key != "p/a" || page.Objects[0].Size != 5 || page.Objects[0].ETag != `"e1"` ||
 		page.Objects[1].Key != "p/b c" || page.Objects[0].LastModified.IsZero() {
@@ -70,6 +69,37 @@ func TestListRequestAndPage(t *testing.T) {
 	}
 	if len(page.Prefixes) != 1 || page.Prefixes[0] != "p/dir/" || !page.Truncated || page.NextToken != "tok2" {
 		t.Errorf("page = %+v", page)
+	}
+}
+
+// TestListNames: names are decoded when the store says that it encoded them,
+// and only then. "a%2Bb" is itself a name.
+func TestListNames(t *testing.T) {
+	t.Parallel()
+	page := func(encoding, name, folder string) string {
+		return `<ListBucketResult>` + encoding + `<IsTruncated>true</IsTruncated><NextContinuationToken>t+%2B</NextContinuationToken>` +
+			`<Contents><Key>` + name + `</Key></Contents><CommonPrefixes><Prefix>` + folder + `</Prefix></CommonPrefixes></ListBucketResult>`
+	}
+	const encoded = `<EncodingType>url</EncodingType>`
+	for _, tc := range []struct{ encoding, name, folder, wantName, wantFolder string }{
+		{encoded, "p%2Fa+b%20c%2Bd%2520e%1F%7F%EF%BF%BF%FF", "p/d+%2B/", "p/a b c+d%20e\x1f\x7f\uffff\xff", "p/d +/"},
+		{"", "a+b%2Bc", "d+%2B/", "a+b%2Bc", "d+%2B/"},
+	} {
+		var qs []url.Values
+		got, err := xmlServer(t, &qs, page(tc.encoding, tc.name, tc.folder)).List(context.Background(), backend.ListOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got.Objects) != 1 || got.Objects[0].Key != tc.wantName || !slices.Equal(got.Prefixes, []string{tc.wantFolder}) || got.NextToken != "t+%2B" {
+			t.Errorf("page = %+v, want %q and %q", got, tc.wantName, tc.wantFolder)
+		}
+	}
+	for _, tc := range [][2]string{{"secret%zz", "d/"}, {"a", "secret%2/"}} {
+		var qs []url.Values
+		_, err := xmlServer(t, &qs, page(encoded, tc[0], tc[1])).List(context.Background(), backend.ListOptions{})
+		if !errors.Is(err, backend.ErrBackend) || strings.Contains(err.Error(), "secret") {
+			t.Errorf("a name that cannot be decoded: %v, want ErrBackend without the name", err)
+		}
 	}
 }
 
@@ -142,7 +172,7 @@ func TestCopyRequest(t *testing.T) {
 	_, err := d.Copy(context.Background(), mustKey(t, "a b+c%d?e#f"), mustKey(t, "dst/x"), backend.CopyOptions{
 		IfMatch:  `"abc"`,
 		Headers:  backend.ContentHeaders{ContentType: "text/plain", CacheControl: "no-store", Expires: "0"},
-		Metadata: map[string]string{"rumbu-v": "1"},
+		Metadata: map[string]string{"rumbufs-v": "1"},
 		Preserve: map[string]string{"storage-class": "STANDARD_IA", "sse": "aws:kms", "sse-kms-key-id": "kid", "website-redirect": "/r", "junk": "x"},
 	})
 	if err != nil {
@@ -155,7 +185,7 @@ func TestCopyRequest(t *testing.T) {
 		"X-Amz-Metadata-Directive":                    "REPLACE",
 		"Expires":                                     "0",
 		"X-Amz-Copy-Source-If-Match":                  `"abc"`,
-		"X-Amz-Meta-Rumbu-V":                          "1",
+		"X-Amz-Meta-Rumbufs-V":                        "1",
 		"X-Amz-Storage-Class":                         "STANDARD_IA",
 		"Content-Type":                                "text/plain",
 		"Cache-Control":                               "no-store",

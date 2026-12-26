@@ -40,8 +40,8 @@ func TestMetricsExposition(t *testing.T) {
 	if resp.StatusCode != 200 || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/plain") {
 		t.Fatalf("/metrics: %d %q", resp.StatusCode, resp.Header.Get("Content-Type"))
 	}
-	if !strings.Contains(string(body), `rumbu_http_requests_total{method="GET",route="/health",status="200"} 1`) {
-		t.Errorf("rumbu_http_requests_total for /health missing:\n%s", body)
+	if !strings.Contains(string(body), `rumbufs_http_requests_total{method="GET",route="/health",status="200"} 1`) {
+		t.Errorf("rumbufs_http_requests_total for /health missing:\n%s", body)
 	}
 }
 

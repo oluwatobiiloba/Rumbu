@@ -120,7 +120,7 @@ func (s *server) patchObjectAccess(w http.ResponseWriter, r *http.Request) {
 	o.detached = true
 	res, err := s.transfer.SetAccess(ctx, o.be, o.pol, o.k, change)
 	if err != nil {
-		o.objectID = res.Meta.ID // "" when the object was never read: 404.
+		o.objectID, o.seen = res.Meta.ID, res.Eff // empty when the object was never read: 404.
 		s.copyFail(w, r, o, audit.EventAccessChange, err)
 		return
 	}

@@ -1,0 +1,28 @@
+disp attachment
+disp inline
+download cls string
+download disp string
+download exp time.Time
+download iat time.Time
+download key string
+download store string
+header v4.local.
+mode direct
+mode intake
+purpose rumbufs/download/v1
+purpose rumbufs/upload/v1
+upload bound_meta string optional
+upload cls *string optional
+upload exp time.Time
+upload iat time.Time
+upload jti string
+upload key *string optional
+upload max_bytes *int64 optional
+upload mode string
+upload oid string optional
+upload prefix *string optional
+upload size *int64 optional
+upload store string
+upload types []string optional
+upload upload_id string optional
+upload vis *string optional

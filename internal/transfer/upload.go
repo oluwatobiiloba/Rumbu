@@ -7,6 +7,7 @@ package transfer
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"io"
 	"math"
@@ -33,12 +34,12 @@ var (
 	// to 499.
 	ErrClientGone = errors.New("client went away mid-body")
 
-	// errWorkerPanic is what a panic in a part-upload goroutine becomes; the
+	// ErrWorkerPanic is what a panic in a goroutine of a request becomes; the
 	// handler maps it to 500 internal.
-	errWorkerPanic = errors.New("part upload worker panicked")
+	ErrWorkerPanic = errors.New("a worker panicked")
 
 	// ErrWriteConflict means a conditional write lost a race (R159): the
-	// object changed between Rumbu's HEAD and its write. Nothing was stored.
+	// object changed between RumbuFS's HEAD and its write. Nothing was stored.
 	ErrWriteConflict = errors.New("object changed during the write")
 )
 
@@ -65,6 +66,18 @@ type PutResult struct {
 	Meta       backend.Meta
 	Class      backend.Class
 	Visibility backend.Visibility
+	// SHA256 is the hash of the body. Only PutChecked sets it.
+	SHA256 [sha256.Size]byte
+}
+
+// Checks are the limits of one upload on top of the policy's.
+type Checks struct {
+	// MaxBytes is the size limit; 0 means none besides the policy's.
+	MaxBytes int64
+	// Head judges the start of the body: its first 64 KiB, or all of a shorter
+	// one. It runs before the store hears of the upload, and its error ends
+	// the upload and is returned as it is.
+	Head func(head []byte) error
 }
 
 // Service writes objects through a Budget.
@@ -103,8 +116,24 @@ func putBuf(p *sync.Pool, b []byte) { p.Put(&b) }
 // metadata with pol (R42), then streams the body, which may not grow past
 // pol's max_bytes for k (access.ErrAboveMaxBytes aborts the upload): a body that ends inside the first part goes out as one
 // Put, anything longer as a multipart upload with parts of PartSizeFor bytes.
-// rd may be nil, which leaves the body read without a time limit.
+// rd may be nil, which leaves the body read without a time limit. When the rules
+// refuse a write over an object, the result describes that object, for the audit.
 func (s *Service) Put(ctx context.Context, be backend.Backend, pol *access.Policy, k key.Key, body io.Reader, size int64, contentType string, req access.WriteRequest, rd ReadDeadliner) (PutResult, error) {
+	return s.put(ctx, be, pol, k, body, size, contentType, req, rd, Checks{})
+}
+
+// PutChecked is Put under c, and hashes the body.
+func (s *Service) PutChecked(ctx context.Context, be backend.Backend, pol *access.Policy, k key.Key, body io.Reader, size int64, contentType string, req access.WriteRequest, rd ReadDeadliner, c Checks) (PutResult, error) {
+	sum := sha256.New()
+	res, err := s.put(ctx, be, pol, k, io.TeeReader(body, sum), size, contentType, req, rd, c)
+	if err != nil {
+		return PutResult{}, err
+	}
+	sum.Sum(res.SHA256[:0])
+	return res, nil
+}
+
+func (s *Service) put(ctx context.Context, be backend.Backend, pol *access.Policy, k key.Key, body io.Reader, size int64, contentType string, req access.WriteRequest, rd ReadDeadliner, c Checks) (PutResult, error) {
 	partSize, err := PartSizeFor(size, s.l.MaxParts)
 	if err != nil {
 		return PutResult{}, err
@@ -112,9 +141,12 @@ func (s *Service) Put(ctx context.Context, be backend.Backend, pol *access.Polic
 	maxBytes := int64(math.MaxInt64)
 	if mb := pol.Evaluate(k).MaxBytes; mb.Set {
 		maxBytes = mb.Value
-		if size > maxBytes {
-			return PutResult{}, access.ErrAboveMaxBytes
-		}
+	}
+	if c.MaxBytes > 0 {
+		maxBytes = min(maxBytes, c.MaxBytes)
+	}
+	if size > maxBytes {
+		return PutResult{}, access.ErrAboveMaxBytes
 	}
 
 	// A generated key is fresh, so there is nothing to HEAD.
@@ -138,7 +170,11 @@ func (s *Service) Put(ctx context.Context, be backend.Backend, pol *access.Polic
 	}
 	meta, eff, err := pol.DecideWrite(k, existing, req)
 	if err != nil {
-		return PutResult{}, err
+		if existing == nil {
+			return PutResult{}, err
+		}
+		now := pol.Effective(k, *existing)
+		return PutResult{Meta: *existing, Class: now.Class, Visibility: now.Visibility}, err
 	}
 	meta.ID = s.newID()
 	if !be.Capabilities().ConditionalPut || (cond.IfMatch == "" && !cond.IfNoneMatch) {
@@ -151,7 +187,7 @@ func (s *Service) Put(ctx context.Context, be backend.Backend, pol *access.Polic
 
 	u := &upload{
 		s: s, be: be, k: k, body: body, rd: rd,
-		size: size, partSize: partSize, maxBytes: maxBytes,
+		size: size, partSize: partSize, maxBytes: maxBytes, head: c.Head,
 		opts:     backend.PutOptions{ContentType: contentType, Metadata: meta.Encode(), Cond: cond},
 		id:       meta.ID,
 		inflight: make(chan struct{}, partsInFlight),
@@ -178,8 +214,9 @@ type upload struct {
 	size     int64 // -1 when unknown
 	partSize int64
 	maxBytes int64              // the body may not exceed it
+	head     func([]byte) error // judges the first peek; may be nil
 	opts     backend.PutOptions // opts.Cond applies to a single Put only
-	id       string             // the rumbu-id this write stamped
+	id       string             // the rumbufs-id this write stamped
 
 	consumed int64
 	slotHeld bool
@@ -227,7 +264,7 @@ func (u *upload) run(ctx context.Context) (out backend.ObjectInfo, err error) {
 	if ended {
 		defer p.free()
 		out, err = u.be.Put(uctx, u.k, bytes.NewReader(p.data), int64(len(p.data)), u.opts)
-		out, err = u.resolveCond(uctx, u.opts.Cond, out, err)
+		out, err = u.settle(uctx, u.opts.Cond, out, err)
 		return u.verified(uctx, "Put", out, err, int64(len(p.data)))
 	}
 
@@ -281,7 +318,7 @@ loop:
 	}
 	slices.SortFunc(u.parts, func(a, b backend.CompletedPart) int { return int(a.Number) - int(b.Number) })
 	out, err = u.be.CompleteMultipart(uctx, u.k, u.uploadID, u.parts, cond)
-	out, err = u.resolveCond(uctx, cond, out, err)
+	out, err = u.settle(uctx, cond, out, err)
 	out, err = u.verified(uctx, "CompleteMultipart", out, err, u.consumed)
 	if err != nil {
 		return backend.ObjectInfo{}, err
@@ -290,20 +327,19 @@ loop:
 	return out, nil
 }
 
-// resolveCond settles a conditional write the store refused with a failed
-// precondition. The SDK retries writes, so a write that landed but lost its
-// response comes back as a failed precondition on the retry: when the stored
-// rumbu-id is the one this write stamped, the write is ours and succeeded.
-// Any other object means the write lost a race (ErrWriteConflict). A write
-// without a condition passes through unchanged. A write that carried IfMatch
-// and found nothing (S3 may answer NoSuchKey when the key was deleted in the
-// race window) is settled the same way as a failed precondition.
-func (u *upload) resolveCond(ctx context.Context, cond backend.WriteCondition, out backend.ObjectInfo, err error) (backend.ObjectInfo, error) {
-	if err == nil || cond.IsZero() {
-		return out, err
-	}
-	lostRace := errors.Is(err, backend.ErrPreconditionFailed) || (cond.IfMatch != "" && errors.Is(err, backend.ErrNotFound))
-	if !lostRace {
+// settle finds out what became of a write whose error does not say. The SDK
+// retries writes, so one that landed but lost its response fails on the retry:
+// a conditional write with a failed precondition, and a multipart Complete with
+// ErrNoSuchUpload, with or without a condition. When the stored rumbufs-id is the
+// one this write stamped, the write is ours and succeeded. Otherwise a failed
+// precondition means the write lost a race (ErrWriteConflict), and a vanished
+// upload stays the error it is. A write that carried IfMatch and found nothing
+// (S3 may answer NoSuchKey when the key was deleted in the race window) is
+// settled like a failed precondition. Any other result passes unchanged.
+func (u *upload) settle(ctx context.Context, cond backend.WriteCondition, out backend.ObjectInfo, err error) (backend.ObjectInfo, error) {
+	vanished := errors.Is(err, backend.ErrNoSuchUpload)
+	lostRace := !cond.IsZero() && (errors.Is(err, backend.ErrPreconditionFailed) || (cond.IfMatch != "" && errors.Is(err, backend.ErrNotFound)))
+	if !vanished && !lostRace {
 		return out, err
 	}
 	hctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), u.s.l.AbortTimeout)
@@ -312,10 +348,12 @@ func (u *upload) resolveCond(ctx context.Context, cond backend.WriteCondition, o
 	switch {
 	case herr == nil && backend.DecodeMeta(info.Metadata).ID == u.id:
 		return info, nil
-	case herr == nil, errors.Is(herr, backend.ErrNotFound):
-		return backend.ObjectInfo{}, ErrWriteConflict
+	case herr != nil && !errors.Is(herr, backend.ErrNotFound):
+		return backend.ObjectInfo{}, herr // nobody knows whether it is stored.
+	case vanished:
+		return backend.ObjectInfo{}, err
 	}
-	return backend.ObjectInfo{}, herr
+	return backend.ObjectInfo{}, ErrWriteConflict
 }
 
 // verified turns a backend ErrUnverified from op into success: the write was
@@ -351,7 +389,7 @@ func (u *upload) startHeld(ctx context.Context, n int32, p part) {
 		defer func() { p.free(); <-u.inflight }()
 		defer func() {
 			if recover() != nil {
-				u.setErr(errWorkerPanic)
+				u.setErr(ErrWorkerPanic)
 			}
 		}()
 		etag, err := u.be.UploadPart(ctx, u.k, u.uploadID, n, bytes.NewReader(p.data), int64(len(p.data)))
@@ -439,6 +477,12 @@ func (u *upload) readPart(ctx context.Context, number int) (part, bool, error) {
 	if n > 0 && number > u.s.l.MaxParts {
 		putBuf(&u.s.peeks, pk)
 		return part{}, false, ErrTooLarge
+	}
+	if number == 1 && u.head != nil {
+		if err := u.head(pk[:n]); err != nil {
+			putBuf(&u.s.peeks, pk)
+			return part{}, false, err
+		}
 	}
 	// The slot is taken late (an idle connection holds nothing): once the
 	// first bytes have arrived and a backend write is certain.
@@ -544,7 +588,7 @@ func (u *upload) readErr(err error, short bool) error {
 			return ErrBodyBroken
 		}
 		return io.EOF
-	case isGone(err):
+	case IsGone(err):
 		return ErrClientGone
 	}
 	return ErrBodyBroken
@@ -552,9 +596,9 @@ func (u *upload) readErr(err error, short bool) error {
 
 func isTimeout(err error) bool { return errors.Is(err, os.ErrDeadlineExceeded) }
 
-// isGone reports a connection the client ended: net/http gives
+// IsGone reports a connection the client ended: net/http gives
 // io.ErrUnexpectedEOF when a Content-Length body stops early.
-func isGone(err error) bool {
+func IsGone(err error) bool {
 	return errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET) || errors.Is(err, net.ErrClosed)
 }
 

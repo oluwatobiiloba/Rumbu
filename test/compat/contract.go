@@ -67,11 +67,19 @@ var keyPaths = []*regexp.Regexp{
 	regexp.MustCompile(`^(/v1/stores/[^/]+/objects/).+$`),
 	regexp.MustCompile(`^(/v1/stores/[^/]+/access/).+$`),
 	regexp.MustCompile(`^(/p/[^/]+/).+$`),
+	regexp.MustCompile(`^(/v1/d/).+$`),    // keeps a token out of a failure message
+	regexp.MustCompile(`^(/v1/u/)[^/]+$`), // the same
 }
+
+// uploadStep is a step of a direct upload: the token is not the last segment.
+var uploadStep = regexp.MustCompile(`^(/v1/u/)[^/]+(/[a-z]+)$`)
 
 // rewriteKeyPath replaces the greedy key part of a path with one segment, as
 // the schema cannot express the key grammar.
 func rewriteKeyPath(p string) string {
+	if m := uploadStep.FindStringSubmatch(p); m != nil {
+		return m[1] + "k" + m[2]
+	}
 	for _, re := range keyPaths {
 		if m := re.FindStringSubmatch(p); m != nil {
 			return m[1] + "k"
@@ -134,7 +142,12 @@ func checkContract(t *testing.T, method, path string, resp *http.Response, body 
 		r2.Body = io.NopCloser(bytes.NewReader(body))
 		if ok, errs := v.ValidateHttpResponse(cr, &r2); !ok {
 			for _, e := range errs {
-				t.Errorf("contract: %s %s -> %d: %s: %s", method, p, resp.StatusCode, e.Message, e.Reason)
+				// Reasons can repeat values of the body. The place is enough.
+				var at []string
+				for _, s := range e.SchemaValidationErrors {
+					at = append(at, s.FieldPath)
+				}
+				t.Errorf("contract: %s %s -> %d: %s %v", method, p, resp.StatusCode, e.Message, at)
 			}
 		}
 	}

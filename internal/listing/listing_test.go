@@ -150,7 +150,7 @@ func TestOmitsReservedAndInvalid(t *testing.T) {
 	}
 	setupFS := func() (*Service, *memfake.Fake, *rec) {
 		s, _, f, r := setup(t)
-		put(f, 1, ".rumbu/probe/x", nfd, "docs/.rumbu/x")
+		put(f, 1, ".rumbufs/probe/x", nfd, "docs/.rumbufs/x")
 		return s, f, r
 	}
 	s, f, r := setupFS()
@@ -169,7 +169,7 @@ func TestOmitsReservedAndInvalid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := names(p); strings.Join(got, ",") != "docs/.rumbu/x" {
+	if got := names(p); strings.Join(got, ",") != "docs/.rumbufs/x" {
 		t.Fatalf("flat = %v", got)
 	}
 	if r.omitted["reserved"] != 1 || r.omitted["invalid"] != 1 {
@@ -441,5 +441,52 @@ func TestLimitCapped(t *testing.T) {
 	}
 	if len(seen) != 1 || seen[0] != 1000 {
 		t.Fatalf("MaxKeys = %v", seen)
+	}
+}
+
+// TestProviderRejectsOwnToken: a token that the provider made during this very
+// walk came from no client, so its refusal is the backend's failure.
+func TestProviderRejectsOwnToken(t *testing.T) {
+	t.Parallel()
+	for _, sort := range []string{"", "name"} {
+		s, _, f, _ := setup(t)
+		put(f, 1, "k1", "k2")
+		f.SetListHook(func(_ backend.ListOptions, p backend.ListPage) backend.ListPage {
+			p.Objects, p.Truncated, p.NextToken = nil, true, "!!!"
+			return p
+		})
+		_, err := s.List(context.Background(), f, Request{Store: store, Sort: sort})
+		if errors.Is(err, ErrCursorInvalid) || !errors.Is(err, backend.ErrUnavailable) {
+			t.Errorf("sort %q: err = %v", sort, err)
+		}
+	}
+}
+
+// TestLongNames: names that json escapes sixfold still fit in a cursor.
+func TestLongNames(t *testing.T) {
+	t.Parallel()
+	s, _, f, _ := setup(t)
+	dir := strings.Repeat("<", 500) + "/"
+	for _, n := range []string{"a", "b", "c"} {
+		put(f, 1, dir+strings.Repeat("&", 500)+n)
+	}
+	for _, sort := range []string{"", "name"} {
+		all, pages := walkAll(t, s, f, Request{Store: store, Prefix: pfx(t, dir), Sort: sort, Limit: 1})
+		if len(all) != 3 || pages != 3 {
+			t.Errorf("sort %q: %d names on %d pages", sort, len(all), pages)
+		}
+	}
+}
+
+func TestCursorTooLong(t *testing.T) {
+	t.Parallel()
+	s, _, f, _ := setup(t)
+	put(f, 1, "k1")
+	f.SetListHook(func(_ backend.ListOptions, p backend.ListPage) backend.ListPage {
+		p.Truncated, p.NextToken = true, strings.Repeat("t", 5000)
+		return p
+	})
+	if _, err := s.List(context.Background(), f, Request{Store: store}); !errors.Is(err, ErrCursorTooLong) {
+		t.Fatalf("err = %v", err)
 	}
 }

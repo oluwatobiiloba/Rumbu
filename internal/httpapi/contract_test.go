@@ -33,6 +33,7 @@ import (
 	"github.com/oluwatobiiloba/rumbu/internal/obs"
 	"github.com/oluwatobiiloba/rumbu/internal/publicroute"
 	"github.com/oluwatobiiloba/rumbu/internal/ratelimit"
+	"github.com/oluwatobiiloba/rumbu/internal/token"
 	"github.com/oluwatobiiloba/rumbu/internal/transfer"
 )
 
@@ -79,6 +80,13 @@ type harness struct {
 	limits   transfer.Limits
 	policies map[string]*access.Policy
 	public   publicroute.Settings
+	// reusable allows presigned PUTs on a store without conditional_put.
+	reusable bool
+	// signing is the token key ring, clock its time and tokens the rest of the
+	// token routes' settings (rebuild sets Ring).
+	signing []token.Key
+	clock   func() time.Time
+	tokens  TokenSettings
 }
 
 func newHarness(t *testing.T) *harness {
@@ -104,6 +112,14 @@ func newHarness(t *testing.T) *harness {
 		RateLimit:   ratelimit.Config{PerSecond: 1000, Burst: 1000, Clients: 100},
 		NegativeTTL: 5 * time.Second, NegativeEntries: 100,
 	}
+	hn.signing = []token.Key{{ID: "k1", Secret: []byte("signing-key-one-0123456789abcdef")}}
+	hn.clock = time.Now
+	hn.tokens = TokenSettings{
+		Caps:            token.DefaultCaps(),
+		RateLimit:       ratelimit.Config{PerSecond: 1000, Burst: 1000, Clients: 100},
+		UploadRateLimit: ratelimit.Config{PerSecond: 1000, Burst: 1000, Clients: 100},
+		IntakeTTL:       token.DefaultTTL,
+	}
 	hn.ready = NewReadiness(map[string]Checker{"files": hn.mem}, func(store string, degraded bool) {
 		val := 0.0
 		if degraded {
@@ -123,7 +139,7 @@ func (hn *harness) rebuild() {
 		hn.t.Fatal(err)
 	}
 	log := obs.NewLogger(hn.logs, slog.LevelDebug)
-	// The hooks mirror cmd/rumbu/serve.go, which owns them in production.
+	// The hooks mirror cmd/rumbufs/serve.go, which owns them in production.
 	hooks := transfer.Hooks{
 		PostWriteUnverified: func(ctx context.Context, op string) {
 			log.LogAttrs(ctx, slog.LevelWarn, "write result unverified", append(LogAttrs(ctx), slog.String("op", op))...)
@@ -142,21 +158,34 @@ func (hn *harness) rebuild() {
 			log.LogAttrs(ctx, slog.LevelWarn, "list guard tripped", slog.String("request_id", RequestID(ctx)), slog.String("store", store), slog.String("guard", guard))
 		},
 	})
+	hn.tokens.Ring = hn.ring(hn.signing...)
 	hn.deps = Deps{
-		Listing:   lsvc,
-		Stores:    map[string]backend.Backend{"files": hn.mem, "other": hn.other},
-		Verifier:  v,
-		Transfer:  transfer.NewService(transfer.NewBudget(hn.limits, hooks), hn.limits, newV7),
-		Audit:     audit.NewLogger(hn.audit, "r1", false, time.Now),
-		Log:       log,
-		Timeouts:  hn.timeouts,
-		Metrics:   hn.metrics,
-		Readiness: hn.ready,
-		Version:   "0.0.0-test",
-		Policies:  hn.policies,
-		Public:    hn.public,
+		Listing:         lsvc,
+		Tokens:          hn.tokens,
+		Stores:          map[string]backend.Backend{"files": hn.mem, "other": hn.other},
+		Verifier:        v,
+		Transfer:        transfer.NewService(transfer.NewBudget(hn.limits, hooks), hn.limits, newV7),
+		Audit:           audit.NewLogger(hn.audit, "r1", false, time.Now),
+		Log:             log,
+		Timeouts:        hn.timeouts,
+		Metrics:         hn.metrics,
+		Readiness:       hn.ready,
+		Version:         "0.0.0-test",
+		Policies:        hn.policies,
+		ReusableUploads: map[string]bool{"files": hn.reusable},
+		Public:          hn.public,
 	}
 	hn.h = New(hn.deps)
+}
+
+// ring builds a token ring on the harness clock.
+func (hn *harness) ring(keys ...token.Key) *token.Ring {
+	hn.t.Helper()
+	r, err := token.NewRing(keys, func() time.Time { return hn.clock() })
+	if err != nil {
+		hn.t.Fatal(err)
+	}
+	return r
 }
 
 // do serves one request and returns the response and its body. checkContract
@@ -293,6 +322,7 @@ func checkContract(t *testing.T, req *http.Request, resp *http.Response, body []
 	if op == nil {
 		t.Fatalf("BLOCKED: no spec operation matches %s %s", req.Method, u.Path)
 	}
+	exercised.add(op.OperationId, resp.StatusCode)
 	if req.Method == http.MethodHead {
 		code := strconv.Itoa(resp.StatusCode)
 		if _, ok := op.Responses.Codes.Get(code); !ok && op.Responses.Default == nil {

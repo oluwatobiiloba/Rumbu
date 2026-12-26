@@ -67,6 +67,7 @@ func TestNewPolicyErrors(t *testing.T) {
 		{"upper types", Rule{Match: "a/**", AllowedTypes: []string{"Image/PNG"}}, "allowed_types"},
 		{"param types", Rule{Match: "a/**", AllowedTypes: []string{"image/png; q=1"}}, "allowed_types"},
 		{"ttl negative", Rule{Match: "a/**", SignedURLMaxTTL: -1}, "signed_url_max_ttl"},
+		{"ttl under a second", Rule{Match: "a/**", SignedURLMaxTTL: time.Second - 1}, "signed_url_max_ttl"},
 		{"bytes negative", Rule{Match: "a/**", MaxBytes: -5}, "max_bytes"},
 	}
 	for _, c := range bad {

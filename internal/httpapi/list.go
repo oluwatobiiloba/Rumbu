@@ -17,6 +17,7 @@ import (
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
 	"github.com/oluwatobiiloba/rumbu/internal/key"
 	"github.com/oluwatobiiloba/rumbu/internal/listing"
+	"github.com/oluwatobiiloba/rumbu/internal/transfer"
 )
 
 const (
@@ -176,7 +177,12 @@ func (s *server) withAccess(ctx context.Context, o *objReq, entries []listEntry)
 		if entries[i].Folder {
 			continue
 		}
-		g.Go(func() error {
+		g.Go(func() (err error) {
+			defer func() {
+				if recover() != nil { // nothing above a goroutine recovers.
+					err = transfer.ErrWorkerPanic
+				}
+			}()
 			if ctx.Err() != nil {
 				return nil // an earlier HEAD failed: start no new one.
 			}
@@ -223,6 +229,9 @@ func (s *server) listFail(w http.ResponseWriter, r *http.Request, err error) {
 		s.log.LogAttrs(r.Context(), slog.LevelInfo, "list cursor refused",
 			slog.String("request_id", requestIDFrom(r.Context())), slog.String("reason", listing.Reason(err)))
 		writeProblem(w, r, CodeCursorInvalid, "The cursor is not valid.")
+		return
+	case errors.Is(err, listing.ErrCursorTooLong):
+		writeProblem(w, r, CodeInvalidRequest, "The names here are too long for a cursor. Use a shorter prefix or another limit.")
 		return
 	case errors.Is(err, listing.ErrSortRequiresIndex):
 		writeProblem(w, r, CodeSortRequiresIndex, "The folder is too large to sort without an index.")

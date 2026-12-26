@@ -64,10 +64,16 @@ func sweep(t *testing.T, target string, keys ...string) {
 // needs skips the case when the target's preset lacks the capability.
 func needs(t *testing.T, target, capability string) {
 	t.Helper()
-	caps, _ := backend.Preset(target)
-	if have, _ := caps.Flag(capability); !have {
+	if !hasFlag(target, capability) {
 		t.Skipf("preset lacks %s", capability)
 	}
+}
+
+// hasFlag reports whether the target's preset sets a capability flag.
+func hasFlag(target, capability string) bool {
+	caps, _ := backend.Preset(target)
+	have, _ := caps.Flag(capability)
+	return have
 }
 
 // sixHeaders is the full set of content headers a raw PUT can carry.

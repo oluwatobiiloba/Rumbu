@@ -24,9 +24,9 @@ import (
 )
 
 const (
-	want404 = `{"type":"urn:rumbu:problem:not_found","title":"Not found","status":404,"code":"not_found"}`
-	want429 = `{"type":"urn:rumbu:problem:rate_limited","title":"Too many requests","status":429,"code":"rate_limited"}`
-	want503 = `{"type":"urn:rumbu:problem:backend_unavailable","title":"Backend unavailable","status":503,"code":"backend_unavailable"}`
+	want404 = `{"type":"urn:rumbufs:problem:not_found","title":"Not found","status":404,"code":"not_found"}`
+	want429 = `{"type":"urn:rumbufs:problem:rate_limited","title":"Too many requests","status":429,"code":"rate_limited"}`
+	want503 = `{"type":"urn:rumbufs:problem:backend_unavailable","title":"Backend unavailable","status":503,"code":"backend_unavailable"}`
 )
 
 // hookBE wraps a backend to inject behaviour around Head and Get.
@@ -224,7 +224,7 @@ func TestIdentical404s(t *testing.T) {
 	r.put(t, "pub-pii", "x", "text/plain", backend.Meta{Visibility: backend.Public, Class: backend.ClassPII}) // caller key
 	r.put(t, "pub-none", "x", "text/plain", backend.Meta{Visibility: backend.Public})
 	v2 := pub(backend.ClassNone).Encode()
-	v2["rumbu-v"] = "2"
+	v2["rumbufs-v"] = "2"
 	if _, err := r.mem.Put(ctx, mk(t, "v2"), strings.NewReader("x"), 1, backend.PutOptions{Metadata: v2}); err != nil {
 		t.Fatal(err)
 	}
@@ -239,14 +239,14 @@ func TestIdentical404s(t *testing.T) {
 		{"unstamped", "GET", "/p/s/unstamped"},
 		{"private", "GET", "/p/s/private"},
 		{"public pii caller key", "GET", "/p/s/pub-pii"},
-		{"rumbu-v 2", "GET", "/p/s/v2"},
+		{"rumbufs-v 2", "GET", "/p/s/v2"},
 		{"max private", "GET", "/p/s/capped/a"},
 		{"sensitive rule", "GET", "/p/s/sens/a"},
 		{"public sensitive", "GET", "/p/s/pub-pii-sens"},
 		{"invalid key", "GET", "/p/s/a/../b"},
 		{"invalid key encoded", "GET", "/p/s/a%2F..%2Fb"},
 		{"unknown store", "GET", "/p/nope/private"},
-		{"reserved", "GET", "/p/s/.rumbu/x"},
+		{"reserved", "GET", "/p/s/.rumbufs/x"},
 		{"folder", "GET", "/p/s/dir/"},
 		{"no key", "GET", "/p/s/"},
 		{"no slash", "GET", "/p/s"},
@@ -303,7 +303,7 @@ func TestBackendCallsPerRequest(t *testing.T) {
 	before := r.calls()
 	r.do("POST", "/p/s/pub")
 	r.do("GET", "/p/zz/pub")
-	r.do("GET", "/p/s/.rumbu/a")
+	r.do("GET", "/p/s/.rumbufs/a")
 	if r.calls() != before {
 		t.Error("early 404s reached the backend")
 	}
@@ -715,7 +715,7 @@ func hits(t *testing.T, m *obs.Metrics) float64 {
 		t.Fatal(err)
 	}
 	for _, f := range fams {
-		if f.GetName() == "rumbu_public_negative_cache_hits_total" {
+		if f.GetName() == "rumbufs_public_negative_cache_hits_total" {
 			return f.GetMetric()[0].GetCounter().GetValue()
 		}
 	}

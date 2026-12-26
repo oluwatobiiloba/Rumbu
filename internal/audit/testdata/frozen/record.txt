@@ -1,0 +1,34 @@
+actor field id string optional
+actor field type string
+event access.change
+event auth.fail
+event config.load
+event intake.upload
+event object.copy
+event object.delete
+event object.move
+event object.read
+event object.write
+event policy.deny
+event token.mint
+event upload.abort
+event url.mint
+event url.redeem
+field actor audit.Actor
+field class string optional
+field client_ip string optional
+field event string
+field key_hmac string optional
+field object_id string optional
+field outcome string
+field reason string optional
+field replica string
+field request_id string optional
+field store string optional
+field token_id string optional
+field ts string
+field v int
+field visibility string optional
+outcome allow
+outcome deny
+outcome error

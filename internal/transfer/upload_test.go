@@ -223,18 +223,18 @@ func TestPutStampsMetadata(t *testing.T) {
 	_, meta, _ := be.Object("m")
 	n := 0
 	for name := range meta {
-		if strings.HasPrefix(name, "rumbu-") {
+		if strings.HasPrefix(name, "rumbufs-") {
 			n++
 		}
 	}
-	if n != 3 || meta["rumbu-visibility"] != "private" || meta["rumbu-v"] != "1" {
+	if n != 3 || meta["rumbufs-visibility"] != "private" || meta["rumbufs-v"] != "1" {
 		t.Fatalf("meta = %v", meta)
 	}
-	id, err := uuid.Parse(meta["rumbu-id"])
-	if err != nil || id.Version() != 7 || meta["rumbu-id"] != id.String() {
-		t.Fatalf("id = %q", meta["rumbu-id"])
+	id, err := uuid.Parse(meta["rumbufs-id"])
+	if err != nil || id.Version() != 7 || meta["rumbufs-id"] != id.String() {
+		t.Fatalf("id = %q", meta["rumbufs-id"])
 	}
-	if res.Meta.ID != meta["rumbu-id"] {
+	if res.Meta.ID != meta["rumbufs-id"] {
 		t.Errorf("result id = %q", res.Meta.ID)
 	}
 	if res.Class != backend.ClassPII || res.Visibility != backend.Private {
@@ -248,9 +248,9 @@ func TestPutKeepsExistingExplicitClass(t *testing.T) {
 		existing map[string]string
 		want     string
 	}{
-		{"pii kept", map[string]string{"rumbu-classification": "pii", "rumbu-v": "1"}, "pii"},
-		{"malformed gives sensitive", map[string]string{"rumbu-classification": "PII", "rumbu-v": "1"}, "sensitive"},
-		{"v2 gives sensitive", map[string]string{"rumbu-v": "2"}, "sensitive"},
+		{"pii kept", map[string]string{"rumbufs-classification": "pii", "rumbufs-v": "1"}, "pii"},
+		{"malformed gives sensitive", map[string]string{"rumbufs-classification": "PII", "rumbufs-v": "1"}, "sensitive"},
+		{"v2 gives sensitive", map[string]string{"rumbufs-v": "2"}, "sensitive"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -264,8 +264,8 @@ func TestPutKeepsExistingExplicitClass(t *testing.T) {
 				t.Fatal(err)
 			}
 			_, meta, _ := be.Object("x")
-			if meta["rumbu-classification"] != tc.want {
-				t.Errorf("class = %q, want %q", meta["rumbu-classification"], tc.want)
+			if meta["rumbufs-classification"] != tc.want {
+				t.Errorf("class = %q, want %q", meta["rumbufs-classification"], tc.want)
 			}
 		})
 	}
@@ -284,7 +284,7 @@ func TestPutRefusalsMakeNoWrite(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			be := memfake.New()
 			k := mustKey(t, "r")
-			_, _ = be.Put(context.Background(), k, strings.NewReader("old"), 3, backend.PutOptions{Metadata: map[string]string{"rumbu-classification": "pii", "rumbu-v": "1"}})
+			_, _ = be.Put(context.Background(), k, strings.NewReader("old"), 3, backend.PutOptions{Metadata: map[string]string{"rumbufs-classification": "pii", "rumbufs-v": "1"}})
 			s, _ := newSvc(testLimits(), Hooks{})
 			before := len(be.Calls())
 			_, err := s.Put(context.Background(), be, access.DefaultPolicy(), k, strings.NewReader("new"), 3, "", tc.req, nil)
@@ -890,8 +890,8 @@ func TestUploadPartPanicBecomesError(t *testing.T) {
 	s, b := newSvc(testLimits(), Hooks{})
 	body, _ := patterned(20*mib + 1)
 	_, err := s.Put(context.Background(), panicBackend{fake}, access.DefaultPolicy(), mustKey(t, "big"), oneReader(body), -1, "application/octet-stream", access.WriteRequest{}, nil)
-	if !errors.Is(err, errWorkerPanic) {
-		t.Fatalf("err = %v, want errWorkerPanic", err)
+	if !errors.Is(err, ErrWorkerPanic) {
+		t.Fatalf("err = %v, want ErrWorkerPanic", err)
 	}
 	if fake.OpenUploads() != 0 || b.InUse() != 0 {
 		t.Errorf("open=%d inuse=%d", fake.OpenUploads(), b.InUse())
@@ -912,7 +912,7 @@ func TestPutGeneratedSkipsHead(t *testing.T) {
 		t.Error("KeyGenerated not set")
 	}
 	_, meta, _ := fake.Object("gen")
-	if meta["rumbu-key"] != "generated" {
+	if meta["rumbufs-key"] != "generated" {
 		t.Errorf("metadata = %v", meta)
 	}
 }
@@ -1078,7 +1078,7 @@ func TestPutStampsRuleClass(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, meta, _ := be.Object("kyc/a")
-	if meta["rumbu-classification"] != "sensitive" || res.Class != backend.ClassSensitive {
+	if meta["rumbufs-classification"] != "sensitive" || res.Class != backend.ClassSensitive {
 		t.Errorf("meta = %v, class = %v", meta, res.Class)
 	}
 }
@@ -1151,12 +1151,23 @@ type condRec struct {
 	// lostResponse makes Put and CompleteMultipart store the object, then
 	// report a failed precondition, as a retried write does.
 	lostResponse bool
+	// lostUpload makes CompleteMultipart answer ErrNoSuchUpload, after it joined
+	// the parts when lostResponse is set, as a retry does. headErr then fails
+	// every later Head.
+	lostUpload bool
+	headErr    error
 	// notFoundOnIfMatch makes a Put that carries IfMatch answer ErrNotFound,
 	// as S3 may when the key was deleted in the race window.
 	notFoundOnIfMatch bool
 }
 
 func (c *condRec) Head(ctx context.Context, k key.Key, cd backend.Conditions) (backend.ObjectInfo, error) {
+	c.mu.Lock()
+	written := len(c.putConds)+len(c.cmpConds) > 0
+	c.mu.Unlock()
+	if written && c.headErr != nil {
+		return backend.ObjectInfo{}, c.headErr
+	}
 	info, err := c.Backend.Head(ctx, k, cd)
 	if c.race != nil {
 		c.race()
@@ -1190,7 +1201,12 @@ func (c *condRec) CompleteMultipart(ctx context.Context, k key.Key, id string, p
 		if _, err := c.Backend.CompleteMultipart(ctx, k, id, parts, backend.WriteCondition{}); err != nil {
 			return backend.ObjectInfo{}, err
 		}
-		return backend.ObjectInfo{}, &backend.Error{Op: "CompleteMultipart", Kind: backend.ErrPreconditionFailed}
+		if !c.lostUpload {
+			return backend.ObjectInfo{}, &backend.Error{Op: "CompleteMultipart", Kind: backend.ErrPreconditionFailed}
+		}
+	}
+	if c.lostUpload {
+		return backend.ObjectInfo{}, &backend.Error{Op: "CompleteMultipart", Kind: backend.ErrNoSuchUpload}
 	}
 	return c.Backend.CompleteMultipart(ctx, k, id, parts, cond)
 }
@@ -1370,14 +1386,193 @@ func TestRetriedConditionalWriteIsOurs(t *testing.T) {
 	}
 }
 
+// TestLostCompleteIsOurs: a Complete that landed but lost its answer finds no
+// upload on the retry. The stored object tells, also on a store with no
+// conditional writes.
+func TestLostCompleteIsOurs(t *testing.T) {
+	put := func(cr *condRec) (PutResult, error) {
+		s, _ := newSvc(testLimits(), Hooks{})
+		body, _ := patterned(9 * mib)
+		return s.Put(context.Background(), cr, access.DefaultPolicy(), mustKey(t, "a"), body, 9*mib, "", access.WriteRequest{}, nil)
+	}
+	boom := &backend.Error{Op: "Head", Kind: backend.ErrThrottled}
+	for _, conditional := range []bool{true, false} {
+		caps := memfake.New().Capabilities()
+		caps.ConditionalPut = conditional
+
+		fake := memfake.NewWithCaps(caps)
+		res, err := put(&condRec{Backend: fake, lostResponse: true, lostUpload: true})
+		if err != nil || res.Info.Size != 9*mib {
+			t.Errorf("conditional %v: %+v, %v", conditional, res.Info, err)
+		}
+
+		// The upload is really gone, and an older object is still at the key.
+		fake = memfake.NewWithCaps(caps)
+		fake.PutRaw("a", []byte("old"), map[string]string{"rumbufs-id": "older"})
+		if _, err := put(&condRec{Backend: fake, lostUpload: true}); !errors.Is(err, backend.ErrNoSuchUpload) {
+			t.Errorf("conditional %v, vanished upload: %v", conditional, err)
+		}
+		if _, err := put(&condRec{Backend: memfake.NewWithCaps(caps), lostUpload: true, headErr: boom}); !errors.Is(err, backend.ErrThrottled) {
+			t.Errorf("conditional %v, no look at the object: %v", conditional, err)
+		}
+	}
+	// A store that was sent no condition cannot have refused one: the odd answer
+	// is passed on, not called a conflict.
+	caps := memfake.New().Capabilities()
+	caps.ConditionalPut = false
+	if _, err := put(&condRec{Backend: memfake.NewWithCaps(caps), lostResponse: true}); !errors.Is(err, backend.ErrPreconditionFailed) || errors.Is(err, ErrWriteConflict) {
+		t.Errorf("no condition sent: %v", err)
+	}
+	// A refused condition whose object cannot be read is that failure, not a
+	// conflict.
+	if _, err := put(&condRec{Backend: memfake.New(), lostResponse: true, headErr: boom}); !errors.Is(err, backend.ErrThrottled) {
+		t.Errorf("failed look after a refused condition: %v", err)
+	}
+}
+
 func TestPreconditionFailedWithForeignIDIsConflict(t *testing.T) {
 	fake := memfake.New()
-	fake.PutRaw("fx", []byte("theirs"), map[string]string{"rumbu-id": "someone-else"})
+	fake.PutRaw("fx", []byte("theirs"), map[string]string{"rumbufs-id": "someone-else"})
 	cr := &condRec{Backend: fake}
 	s, _ := newSvc(testLimits(), Hooks{})
-	cr.race = racer(t, fake, "fx", "x") // the racer's object has no rumbu-id
+	cr.race = racer(t, fake, "fx", "x") // the racer's object has no rumbufs-id
 	_, err := s.Put(context.Background(), cr, access.DefaultPolicy(), mustKey(t, "fx"), strings.NewReader("mine"), 4, "", access.WriteRequest{}, nil)
 	if !errors.Is(err, ErrWriteConflict) {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// putChecked uploads body to a generated key with c.
+func putChecked(t *testing.T, s *Service, be backend.Backend, pol *access.Policy, body io.Reader, size int64, c Checks) (PutResult, error) {
+	t.Helper()
+	req := access.WriteRequest{Generated: true}
+	return s.PutChecked(context.Background(), be, pol, mustKey(t, "in"), body, size, "", req, nil, c)
+}
+
+func TestPutCheckedSHA256(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		n     int64
+		known bool
+	}{
+		{"empty, known", 0, true},
+		{"empty, unknown", 0, false},
+		{"small", 1000, true},
+		{"small, unknown", 1000, false},
+		{"one peek", peekSize, true},
+		{"one part, unknown", 3 * mib, false},
+		{"many parts", 20*mib + 7, true},
+		{"many parts, unknown", 20*mib + 7, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			be := memfake.New()
+			s, _ := newSvc(testLimits(), Hooks{})
+			body, want := patterned(tc.n)
+			size := int64(-1)
+			if tc.known {
+				size = tc.n
+			}
+			res, err := putChecked(t, s, be, access.DefaultPolicy(), oneReader(body), size, Checks{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if data, _, ok := be.Object("in"); !ok || sha256.Sum256(data) != want {
+				t.Error("the stored bytes are not the ones sent")
+			}
+			if res.SHA256 != want || res.Info.Size != tc.n {
+				t.Errorf("sha256 matches %v, size %d", res.SHA256 == want, res.Info.Size)
+			}
+		})
+	}
+}
+
+func TestPutCheckedMaxBytes(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		rule, max, n    int64
+		known, tooLarge bool
+	}{
+		{"at the limit", 0, 5, 5, false, false},
+		{"over, unknown length", 0, 5, 6, false, true},
+		{"over, known length", 0, 5, 6, true, true},
+		{"the rule is lower", 4, 5, 5, false, true},
+		{"the check is lower", 9, 5, 6, false, true},
+		{"over in a later part", 0, 10 * mib, 14 * mib, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			be := memfake.New()
+			s, b := newSvc(testLimits(), Hooks{})
+			pol := access.DefaultPolicy()
+			if tc.rule > 0 {
+				pol = rulePolicy(t, access.Rule{Match: "**", MaxBytes: tc.rule})
+			}
+			body, _ := patterned(tc.n)
+			size := int64(-1)
+			if tc.known {
+				size = tc.n
+			}
+			_, err := putChecked(t, s, be, pol, oneReader(body), size, Checks{MaxBytes: tc.max})
+			if errors.Is(err, access.ErrAboveMaxBytes) != tc.tooLarge || (err != nil) != tc.tooLarge {
+				t.Fatalf("err = %v, want too large: %v", err, tc.tooLarge)
+			}
+			if _, _, ok := be.Object("in"); ok == tc.tooLarge {
+				t.Errorf("stored = %v", ok)
+			}
+			if be.OpenUploads() != 0 || b.InUse() != 0 {
+				t.Errorf("open uploads %d, budget in use %d", be.OpenUploads(), b.InUse())
+			}
+		})
+	}
+}
+
+// TestPutCheckedHead: the head is judged once, before the store hears of the
+// upload, and a refusal comes back as it is.
+func TestPutCheckedHead(t *testing.T) {
+	refused := errors.New("refused")
+	for _, n := range []int64{0, 10, 3 * mib, 20 * mib} {
+		be := memfake.New()
+		s, b := newSvc(testLimits(), Hooks{})
+		data := bytes.Repeat([]byte("ab"), int(n/2))
+		calls := 0
+		var verdict error
+		c := Checks{Head: func(h []byte) error {
+			calls++
+			if len(be.Calls()) != 0 {
+				t.Errorf("%d bytes: the store was called before the check: %v", n, be.Calls())
+			}
+			if len(h) < int(min(n, 512)) || !bytes.HasPrefix(data, h) {
+				t.Errorf("%d bytes: head of %d bytes is not the start of the body", n, len(h))
+			}
+			return verdict
+		}}
+		verdict = refused
+		if _, err := putChecked(t, s, be, access.DefaultPolicy(), oneReader(bytes.NewReader(data)), -1, c); !errors.Is(err, refused) {
+			t.Errorf("%d bytes: err = %v", n, err)
+		}
+		if len(be.Calls()) != 0 || b.InUse() != 0 {
+			t.Errorf("%d bytes: a refused upload left calls %v, budget %d", n, be.Calls(), b.InUse())
+		}
+		verdict = nil
+		if _, err := putChecked(t, s, be, access.DefaultPolicy(), oneReader(bytes.NewReader(data)), -1, c); err != nil {
+			t.Errorf("%d bytes: %v", n, err)
+		}
+		if calls != 2 {
+			t.Errorf("%d bytes: %d checks for 2 uploads", n, calls)
+		}
+	}
+}
+
+// TestPutCheckedHeadNotCalledOnBrokenBody: a body that fails first keeps its
+// own error.
+func TestPutCheckedHeadNotCalledOnBrokenBody(t *testing.T) {
+	be := memfake.New()
+	s, _ := newSvc(testLimits(), Hooks{})
+	body := io.MultiReader(strings.NewReader("ab"), iotest.ErrReader(io.ErrUnexpectedEOF))
+	_, err := putChecked(t, s, be, access.DefaultPolicy(), body, -1, Checks{Head: func([]byte) error {
+		t.Error("the check ran on a broken body")
+		return nil
+	}})
+	if !errors.Is(err, ErrClientGone) {
+		t.Errorf("err = %v", err)
 	}
 }

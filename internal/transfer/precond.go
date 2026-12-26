@@ -27,21 +27,31 @@ const (
 // does not parse, is ignored. Dates compare to the whole second.
 func EvalPreconditions(h http.Header, etag string, lastModified, now time.Time) Precondition {
 	mod := lastModified.Truncate(time.Second)
-	if ifMatch, ok := h["If-Match"]; ok {
-		if !etagListMatches(strings.Join(ifMatch, ","), etag, false) {
+	if ifMatch := etagList(h, "If-Match"); ifMatch != "" {
+		if !etagListMatches(ifMatch, etag, false) {
 			return PreconditionFailed
 		}
 	} else if t, ok := singleDate(h, "If-Unmodified-Since"); ok && mod.After(t) {
 		return PreconditionFailed
 	}
-	if inm, ok := h["If-None-Match"]; ok {
-		if etagListMatches(strings.Join(inm, ","), etag, true) {
+	if inm := etagList(h, "If-None-Match"); inm != "" {
+		if etagListMatches(inm, etag, true) {
 			return PreconditionNotModified
 		}
 	} else if t, ok := singleDate(h, "If-Modified-Since"); ok && !t.After(now) && !mod.After(t) {
 		return PreconditionNotModified
 	}
 	return PreconditionPass
+}
+
+// etagList returns the entity tags of a header, whose lines together form one
+// list, or "" when it names none.
+func etagList(h http.Header, name string) string {
+	list := strings.Join(h.Values(name), ",")
+	if strings.Trim(list, ", \t") == "" {
+		return ""
+	}
+	return list
 }
 
 // singleDate parses a date header that must appear exactly once.

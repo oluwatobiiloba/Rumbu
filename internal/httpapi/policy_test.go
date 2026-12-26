@@ -56,7 +56,7 @@ func TestPutPublicNeedsAccessWrite(t *testing.T) {
 	authz := hn.writeKey()
 	hn.audit.Reset()
 	before := len(hn.mem.Calls())
-	r := hn.put("a", "x", "Authorization", authz, "Rumbu-Visibility", "public")
+	r := hn.put("a", "x", "Authorization", authz, "Rumbufs-Visibility", "public")
 	hn.wantProblem(r, 403, "scope_missing")
 	if !strings.Contains(string(r.Body), "The API key lacks the access:write scope.") {
 		t.Errorf("body = %s", r.Body)
@@ -72,7 +72,7 @@ func TestPutPublicWithRuleDefault(t *testing.T) {
 	hn := newHarness(t)
 	hn.setRules(access.Rule{Match: "public/**", Visibility: visPtr(backend.Public)})
 	authz := hn.writeKey()
-	for _, hdr := range [][]string{nil, {"Rumbu-Visibility", "public"}} {
+	for _, hdr := range [][]string{nil, {"Rumbufs-Visibility", "public"}} {
 		k := "public/a"
 		if hdr != nil {
 			k = "public/b"
@@ -81,7 +81,7 @@ func TestPutPublicWithRuleDefault(t *testing.T) {
 		if r.Status != 201 {
 			t.Fatalf("PUT %s = %d %s", k, r.Status, r.Body)
 		}
-		if _, meta, _ := hn.mem.Object(k); meta["rumbu-visibility"] != "public" {
+		if _, meta, _ := hn.mem.Object(k); meta["rumbufs-visibility"] != "public" {
 			t.Errorf("%s meta = %v", k, meta)
 		}
 	}
@@ -90,12 +90,12 @@ func TestPutPublicWithRuleDefault(t *testing.T) {
 func TestPutPublicAccessWrite(t *testing.T) {
 	hn := newHarness(t)
 	authz := hn.writeKey(auth.AccessWrite)
-	r := hn.put("a", "x", "Authorization", authz, "Rumbu-Visibility", "public")
+	r := hn.put("a", "x", "Authorization", authz, "Rumbufs-Visibility", "public")
 	if r.Status != 201 {
 		t.Fatalf("PUT = %d %s", r.Status, r.Body)
 	}
 	_, meta, _ := hn.mem.Object("a")
-	if meta["rumbu-visibility"] != "public" || meta["rumbu-classification"] != "" {
+	if meta["rumbufs-visibility"] != "public" || meta["rumbufs-classification"] != "" {
 		t.Errorf("meta = %v", meta)
 	}
 }
@@ -104,7 +104,7 @@ func TestPutPublicPIICallerKey(t *testing.T) {
 	hn := newHarness(t)
 	authz := hn.writeKey(auth.AccessWrite)
 	hn.audit.Reset()
-	r := hn.put("a", "x", "Authorization", authz, "Rumbu-Visibility", "public", "Rumbu-Classification", "pii")
+	r := hn.put("a", "x", "Authorization", authz, "Rumbufs-Visibility", "public", "Rumbufs-Classification", "pii")
 	hn.wantProblem(r, 409, "public_pii_needs_opaque_key")
 	hn.wantDeny("public_pii_needs_opaque_key")
 	if _, _, ok := hn.mem.Object("a"); ok {
@@ -115,7 +115,7 @@ func TestPutPublicPIICallerKey(t *testing.T) {
 func TestCreatePublicPIIGenerated(t *testing.T) {
 	hn := newHarness(t)
 	authz := hn.writeKey(auth.AccessWrite)
-	r := hn.create("", "x", "Authorization", authz, "Rumbu-Visibility", "public", "Rumbu-Classification", "pii")
+	r := hn.create("", "x", "Authorization", authz, "Rumbufs-Visibility", "public", "Rumbufs-Classification", "pii")
 	if r.Status != 201 {
 		t.Fatalf("POST = %d %s", r.Status, r.Body)
 	}
@@ -126,7 +126,7 @@ func TestCreatePublicPIIGenerated(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, meta, ok := hn.mem.Object(info.Key)
-	if !ok || meta["rumbu-visibility"] != "public" || meta["rumbu-classification"] != "pii" || meta["rumbu-key"] != "generated" {
+	if !ok || meta["rumbufs-visibility"] != "public" || meta["rumbufs-classification"] != "pii" || meta["rumbufs-key"] != "generated" {
 		t.Errorf("meta = %v (stored %v)", meta, ok)
 	}
 }
@@ -146,7 +146,7 @@ func TestPutSensitivePublic(t *testing.T) {
 	hn := newHarness(t)
 	authz := hn.writeKey(auth.AccessWrite)
 	hn.audit.Reset()
-	r := hn.put("a", "x", "Authorization", authz, "Rumbu-Visibility", "public", "Rumbu-Classification", "sensitive")
+	r := hn.put("a", "x", "Authorization", authz, "Rumbufs-Visibility", "public", "Rumbufs-Classification", "sensitive")
 	hn.wantProblem(r, 409, "sensitive_cannot_be_public")
 	hn.wantDeny("sensitive_cannot_be_public")
 }
@@ -157,7 +157,7 @@ func TestPutAboveCeiling(t *testing.T) {
 	authz := hn.writeKey(auth.AccessWrite)
 	hn.audit.Reset()
 	before := len(hn.mem.Calls())
-	hn.wantProblem(hn.put("a", "x", "Authorization", authz, "Rumbu-Visibility", "public"), 409, "visibility_above_ceiling")
+	hn.wantProblem(hn.put("a", "x", "Authorization", authz, "Rumbufs-Visibility", "public"), 409, "visibility_above_ceiling")
 	hn.wantNoCalls(before)
 	hn.wantDeny("visibility_above_ceiling")
 }
@@ -215,19 +215,19 @@ func TestPutRuleAllowedTypes(t *testing.T) {
 
 func TestPutClientMetaIgnored(t *testing.T) {
 	hn := newHarness(t)
-	r := hn.put("a", "x", "X-Amz-Meta-Rumbu-Visibility", "public", "X-Amz-Meta-Rumbu-Classification", "none")
+	r := hn.put("a", "x", "X-Amz-Meta-Rumbufs-Visibility", "public", "X-Amz-Meta-Rumbufs-Classification", "none")
 	if r.Status != 201 {
 		t.Fatalf("PUT = %d %s", r.Status, r.Body)
 	}
 	_, meta, _ := hn.mem.Object("a")
-	if meta["rumbu-visibility"] != "private" || meta["rumbu-classification"] != "" {
+	if meta["rumbufs-visibility"] != "private" || meta["rumbufs-classification"] != "" {
 		t.Errorf("meta = %v", meta)
 	}
 }
 
 func TestGetHeadersUseRules(t *testing.T) {
 	hn := newHarness(t)
-	if r := hn.put("kyc/a", "x", "Content-Type", "image/png", "Rumbu-Classification", "none"); r.Status != 201 {
+	if r := hn.put("kyc/a", "x", "Content-Type", "image/png", "Rumbufs-Classification", "none"); r.Status != 201 {
 		t.Fatalf("PUT = %d %s", r.Status, r.Body)
 	}
 	if d := hn.obj(http.MethodGet, objBase+"kyc/a", nil).Header.Get("Content-Disposition"); !strings.HasPrefix(d, "inline") {
@@ -261,7 +261,7 @@ func TestCopyCarriesRuleClass(t *testing.T) {
 	if r := hn.copyReq("copy", "kyc/a", "public/a"); r.Status != 201 {
 		t.Fatalf("copy = %d %s", r.Status, r.Body)
 	}
-	if _, meta, _ := hn.mem.Object("public/a"); meta["rumbu-classification"] != "sensitive" {
+	if _, meta, _ := hn.mem.Object("public/a"); meta["rumbufs-classification"] != "sensitive" {
 		t.Errorf("meta = %v", meta)
 	}
 }
@@ -328,4 +328,56 @@ func TestPutRuleMaxBytesAbortsOpenMultipart(t *testing.T) {
 		t.Errorf("open uploads = %d", n)
 	}
 	hn.wantDeny("payload_too_large")
+}
+
+// TestRefusalRecordsState: a refusal that comes after the object was read says
+// which object it was and what state it has; one that comes before says neither.
+func TestRefusalRecordsState(t *testing.T) {
+	hn := directHarness(t)
+	stamp := func(k string, class backend.Class) {
+		hn.seedAccess(k, &backend.Meta{Class: class, Visibility: backend.Private, ID: accID})
+	}
+	want := func(name, event string, r resp, status int, code, id, class, visibility string) {
+		t.Helper()
+		hn.wantProblem(r, status, code)
+		l := hn.onlyAudit(1)[0]
+		str := func(n string) string { v, _ := l[n].(string); return v }
+		if l["event"] != event || l["reason"] != code || str("object_id") != id || str("class") != class || str("visibility") != visibility {
+			t.Errorf("%s: audit = %v", name, l)
+		}
+		hn.audit.Reset()
+	}
+
+	stamp("a", backend.ClassPII)
+	hn.audit.Reset()
+	want("PUT", audit.EventPolicyDeny, hn.put("a", "x", "Rumbufs-Classification", "none"), 409, "class_cannot_be_lowered", accID, "pii", "private")
+	want("access PATCH", audit.EventPolicyDeny, hn.accPatch("a", `{"classification":"none"}`), 409, "class_cannot_be_lowered", accID, "pii", "private")
+	want("presign GET", audit.EventPolicyDeny, hn.post("presign/get", `{"key":"a"}`), 409, "presign_not_allowed", accID, "pii", "private")
+	want("PUT, unread", audit.EventPolicyDeny, hn.put("new", "x", "Rumbufs-Visibility", "public", "Rumbufs-Classification", "sensitive"), 409, "sensitive_cannot_be_public", "", "", "")
+
+	hn.setRules(access.Rule{Match: "small/**", MaxBytes: 3})
+	p := hn.uploaded("small/a", "12345", `"classification":"internal"`)
+	id := hn.claims("/v1/u/" + p.Token).ObjectID
+	hn.audit.Reset()
+	want("complete", audit.EventPolicyDeny, hn.finish(p), 413, "payload_too_large", id, "internal", "private")
+}
+
+// TestCreateFormAccessLimits: visibility and classification sent as form fields
+// meet the same checks as the headers.
+func TestCreateFormAccessLimits(t *testing.T) {
+	hn := newHarness(t)
+	form := func(authz string) resp {
+		body, ct := formBody(t, formPart{name: "visibility", value: "public"}, formPart{name: "classification", value: "none"}, formPart{name: "file", filename: "a", value: "x"})
+		return hn.create("", body, "Content-Type", ct, "Authorization", authz)
+	}
+	without, with := hn.writeKey(), hn.writeKey(auth.AccessWrite)
+	hn.audit.Reset()
+	before := len(hn.mem.Calls())
+	hn.wantProblem(form(without), 403, "scope_missing")
+	hn.wantDeny("scope_missing")
+	hn.audit.Reset()
+	hn.setRules(access.Rule{Match: "**", MaxVisibility: visPtr(backend.Private)})
+	hn.wantProblem(form(with), 409, "visibility_above_ceiling")
+	hn.wantDeny("visibility_above_ceiling")
+	hn.wantNoCalls(before)
 }

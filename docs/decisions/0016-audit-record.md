@@ -4,6 +4,7 @@
 - **Amended 2026-12-12 (Phase 2, C29, C30):** the audit decisions for copy, move, batch delete, 501s, listings and a client that is gone (section 4, end).
 - **Amended 2026-12-12 (R176; Phase 3, C17):** `access.change` (section 4, end) and its fields and outcomes (sections 2 and 5).
 - **Amended 2026-12-13 (R172, R176; C13, C17):** the public read audit and the Phase 3 carry items (sections 3, 4 and 5).
+- **Amended 2026-12-22 (R214, owner):** the optional field `token_id` (section 2). `v` stays 1.
 - **Related:** [ADR 0004](0004-compliance-readiness-and-audit-integrity.md) (zero-PII audit, hash chain) · [ADR 0001](0001-classification-defaults-and-public-pii.md) (keyed HMAC, classes) · [ADR 0003](0003-write-only-intake-and-redacted-copies.md) (intake) · [ADR 0017](0017-state-rule-and-errors.md) (error codes used in `reason`) · [Delivery plan](../delivery-plan.md) · [Architecture overview](../architecture/overview.md) (section 3 flows)
 
 ## Context
@@ -30,13 +31,14 @@
 | `reason` | When `outcome` is `deny` or `error` | A `code` from [ADR 0017](0017-state-rule-and-errors.md) |
 | `actor` | Always | `{type, id}` (section 3) |
 | `store` | When the event concerns a store | The store name |
-| `object_id` | When the object has one | The object ID that the metadata-format record defines. Objects written before Rumbu managed them have none, and are audited by `key_hmac` only |
+| `object_id` | When the object has one | The object ID that the metadata-format record defines. Objects written before RumbuFS managed them have none, and are audited by `key_hmac` only |
 | `key_hmac` | When the event names a key or prefix | `hmac:<32 hex>`, the [ADR 0001](0001-classification-defaults-and-public-pii.md) section 5 HMAC of `store:key`. Used for every class, including `none`. A prefix (on token mints) is hashed the same way |
 | `class` | When the event concerns an object | The effective class at decision time: `none`, `internal`, `pii` or `sensitive`, explicit or derived. For `access.change` with `outcome: allow` it is the class after the change |
 | `visibility` | When the event concerns an object | `private` or `public`, after the event. For `access.change` with `outcome: allow` it is the visibility after the change |
 | `request_id` | When a request caused the event | The same value as the problem body's `request_id` ([ADR 0017](0017-state-rule-and-errors.md)) |
 | `replica` | Always | The replica's name: the host name by default, or `audit.replica` from config |
 | `client_ip` | When a client made the request | `hmac:<32 hex>` of the client address by default (section 6) |
+| `token_id` (R214) | On a `token.mint` or `url.mint` that gave out a link or token of RumbuFS's own | The `actor.id` that every use of it will have (section 3): the token's `jti`, or for a download link the keyed HMAC of the whole token. It joins a use to the actor that allowed it. A presigned GET has none, because the store answers it |
 
 ### 3. Actors
 
@@ -66,6 +68,7 @@ When a credential fails before its ID is known (an unparseable key or token), `i
 | `url.redeem` | A signed download URL is used |
 | `token.mint` | An upload token is minted, in direct or intake mode, including presigned PUT and multipart create |
 | `intake.upload` | A file arrives with an intake token |
+| `upload.abort` | A direct multipart upload is aborted by the holder of its token, or the sweeper aborts any old multipart upload in a bucket (R190, beta.1) |
 | `auth.fail` | A credential is missing, unknown, invalid, expired or revoked |
 | `policy.deny` | An authenticated caller is refused by scope, prefix or an access rule |
 | `config.load` | The process starts with, or reloads, a valid config |
@@ -96,16 +99,23 @@ Not audited: public-route 404s and every 429, which metrics count; requests that
 - `capability_not_supported` and `requires_index` are audited as `outcome: error` of the operation, not as `policy.deny`.
 - `policy.deny` and `auth.fail` leave out `class` and `visibility` when the object was not read, so those fields appear only when a HEAD or GET had already read it.
 
+**Amended 2026-12-22 (Phase 4, R199).** Direct transfers:
+- **Mint:** a presigned PUT writes `token.mint` with the `object_id` it stamped and the class and visibility the object will have after `complete`. A key that already holds an object is `token.mint` with `outcome: error` and `reason: object_exists`. A presigned GET writes `url.mint`.
+- **`complete`** writes one record per call, with actor `upload_token`: `object.write` when it finishes, also on a repeat; `policy.deny` for a file that is too large, of a wrong type, or whose visibility is no longer legal; `object.write` with `outcome: error` for `upload_mismatch`, `copy_conflict` and store failures; `auth.fail` for the token itself. The `object_id` is always the one the token names, never that of another writer's object.
+- **Multipart:** `upload.abort` has actor `upload_token`; an abort that finds no upload is a `404` and is not audited. When `complete` aborts a wrong upload, its own record says why. A wrong part list is a `400` and is not audited. Part URLs are not recorded one by one: they are covered by the `token.mint` of their upload (R205).
+- **Sweeper:** `upload.abort` with actor `system`, id `sweeper`, the `store` and the `key_hmac`. There is no `object_id`, because a listing does not show it. A failed abort is `outcome: error` with `reason: backend_unavailable`. An upload that is already gone is not audited.
+- The PUT to the store and a read through a presigned GET pass RumbuFS by. Only `complete` and the mints are recorded.
+
 ### 5. Outcome and reason
 - **One refused request, one record.** A failed credential writes `auth.fail`; a refusal by scope, prefix or rule writes `policy.deny`. Both always have `outcome: deny`, and `reason` is the code returned to the caller:
   - `auth.fail`: `unauthenticated`, `token_invalid`, `token_expired`, `token_revoked`.
-  - `policy.deny`: `scope_missing`, `prefix_not_allowed`, `reserved_prefix`, `public_pii_needs_opaque_key`, `sensitive_cannot_be_public`, `class_cannot_be_lowered`, `visibility_above_ceiling`.
+  - `policy.deny`: `scope_missing`, `prefix_not_allowed`, `reserved_prefix`, `public_pii_needs_opaque_key`, `sensitive_cannot_be_public`, `class_cannot_be_lowered`, `visibility_above_ceiling`, `presign_not_allowed` (beta.1).
 - **A permitted operation that fails** with any code other than a 400 one writes its own event with `outcome: error`, if that event would have been written on success. `reason` is the code returned, for example `upload_mismatch` or `backend_unavailable`.
 - **`access.change`** (2026-12-12, Phase 3, C17) is `allow` or `error`. A refusal by rule is `policy.deny`, never `access.change` with `deny`. The `error` reasons are `capability_not_supported`, `requires_index`, `copy_conflict` and `backend_unavailable`.
 - **`config.load`** is always `allow`.
 
 ### 6. Hashed values and client IP
-Every hashed value is `hmac:` plus the first 32 hex characters (lowercase) of HMAC-SHA256(`RUMBU_LOG_HMAC_KEY`, input), the same key and form as [ADR 0001](0001-classification-defaults-and-public-pii.md) section 5. The input is fixed per use:
+Every hashed value is `hmac:` plus the first 32 hex characters (lowercase) of HMAC-SHA256(`RUMBUFS_LOG_HMAC_KEY`, input), the same key and form as [ADR 0001](0001-classification-defaults-and-public-pii.md) section 5. The input is fixed per use:
 
 | Value | HMAC input |
 | --- | --- |
@@ -115,7 +125,7 @@ Every hashed value is `hmac:` plus the first 32 hex characters (lowercase) of HM
 | `jwt` actor `id` | `"sub\|" + subject`, the `sub` claim exactly as in the token |
 
 - **No two uses can collide.** Store names cannot contain `|` or `:` (the config record's store-name grammar), so a `store:key` input has no `|` before its first `:`. Each prefixed input has `|` as its third or fourth character and no `:` before it. The prefixes `ip|`, `tok|` and `sub|` all differ, and none is a prefix of another.
-- **Client IP:** hashed by default. `audit.raw_ip: true` records the plain address instead. IPv6 is in RFC 5952 form. The address is the one Rumbu uses for rate limiting.
+- **Client IP:** hashed by default. `audit.raw_ip: true` records the plain address instead. IPv6 is in RFC 5952 form. The address is the one RumbuFS uses for rate limiting.
 - **JWT subject:** hashed by default, because a `sub` is often an email or a user ID. `audit.raw_subject: true` records it raw.
 - The hashes are pseudonymous, not anonymous: anyone holding the key can enumerate IPv4 space or test a guessed subject. The docs say so.
 
@@ -125,13 +135,13 @@ Raw keys, filenames, query strings and tokens, in any field and in any class. Al
 ### 8. One example per actor type
 
 ```json
-{"v":1,"ts":"2026-12-07T14:03:22.123456789Z","event":"object.write","outcome":"allow","actor":{"type":"api_key","id":"k7q2m4x6p3va"},"store":"docs","object_id":"01a25291-14a7-779b-bf46-518475e2a1f2","key_hmac":"hmac:dcc8f0ab6ee79e4e5f9017ef890dde94","class":"pii","visibility":"private","request_id":"01a25291-1531-79d0-a9fd-0279f5addcc8","replica":"rumbu-0","client_ip":"hmac:acf7125e0036964bc2ad80c2a2c6433c"}
-{"v":1,"ts":"2026-12-07T14:05:10.000412300Z","event":"policy.deny","outcome":"deny","reason":"public_pii_needs_opaque_key","actor":{"type":"jwt","id":"hmac:7afce233899a8fba2d3ad08aad4f59b3"},"store":"docs","object_id":"01a25291-14a7-779b-bf46-518475e2a1f2","key_hmac":"hmac:dcc8f0ab6ee79e4e5f9017ef890dde94","class":"pii","visibility":"private","request_id":"01a25291-15ba-7a9e-870a-a88a57cae04f","replica":"rumbu-1","client_ip":"hmac:a0074c3f3b7f48a8912529e9f7cc701c"}
-{"v":1,"ts":"2026-12-07T14:06:41.731900004Z","event":"url.redeem","outcome":"allow","actor":{"type":"signed_url","id":"hmac:a74c8ebe7a51d2c02d22ef69c7b7911f"},"store":"docs","object_id":"01a25291-14a7-779b-bf46-518475e2a1f2","key_hmac":"hmac:dcc8f0ab6ee79e4e5f9017ef890dde94","class":"pii","visibility":"private","request_id":"01a25291-1643-703a-b987-90afa46b755a","replica":"rumbu-0","client_ip":"hmac:c2d6a0a362beee9b03870761e8b79c4b"}
-{"v":1,"ts":"2026-12-07T14:08:02.500000000Z","event":"object.write","outcome":"error","reason":"upload_mismatch","actor":{"type":"upload_token","id":"01a25291-16cc-7917-96c1-429c781551e0"},"store":"media","object_id":"01a25291-1a2b-7e04-a1c5-6d0e9f3b8a27","key_hmac":"hmac:3cef56534656bb452b69e442e9e69357","class":"none","visibility":"public","request_id":"01a25291-1755-7bcf-9c78-0c12b585ebd8","replica":"rumbu-1","client_ip":"hmac:b7a6ef9bb1653a5244ddf5524404f533"}
-{"v":1,"ts":"2026-12-07T14:09:33.018245671Z","event":"intake.upload","outcome":"allow","actor":{"type":"intake_token","id":"01a25291-17de-78d5-b08b-81268fa8b7ea"},"store":"kyc","object_id":"01a25291-1867-72f3-9a97-14fad7d41d03","key_hmac":"hmac:8ae420742ece9c0b69d5afcd25541d5a","class":"pii","visibility":"private","request_id":"01a25291-18f0-7683-bd3e-65f5817753f6","replica":"rumbu-0","client_ip":"hmac:b047a400422dbb56f51f8af01b8b7902"}
-{"v":1,"ts":"2026-12-07T14:10:05.900100200Z","event":"object.read","outcome":"allow","actor":{"type":"public"},"store":"avatars","object_id":"01a25291-1979-712d-87de-d56d67b777cf","key_hmac":"hmac:99ed44faf0671c568ad4e106b7bd90cc","class":"pii","visibility":"public","request_id":"01a25291-19a2-7c11-8e3d-4b7f0a9c2e61","replica":"rumbu-1","client_ip":"hmac:53167b1f8c452094fb0b741a04b784a4"}
-{"v":1,"ts":"2026-12-07T14:00:00.000000001Z","event":"config.load","outcome":"allow","actor":{"type":"system","id":"startup"},"replica":"rumbu-0"}
+{"v":1,"ts":"2026-12-07T14:03:22.123456789Z","event":"object.write","outcome":"allow","actor":{"type":"api_key","id":"k7q2m4x6p3va"},"store":"docs","object_id":"01a25291-14a7-779b-bf46-518475e2a1f2","key_hmac":"hmac:dcc8f0ab6ee79e4e5f9017ef890dde94","class":"pii","visibility":"private","request_id":"01a25291-1531-79d0-a9fd-0279f5addcc8","replica":"rumbufs-0","client_ip":"hmac:acf7125e0036964bc2ad80c2a2c6433c"}
+{"v":1,"ts":"2026-12-07T14:05:10.000412300Z","event":"policy.deny","outcome":"deny","reason":"public_pii_needs_opaque_key","actor":{"type":"jwt","id":"hmac:7afce233899a8fba2d3ad08aad4f59b3"},"store":"docs","object_id":"01a25291-14a7-779b-bf46-518475e2a1f2","key_hmac":"hmac:dcc8f0ab6ee79e4e5f9017ef890dde94","class":"pii","visibility":"private","request_id":"01a25291-15ba-7a9e-870a-a88a57cae04f","replica":"rumbufs-1","client_ip":"hmac:a0074c3f3b7f48a8912529e9f7cc701c"}
+{"v":1,"ts":"2026-12-07T14:06:41.731900004Z","event":"url.redeem","outcome":"allow","actor":{"type":"signed_url","id":"hmac:a74c8ebe7a51d2c02d22ef69c7b7911f"},"store":"docs","object_id":"01a25291-14a7-779b-bf46-518475e2a1f2","key_hmac":"hmac:dcc8f0ab6ee79e4e5f9017ef890dde94","class":"pii","visibility":"private","request_id":"01a25291-1643-703a-b987-90afa46b755a","replica":"rumbufs-0","client_ip":"hmac:c2d6a0a362beee9b03870761e8b79c4b"}
+{"v":1,"ts":"2026-12-07T14:08:02.500000000Z","event":"object.write","outcome":"error","reason":"upload_mismatch","actor":{"type":"upload_token","id":"01a25291-16cc-7917-96c1-429c781551e0"},"store":"media","object_id":"01a25291-1a2b-7e04-a1c5-6d0e9f3b8a27","key_hmac":"hmac:3cef56534656bb452b69e442e9e69357","class":"none","visibility":"public","request_id":"01a25291-1755-7bcf-9c78-0c12b585ebd8","replica":"rumbufs-1","client_ip":"hmac:b7a6ef9bb1653a5244ddf5524404f533"}
+{"v":1,"ts":"2026-12-07T14:09:33.018245671Z","event":"intake.upload","outcome":"allow","actor":{"type":"intake_token","id":"01a25291-17de-78d5-b08b-81268fa8b7ea"},"store":"kyc","object_id":"01a25291-1867-72f3-9a97-14fad7d41d03","key_hmac":"hmac:8ae420742ece9c0b69d5afcd25541d5a","class":"pii","visibility":"private","request_id":"01a25291-18f0-7683-bd3e-65f5817753f6","replica":"rumbufs-0","client_ip":"hmac:b047a400422dbb56f51f8af01b8b7902"}
+{"v":1,"ts":"2026-12-07T14:10:05.900100200Z","event":"object.read","outcome":"allow","actor":{"type":"public"},"store":"avatars","object_id":"01a25291-1979-712d-87de-d56d67b777cf","key_hmac":"hmac:99ed44faf0671c568ad4e106b7bd90cc","class":"pii","visibility":"public","request_id":"01a25291-19a2-7c11-8e3d-4b7f0a9c2e61","replica":"rumbufs-1","client_ip":"hmac:53167b1f8c452094fb0b741a04b784a4"}
+{"v":1,"ts":"2026-12-07T14:00:00.000000001Z","event":"config.load","outcome":"allow","actor":{"type":"system","id":"startup"},"replica":"rumbufs-0"}
 ```
 
 ## Consequences
@@ -142,7 +152,7 @@ Raw keys, filenames, query strings and tokens, in any field and in any class. Al
   - The closed event and reason sets let operators alert on exact values.
 - **Negative:**
   - A denied request's record does not name the operation it tried; the request log line with the same `request_id` does.
-  - Rotating `RUMBU_LOG_HMAC_KEY` breaks correlation of key, IP, token and subject hashes across the rotation ([ADR 0001](0001-classification-defaults-and-public-pii.md) section 5).
+  - Rotating `RUMBUFS_LOG_HMAC_KEY` breaks correlation of key, IP, token and subject hashes across the rotation ([ADR 0001](0001-classification-defaults-and-public-pii.md) section 5).
   - Stateless mode keeps only log lines, which is why it is not HIPAA-ready ([ADR 0004](0004-compliance-readiness-and-audit-integrity.md)).
 
 ## Alternatives considered

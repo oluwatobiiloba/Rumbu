@@ -6,6 +6,7 @@ import (
 	"crypto/md5" //nolint:gosec // expected ETag values.
 	"encoding/hex"
 	"errors"
+	"net/http"
 	"slices"
 	"sync"
 	"testing"
@@ -19,7 +20,7 @@ import (
 
 func TestMemfakeConformance(t *testing.T) {
 	t.Parallel()
-	backendtest.Run(t, func(*testing.T) backend.Backend { return memfake.New() })
+	backendtest.Run(t, func(t *testing.T) backend.Backend { return memfake.New().Serve(t) })
 }
 
 func mk(t *testing.T, s string) key.Key {
@@ -66,11 +67,11 @@ func TestETags(t *testing.T) {
 		t.Fatal("completed upload still open")
 	}
 	_, err = f.CompleteMultipart(ctx, k, id, nil, backend.WriteCondition{})
-	if !errors.Is(err, backend.ErrNotFound) {
+	if !errors.Is(err, backend.ErrNoSuchUpload) {
 		t.Fatalf("second complete: %v", err)
 	}
 	_, err = f.CompleteMultipart(ctx, k, "nope", nil, backend.WriteCondition{})
-	if !errors.Is(err, backend.ErrNotFound) {
+	if !errors.Is(err, backend.ErrNoSuchUpload) {
 		t.Fatalf("unknown upload: %v", err)
 	}
 }
@@ -183,19 +184,19 @@ func TestCopiesAreIsolated(t *testing.T) {
 	t.Parallel()
 	f := memfake.New()
 	k := mk(t, "dir/k")
-	meta := map[string]string{"Rumbu-ID": "a"}
+	meta := map[string]string{"Rumbufs-ID": "a"}
 	if _, err := f.Put(context.Background(), k, bytes.NewReader([]byte("abc")), 3, backend.PutOptions{Metadata: meta}); err != nil {
 		t.Fatal(err)
 	}
-	meta["rumbu-id"] = "changed"
+	meta["rumbufs-id"] = "changed"
 	data, got, ok := f.Object("dir/k")
-	if !ok || string(data) != "abc" || got["rumbu-id"] != "a" {
+	if !ok || string(data) != "abc" || got["rumbufs-id"] != "a" {
 		t.Fatalf("got %q %v %v", data, got, ok)
 	}
 	data[0] = 'z'
-	got["rumbu-id"] = "z"
+	got["rumbufs-id"] = "z"
 	data, got, _ = f.Object("dir/k")
-	if string(data) != "abc" || got["rumbu-id"] != "a" {
+	if string(data) != "abc" || got["rumbufs-id"] != "a" {
 		t.Fatal("Object must return copies")
 	}
 	if _, _, ok := f.Object("missing"); ok {
@@ -476,5 +477,38 @@ func TestMemfakeFailN(t *testing.T) {
 	}
 	if got := len(f.Calls()); got != 3 {
 		t.Fatalf("calls = %d, want 3", got)
+	}
+}
+
+func TestServeKeepsHooksForRumbuFS(t *testing.T) {
+	t.Parallel()
+	f := memfake.New().Serve(t)
+	ctx := context.Background()
+	p, err := f.PresignPut(ctx, mk(t, "a"), backend.PutOptions{}, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Fail("Put", backend.ErrUnavailable) // RumbuFS's writes fail, the client's do not
+	req, err := http.NewRequestWithContext(ctx, p.Method, p.URL, bytes.NewReader([]byte("x")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for n, v := range p.Headers {
+		req.Header.Set(n, v)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if data, _, ok := f.Object("a"); res.StatusCode != http.StatusOK || !ok || string(data) != "x" {
+		t.Fatalf("status %d, stored %q, %v", res.StatusCode, data, ok)
+	}
+	if got := f.Calls(); !slices.Equal(got, []string{"PresignPut"}) {
+		t.Fatalf("calls = %v", got)
+	}
+	f.Fail("PresignGet", backend.ErrUnavailable)
+	if _, err := f.PresignGet(ctx, mk(t, "a"), backend.PresignGetOptions{}, time.Minute); !errors.Is(err, backend.ErrUnavailable) {
+		t.Fatalf("injected failure: got %v", err)
 	}
 }

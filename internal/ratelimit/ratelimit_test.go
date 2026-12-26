@@ -94,3 +94,24 @@ func TestLimiterBounded(t *testing.T) {
 		t.Fatalf("len = %d", l.Len())
 	}
 }
+
+func TestIDLimiter(t *testing.T) {
+	c := newClock()
+	l := NewID(Config{PerSecond: 1, Burst: 2, Clients: 2}, c.now)
+	for i, want := range []bool{true, true, false} {
+		if l.Allow("a") != want {
+			t.Fatalf("use %d allowed = %v, want a burst of 2", i+1, !want)
+		}
+	}
+	if !l.Allow("b") {
+		t.Fatal("two IDs share a bucket")
+	}
+	c.t = c.t.Add(time.Second)
+	if !l.Allow("a") || l.Allow("a") {
+		t.Fatal("the bucket did not refill by one")
+	}
+	l.Allow("c")
+	if l.Len() != 2 {
+		t.Fatalf("len = %d", l.Len())
+	}
+}

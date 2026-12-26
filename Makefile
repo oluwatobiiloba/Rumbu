@@ -1,6 +1,6 @@
 VERSION ?= $(shell git describe --tags --always --dirty)
 
-.PHONY: lint test vuln build image check fuzz-short
+.PHONY: lint test vuln build image check fuzz-short browser
 
 lint:
 	go tool golangci-lint run ./...
@@ -12,13 +12,16 @@ vuln:
 	go tool govulncheck ./...
 
 build:
-	CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(VERSION)" -o rumbu ./cmd/rumbu
+	CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(VERSION)" -o rumbufs ./cmd/rumbufs
 
 image:
-	docker buildx build --build-arg VERSION=$(VERSION) --platform linux/amd64,linux/arm64 -t rumbu:dev .
+	docker buildx build --build-arg VERSION=$(VERSION) --platform linux/amd64,linux/arm64 -t rumbufs:dev .
+
+# Fetches a pinned headless Chrome once (about 100 MB).
+browser:
+	bash test/browser/run.sh
 
 fuzz-short:
-	go test ./internal/key -run '^$$' -fuzz FuzzParse -fuzztime 30s
-	go test ./internal/transfer -run '^$$' -fuzz FuzzParseRange -fuzztime 30s
+	bash scripts/fuzz.sh 30s
 
 check: lint test vuln

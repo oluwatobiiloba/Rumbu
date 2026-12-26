@@ -151,8 +151,8 @@ func TestCopyReservedDestination403(t *testing.T) {
 	hn.put("docs/a", "x")
 	hn.audit.Reset()
 	before := len(hn.mem.Calls())
-	hn.wantProblem(hn.copyReq("copy", "docs/a", ".rumbu/x"), 403, "reserved_prefix")
-	hn.wantProblem(hn.copyReq("copy", ".rumbu/x", "docs/b"), 403, "reserved_prefix")
+	hn.wantProblem(hn.copyReq("copy", "docs/a", ".rumbufs/x"), 403, "reserved_prefix")
+	hn.wantProblem(hn.copyReq("copy", ".rumbufs/x", "docs/b"), 403, "reserved_prefix")
 	for _, l := range hn.onlyAudit(2) {
 		if l["event"] != audit.EventPolicyDeny || l["reason"] != "reserved_prefix" {
 			t.Errorf("audit = %v", l)

@@ -136,7 +136,7 @@ Nothing here is automated. Each item is the owner's to do. The executor waits un
   - `func run(args []string, stdout, stderr io.Writer) int` in `cmd/rumbu/main.go`;
   - the package var `version = "dev"`, overridden by `-ldflags "-X main.version=…"`.
 
-- [ ] **Step 1: Initialise the repo.** Run `git init -b main` in `/Users/oluwatobilobaaremu/Rumbu`, then `go mod init github.com/<login>/rumbu`. Set `go 1.27` and `toolchain go1.27.4` in `go.mod`.
+- [ ] **Step 1: Initialise the repo.** Run `git init -b main` in the empty project folder, then `go mod init github.com/<login>/rumbu`. Set `go 1.27` and `toolchain go1.27.4` in `go.mod`.
 - [ ] **Step 2: Write the failing tests** in `cmd/rumbu/main_test.go`:
 
 ```go
