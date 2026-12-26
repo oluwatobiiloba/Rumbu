@@ -39,7 +39,7 @@ func (s *server) getSignedDownload(w http.ResponseWriter, r *http.Request) {
 	o := &objReq{actor: actor, store: d.Store, be: s.stores[d.Store], pol: s.policy(d.Store), k: d.Key}
 	setObject(r, o.store, o.k)
 	ruleMax := o.pol.Evaluate(o.k).SignedURLMaxTTL.Value
-	if o.be == nil || o.k.IsReserved() || o.k.IsFolderMarker() || !s.tokens.Caps.Allows(d.Class, d.Lifetime(), ruleMax) {
+	if o.be == nil || o.checkName(o.k, nil) != nil || o.k.IsReserved() || o.k.IsFolderMarker() || !s.tokens.Caps.Allows(d.Class, d.Lifetime(), ruleMax) {
 		s.refuseToken(w, r, s.objRecord(r, o, "", "", ""), CodeTokenInvalid)
 		return
 	}

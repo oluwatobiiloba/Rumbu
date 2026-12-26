@@ -21,15 +21,35 @@ type Capabilities struct {
 	// presigned PUT whose signed headers were changed, dropped or added to
 	// (S1, R187).
 	Presign bool
+	// LeadingSlash: "/a" and "a" are two files. DoubleSlash: "a//b" and "a\b"
+	// are not the file "a/b". On a store that lacks one, those names are
+	// refused (KeepsApart).
+	LeadingSlash, DoubleSlash bool
 }
 
+// Name is a key.Key or a key.Prefix.
+type Name interface {
+	LeadingSlash() bool
+	DoubleSlash() bool
+}
+
+// KeepsApart reports whether n can only mean the file or folder that it spells. When it is false the store may read n as
+// another name. The rules and prefixes were then compared with a name that is
+// not the one of the file, so such a name must be refused before any of them
+// is asked (ADR 0008).
+func (c Capabilities) KeepsApart(n Name) bool {
+	return (c.LeadingSlash || !n.LeadingSlash()) && (c.DoubleSlash || !n.DoubleSlash())
+}
+
+// LeadingSlash is not set for r2 because nobody has measured it there. Setting it
+// later breaks no one, clearing it would.
 var presets = map[string]Capabilities{
-	"aws":       {ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true, ConditionalPut: true, Presign: true},
+	"aws":       {ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true, ConditionalPut: true, Presign: true, LeadingSlash: true, DoubleSlash: true},
 	"b2":        {},
 	"custom":    {},
-	"garage":    {ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true, Presign: true},
+	"garage":    {ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true, Presign: true, DoubleSlash: true},
 	"gcs":       {},
-	"r2":        {ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true, ConditionalPut: true, Presign: true},
+	"r2":        {ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true, ConditionalPut: true, Presign: true, DoubleSlash: true},
 	"seaweedfs": {ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true, ConditionalPut: true, Presign: true},
 }
 
@@ -51,7 +71,7 @@ func PresetNames() []string {
 
 // FlagNames lists the capability flag names, sorted.
 func FlagNames() []string {
-	return []string{"conditional_copy", "conditional_put", "copy_replace_metadata", "list_continuation", "presign", "server_side_copy"}
+	return []string{"conditional_copy", "conditional_put", "copy_replace_metadata", "double_slash", "leading_slash", "list_continuation", "presign", "server_side_copy"}
 }
 
 func (c *Capabilities) field(name string) *bool {
@@ -62,6 +82,10 @@ func (c *Capabilities) field(name string) *bool {
 		return &c.ConditionalPut
 	case "copy_replace_metadata":
 		return &c.CopyReplaceMetadata
+	case "double_slash":
+		return &c.DoubleSlash
+	case "leading_slash":
+		return &c.LeadingSlash
 	case "list_continuation":
 		return &c.ListContinuation
 	case "presign":

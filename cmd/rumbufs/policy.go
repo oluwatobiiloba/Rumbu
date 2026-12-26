@@ -87,6 +87,10 @@ func policyCmd(args, environ []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, "rumbufs: unknown store")
 		return exitUsage
 	}
+	if !sc.Caps.KeepsApart(k) {
+		_, _ = fmt.Fprintln(stderr, "rumbufs: this store has no such key: it would read it as another name")
+		return exitUsage
+	}
 	_, _ = fmt.Fprint(stdout, sc.Policy.Explain(k, generated))
 	return exitOK
 }

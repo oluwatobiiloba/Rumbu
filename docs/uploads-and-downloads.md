@@ -63,7 +63,7 @@ Each check runs before any byte of the body reaches the store. The first one tha
 | 2 | The key has `objects:write` | `403 scope_missing` |
 | 3 | The store exists and the key may use it | `404 not_found` (one identical body for both cases) |
 | 4 | createObject form only: the fields are read up to the file part | `400 invalid_request`, `413 payload_too_large`, `408 client_timeout` |
-| 5 | The key (PUT) or prefix (createObject) is valid | `400 invalid_key` |
+| 5 | The key (PUT) or prefix (createObject) is valid, and the store does not [read it as another](deployment.md#names-a-store-reads-as-another) | `400 invalid_key` |
 | 6 | The key is not under the reserved `.rumbufs/` prefix | `403 reserved_prefix` |
 | 7 | The API key's prefixes allow it | `403 prefix_not_allowed` |
 | 8 | The `Rumbufs-Visibility` and `Rumbufs-Classification` values (or form fields) are valid, and not repeated | `400 invalid_request` |

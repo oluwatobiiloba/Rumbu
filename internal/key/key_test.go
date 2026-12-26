@@ -182,3 +182,25 @@ func TestPrefixWithin(t *testing.T) {
 		t.Error("PrefixWithin wrong")
 	}
 }
+
+func TestSlashes(t *testing.T) {
+	for s, want := range map[string][2]bool{
+		"a/b": {}, "a/": {}, "a%2F%2Fb": {}, "a\u2215\u2215b": {}, "/a": {true, false}, "/": {true, false},
+		"a//b": {false, true}, "a//": {false, true}, `a\b`: {false, true}, `\a`: {false, true}, "//a": {true, true},
+	} {
+		k, err := Parse(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := ParsePrefix(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := [2]bool{k.LeadingSlash(), k.DoubleSlash()}; got != want {
+			t.Errorf("key %q: leading, double = %v, want %v", s, got, want)
+		}
+		if got := [2]bool{p.LeadingSlash(), p.DoubleSlash()}; got != want {
+			t.Errorf("prefix %q: leading, double = %v, want %v", s, got, want)
+		}
+	}
+}

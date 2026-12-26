@@ -225,6 +225,7 @@ Notes:
 - **Control bytes:** both providers rejected a NUL (0x00) in the key with 400 (aws `BadRequest`; r2 an HTML error page the SDK could not parse). Both stored and returned keys containing 0x7f and 0x1f, which the Rumbu rule (400 for bytes below 0x20 and 0x7f) rejects, so that rule is stricter than either provider and must be enforced by Rumbu itself.
 - **Length:** both stored a 1,024-byte key and rejected 1,025 bytes with 400 (aws `KeyTooLongError`, r2 `InvalidObjectName`), matching the Rumbu 1,024-byte rule. The limit applies to the whole key, so the Rumbu key must leave room for any prefix the service adds.
 - Every other key (spaces, `?`, `#`, `;`, `+`, a literal `%2F`, a trailing slash, a leading slash, a double slash, backslash, CJK, emoji, NFD) round-tripped on both providers (put, head, get, and byte-identical list).
+- **Correction, 2026-12-26:** every key sat behind the run prefix, so the row `/a` tested `<prefix>//a`, a double slash. A name that starts with `/` was not tested. See [ADR 0008](../decisions/0008-key-grammar.md#names-a-store-reads-as-another).
 - Cleanup: all stored keys were deleted (aws 29 plus 2 probe keys, r2 20 plus 2) and a listing of `spike/s4/` on both providers afterwards shows objects=0 and in-progress multipart uploads=0 (last lines of the raw file).
 
 #### Real-provider findings

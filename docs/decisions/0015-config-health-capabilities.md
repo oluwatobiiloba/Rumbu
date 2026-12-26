@@ -71,7 +71,7 @@ The second exists because CI and local quickstarts use garage and seaweedfs, whi
 
 ### 6. Capabilities
 
-- **Presets are the declared truth, and config overrides them.** A preset (garage, seaweedfs, aws, r2; b2, gcs and `custom` declare no flag, section 8) sets the capability flags. Evidence-backed values so far: `conditional_copy=true` on all four (S3 C3 and C4b, CP4); unset for b2 and gcs.
+- **Presets are the declared truth, and config overrides them.** A preset (garage, seaweedfs, aws, r2; b2, gcs and `custom` declare no flag, section 8) sets the capability flags. Evidence-backed values so far: `conditional_copy=true` on all four (S3 C3 and C4b, CP4); unset for b2 and gcs. **Amended 2026-12-26 (R248):** `double_slash` and `leading_slash` say which names a store keeps apart. With one false, such a name is `400 invalid_key`, not a 501 ([ADR 0008](0008-key-grammar.md#names-a-store-reads-as-another)).
 - **`rumbufs probe <store>`** is an explicit command. It writes only under `.rumbufs/probe/` in the store, removes what it wrote (including any multipart it started), and prints the differences between the probed result and the preset. It does not edit config. Exit status is non-zero when a difference exists (design call). **Amended 2026-12-12 (Phase 2, C24):** the exit status is 3 for a difference; see section 8.
 - **No write probes at startup.** Startup reads config only. A wrong preset is found by `rumbufs probe`, or by `501 capability_not_supported` at use.
 - `.rumbufs/probe/` is a reserved prefix: ADR 0008 defines it and refuses client keys under `.rumbufs/`, and listings never return `.rumbufs/` entries ([ADR 0014](0014-listing.md) section 4).

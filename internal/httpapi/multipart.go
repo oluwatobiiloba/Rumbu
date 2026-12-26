@@ -240,7 +240,7 @@ func (s *server) directToken(w http.ResponseWriter, r *http.Request) (token.Uplo
 	}
 	o := &objReq{actor: actor, store: u.Store, be: s.stores[u.Store], pol: s.policy(u.Store), k: u.Key, objectID: u.ObjectID}
 	setObject(r, o.store, o.k)
-	if o.be == nil || o.k.IsReserved() || o.k.IsFolderMarker() || (u.UploadID != "" && u.Size < 1) {
+	if o.be == nil || o.checkName(o.k, nil) != nil || o.k.IsReserved() || o.k.IsFolderMarker() || (u.UploadID != "" && u.Size < 1) {
 		s.refuseDirect(w, r, o, CodeTokenInvalid)
 		return u, nil, false
 	}

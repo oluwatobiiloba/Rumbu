@@ -314,3 +314,35 @@ func TestNightlyFuzzesAll(t *testing.T) {
 		}
 	}
 }
+
+// TestNamesAreChecked: a store may read one name as another, so a request's key
+// or prefix must go through the helpers in httpapi/objects.go, which check that.
+func TestNamesAreChecked(t *testing.T) {
+	parse := regexp.MustCompile(`\bkey\.(Parse|ParsePrefix|FromPath)\b`)
+	files, err := filepath.Glob("../httpapi/*.go")
+	if err != nil || len(files) == 0 {
+		t.Fatal("no source files", err)
+	}
+	found := 0
+	for _, p := range files {
+		if strings.HasSuffix(p, "_test.go") {
+			continue
+		}
+		src, err := os.ReadFile(p) //nolint:gosec // a source file of this repository.
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for line := range strings.Lines(string(src)) {
+			if !strings.HasPrefix(strings.TrimSpace(line), "//") {
+				n += len(parse.FindAllString(line, -1))
+			}
+		}
+		if found += n; n > 0 && filepath.Base(p) != "objects.go" {
+			t.Errorf("%s makes a key itself; use keyFromPath, keyFrom or prefixFrom", p)
+		}
+	}
+	if found != 3 {
+		t.Errorf("httpapi makes keys in %d places, want the 3 helpers", found)
+	}
+}

@@ -65,6 +65,8 @@ var reference = []refSection{
 		{"STORES__<NAME>__CAPABILITIES__CONDITIONAL_COPY", "the preset's", "`true` or `false`", "A copy can depend on the source being unchanged."},
 		{"STORES__<NAME>__CAPABILITIES__CONDITIONAL_PUT", "the preset's", "`true` or `false`", "A write can depend on the key being unchanged. See [Conditional writes](deployment.md#conditional-writes)."},
 		{"STORES__<NAME>__CAPABILITIES__PRESIGN", "the preset's", "`true` or `false`", "Presigned URLs work, and a changed signed header is refused."},
+		{"STORES__<NAME>__CAPABILITIES__LEADING_SLASH", "the preset's", "`true` or `false`", "`/a` and `a` are two files. If not, RumbuFS refuses a name that starts with `/`. See [Names a store reads as another](deployment.md#names-a-store-reads-as-another)."},
+		{"STORES__<NAME>__CAPABILITIES__DOUBLE_SLASH", "the preset's", "`true` or `false`", "`a//b`, `a\\b` and `a/b` are three files. If not, RumbuFS refuses a name with `//` or `\\`."},
 	}},
 	{"API keys", "One block per key. `rumbufs apikey new` prints a key and its hash.", []ref{
 		{"API_KEYS__<NAME>__HASH", "required", "`<id>:sha256:<hex>`", "The hash, never the key itself."},

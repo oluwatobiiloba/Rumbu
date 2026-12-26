@@ -45,5 +45,5 @@ Outside dev mode RumbuFS refuses an `http://` endpoint, so serve the S3 port wit
 ## Good to know
 
 - **Protect the other ports.** The filer and the master of SeaweedFS have interfaces of their own, which do not ask for this identity. Whoever reaches them can change files and access. Keep them on a private network.
-- **Names:** at most 255 bytes between two slashes.
+- **Names:** at most 255 bytes between two slashes. SeaweedFS reads `//` and `\` as `/` and drops a `/` at the start, so RumbuFS [refuses such names](../deployment.md#names-a-store-reads-as-another).
 - **An internal address.** If browsers use presigned URLs and reach SeaweedFS under another name, set [`presign_endpoint`](../deployment.md#presigned-urls).

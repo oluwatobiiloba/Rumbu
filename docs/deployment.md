@@ -86,7 +86,7 @@ RumbuFS refuses to start when it sees a `RUMBUFS_*` variable it does not know, i
 
 ## Presets and `rumbufs probe`
 
-Every store names a preset: `aws`, `b2`, `custom`, `garage`, `gcs`, `r2` or `seaweedfs` (`RUMBUFS_STORES__<NAME>__PRESET`). A store without one refuses startup. A preset sets six capability flags, which say what the store can do:
+Every store names a preset: `aws`, `b2`, `custom`, `garage`, `gcs`, `r2` or `seaweedfs` (`RUMBUFS_STORES__<NAME>__PRESET`). A store without one refuses startup. A preset sets eight capability flags, which say what the store can do:
 
 | Flag | garage | seaweedfs | aws | r2 | b2, gcs, custom |
 | --- | --- | --- | --- | --- | --- |
@@ -96,11 +96,14 @@ Every store names a preset: `aws`, `b2`, `custom`, `garage`, `gcs`, `r2` or `sea
 | `conditional_copy` | true | true | true | true | false |
 | `conditional_put` | false | true | true | true | false |
 | `presign` | true | true | true | true | false |
+| `double_slash` | true | false | true | true | false |
+| `leading_slash` | false | false | true | false | false |
 
-b2 and gcs were never run, so they claim nothing. Override one flag with `RUMBUFS_STORES__<NAME>__CAPABILITIES__<FLAG>` (`capabilities.<flag>` in YAML). An operation that needs a false flag answers `501 capability_not_supported`. Two flags are exceptions:
+b2 and gcs were never run, so they claim nothing. Override one flag with `RUMBUFS_STORES__<NAME>__CAPABILITIES__<FLAG>` (`capabilities.<flag>` in YAML). An operation that needs a false flag answers `501 capability_not_supported`. These are exceptions:
 
 - `conditional_copy`: with it false, copy, move and metadata PATCH compare the object's ETag before and after the copy, retry once, then answer `409 copy_conflict`. The last writer wins.
 - `conditional_put`: with it false, a content PUT is not conditional, and the last writer wins. It is not a 501. See [Conditional writes](#conditional-writes). A presigned PUT is a 501, because its URL would take more than one upload ([below](#presigned-urls)).
+- `double_slash` and `leading_slash`: with one false, a name of that kind is `400 invalid_key`. See [Names a store reads as another](#names-a-store-reads-as-another).
 
 Copy and move need `copy_replace_metadata` as well as `server_side_copy`, because they stamp the destination's access state. The access PATCH needs both too.
 
@@ -199,7 +202,7 @@ The rate limiter and the audit `client_ip` need the visitor's address. By defaul
 
 ## Checking a policy: `rumbufs policy explain`
 
-`rumbufs policy explain [--config <path>] [--generated] [--] <store> <key>` prints the policy RumbuFS would apply to a write of that key that states no visibility, with the rule behind each value. It loads the config the way `probe` does and makes no backend call. Exit 0 on success, 1 when the config is refused, 2 for a usage error, an unknown store, an invalid key or a reserved key. `--generated` asks as if RumbuFS had generated the key. The output is human text and may change between releases. It echoes the key you typed, so do not paste its output where the key must stay secret. For the example above:
+`rumbufs policy explain [--config <path>] [--generated] [--] <store> <key>` prints the policy RumbuFS would apply to a write of that key that states no visibility, with the rule behind each value. It loads the config the way `probe` does and makes no backend call. Exit 0 on success, 1 when the config is refused, 2 for a usage error, an unknown store, an invalid key, a key that this store [reads as another](#names-a-store-reads-as-another) or a reserved key. `--generated` asks as if RumbuFS had generated the key. The output is human text and may change between releases. It echoes the key you typed, so do not paste its output where the key must stay secret. For the example above:
 
 ```
 $ rumbufs policy explain --config rumbufs.yaml media avatars/ada.png
@@ -406,6 +409,22 @@ On SIGTERM RumbuFS waits `RUMBUFS_SERVER__DRAIN_DELAY` (default `0s`), then drai
     DRAIN_DELAY + SHUTDOWN_TIMEOUT + 5 s
 
 so `docker stop -t`, or Kubernetes `terminationGracePeriodSeconds`, must be at least that. With the defaults that is 25 s, and Docker's own default of 10 s is too short. A second signal ends the process at once.
+
+## Names a store reads as another
+
+To S3, a name is plain text: `a/b`, `a//b` and `/a/b` are three files. Some stores change the name first and find one file under several names:
+
+| Store | Reads as `a/b` | RumbuFS refuses |
+| --- | --- | --- |
+| SeaweedFS | `a//b`, `a\b`, `/a/b` | `//`, `\`, and `/` at the start |
+| Garage | `/a/b` | `/` at the start |
+
+Your rules and the prefixes of your API keys are compared with the name in the request. If the store then opened another file, a rule for that file would not have been asked. So RumbuFS refuses these names on these stores: `400 invalid_key`, and `404` on the public route. No file is lost, because each has a normal name. Listings show that one.
+
+- **B2, Google Cloud Storage and `custom`** refuse all of them, because nobody has measured these stores. The same holds for `/` at the start on R2. If you have such names, run `rumbufs probe`. When it says `true` for `double_slash` or `leading_slash`, you can switch that flag on.
+- **Never switch on a flag that probes `false`.** It would let a client get around your rules.
+- **A rule** whose `match` has `//` or `\` stops the start on a store that has no such names, because it would protect nothing.
+- **A key prefix** such as `/docs/` opens nothing on such a store. Write `docs/`.
 
 ## Backend key-length limits
 

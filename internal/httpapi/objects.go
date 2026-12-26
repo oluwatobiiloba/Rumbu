@@ -92,10 +92,45 @@ func (s *server) deny(w http.ResponseWriter, r *http.Request, rec audit.Record, 
 	writeProblem(w, r, c, detail)
 }
 
-// objectKey takes the key from the chi wildcard; see key.FromPath for how a
+// errOtherName refuses a valid key that the store would read as another one.
+var errOtherName = errors.New("the store reads the key as another name")
+
+// keyFromPath, keyFrom and prefixFrom are the only way a name in a request
+// becomes a key or a prefix (archtest.TestNamesAreChecked): each checks the
+// grammar, then that the store keeps the name apart from every other.
+
+// keyFromPath takes the key from the chi wildcard; see key.FromPath for how a
 // raw path is decoded.
-func objectKey(r *http.Request) (key.Key, error) {
-	return key.FromPath(chi.URLParam(r, "*"), r.URL.RawPath != "")
+func (o *objReq) keyFromPath(r *http.Request) (key.Key, error) {
+	k, err := key.FromPath(chi.URLParam(r, "*"), r.URL.RawPath != "")
+	return k, o.checkName(k, err)
+}
+
+// keyFrom takes a key from a JSON body.
+func (o *objReq) keyFrom(raw string) (key.Key, error) {
+	k, err := key.Parse(raw)
+	return k, o.checkName(k, err)
+}
+
+// prefixFrom takes a prefix from a query or a JSON body.
+func (o *objReq) prefixFrom(raw string) (key.Prefix, error) {
+	p, err := key.ParsePrefix(raw)
+	return p, o.checkName(p, err)
+}
+
+func (o *objReq) checkName(n backend.Name, err error) error {
+	if err == nil && !o.be.Capabilities().KeepsApart(n) {
+		return errOtherName
+	}
+	return err
+}
+
+// badName answers a key or prefix that is not valid.
+func badName(w http.ResponseWriter, r *http.Request, err error, detail string) {
+	if errors.Is(err, errOtherName) {
+		detail = `This store reads the name as another one. A "/" at the start, "//" and "\" can cause that.`
+	}
+	writeProblem(w, r, CodeInvalidKey, detail)
 }
 
 // prepareStore runs steps 1 to 3 of the check order for a route with no key:
@@ -138,9 +173,9 @@ func (s *server) prepare(w http.ResponseWriter, r *http.Request, scope auth.Scop
 	if !ok {
 		return nil, false
 	}
-	k, err := objectKey(r)
+	k, err := o.keyFromPath(r)
 	if err != nil || (!folderOK && k.IsFolderMarker()) {
-		writeProblem(w, r, CodeInvalidKey, "The object key is not valid.")
+		badName(w, r, err, "The object key is not valid.")
 		return nil, false
 	}
 	setObject(r, o.store, k)

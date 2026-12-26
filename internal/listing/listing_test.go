@@ -177,6 +177,28 @@ func TestOmitsReservedAndInvalid(t *testing.T) {
 	}
 }
 
+// TestOmitsOtherNames: a name that no request may use on this store is left out
+// and counted, like an invalid one.
+func TestOmitsOtherNames(t *testing.T) {
+	t.Parallel()
+	s, _, _, r := setup(t)
+	f := memfake.NewWithCaps(backend.Capabilities{ListContinuation: true})
+	put(f, 1, "a//b", "c/d", "/e", `f\g`)
+	p, err := s.List(context.Background(), f, Request{Store: store, Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := names(p); strings.Join(got, ",") != "c/d" || r.omitted["invalid"] != 3 {
+		t.Fatalf("flat = %v, omitted = %v", got, r.omitted)
+	}
+	if p, err = s.List(context.Background(), f, Request{Store: store, Delimiter: "/", Limit: 100}); err != nil {
+		t.Fatal(err)
+	}
+	if got := names(p); strings.Join(got, ",") != "a/,c/" { // "a/" is a good name, "/" is not.
+		t.Fatalf("delimited = %v", got)
+	}
+}
+
 // inject makes the first n List calls return pages made by mk(i), then passes through.
 func inject(f *memfake.Fake, n int, mk func(i int, o backend.ListOptions) backend.ListPage) *int {
 	calls := new(int)

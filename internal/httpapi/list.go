@@ -15,7 +15,6 @@ import (
 	"github.com/oluwatobiiloba/rumbu/internal/access"
 	"github.com/oluwatobiiloba/rumbu/internal/auth"
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
 	"github.com/oluwatobiiloba/rumbu/internal/listing"
 	"github.com/oluwatobiiloba/rumbu/internal/transfer"
 )
@@ -43,9 +42,9 @@ func (s *server) listObjects(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	pre, err := key.ParsePrefix(q.Get("prefix"))
+	pre, err := o.prefixFrom(q.Get("prefix"))
 	if err != nil {
-		writeProblem(w, r, CodeInvalidKey, "The prefix is not valid.")
+		badName(w, r, err, "The prefix is not valid.")
 		return
 	}
 	if pre.IsReserved() {

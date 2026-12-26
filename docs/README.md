@@ -33,7 +33,7 @@ RumbuFS is a file service that you run in front of your own S3-compatible bucket
 | [PII and visibility](architecture/pii-and-visibility.md) | How classes, visibility and the public route behave, with and without rules |
 | [Threat model](security/threat-model.md) | What we protect against, and the risks accepted or still open |
 | [Compliance plan](architecture/compliance-and-hipaa.md) | Which release brings what for HIPAA, GDPR, NDPA and SOC 2 |
-| [Rulings map](decisions/rulings.md) | What the labels R1 to R246 and N1 to N6 in the docs refer to |
+| [Rulings map](decisions/rulings.md) | What the labels R1 to R248 and N1 to N6 in the docs refer to |
 
 ## Decision records
 

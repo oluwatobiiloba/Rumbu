@@ -32,6 +32,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
 	"github.com/oluwatobiiloba/rumbu/internal/auth"
+	"github.com/oluwatobiiloba/rumbu/internal/backend"
 )
 
 // server is the rumbufs binary started once for all HTTP cases, with one store
@@ -422,6 +423,7 @@ func TestHTTP(t *testing.T) {
 		{"HTTP-PATCH", "copy_replace_metadata", httpPatch},
 		{"HTTP-FORM", "", httpForm},
 		{"HTTP-SCOPE", "", httpScope},
+		{"HTTP-NAMES", "server_side_copy", httpNames},
 		{"HTTP-PUB-404", "", httpPub404},
 		{"HTTP-PUB-SERVE", "", httpPubServe},
 		{"HTTP-PUB-PII", "copy_replace_metadata", httpPubPII},
@@ -633,6 +635,53 @@ func httpForm(t *testing.T, e *httpEnv) {
 	}
 	if sha256.Sum256(g.body) != sha256.Sum256(payload) {
 		t.Errorf("the form body differs after the round trip")
+	}
+}
+
+// httpNames: no other spelling of a name reads, changes or publishes the file
+// (ADR 0008). A store reads "a//b" as "a/b" or it does not; the preset says
+// which, and this is where a wrong preset shows.
+func httpNames(t *testing.T, e *httpEnv) {
+	dir := testKey(t, "")
+	name := "names-" + newUUID(t)
+	k := dir + "pubrule/" + name // the rule makes it pii, which is never public under this name.
+	e.put(t, k, "text/plain", "the file")
+	caps, _ := backend.Preset(e.target)
+	for what, s := range map[string]string{
+		"a slash at the start": "/" + k,
+		"a double slash":       dir + "pubrule//" + name,
+		"a backslash":          dir + `pubrule\` + name,
+		"both":                 dir + `pubrule/\` + name,
+	} {
+		apart := caps.KeepsApart(mustKey(t, s))
+		check := func(op string, r apiResp) {
+			t.Helper()
+			if !apart {
+				e.wantProblem(t, op+" with "+what, r, http.StatusBadRequest, "invalid_key")
+			} else if r.status == http.StatusBadRequest {
+				t.Errorf("%s with %s: refused, but the preset says the store keeps such names apart", op, what)
+			}
+		}
+		get := e.call(t, http.MethodGet, e.objectPath(s), nil, nil)
+		check("GET", get)
+		if get.status == http.StatusOK {
+			t.Errorf("GET with %s reads a file nobody stored", what)
+		}
+		check("PATCH access", e.patchAccess(t, s, map[string]string{"visibility": "public"}))
+		check("DELETE", e.call(t, http.MethodDelete, e.objectPath(s), nil, nil))
+		if !apart || !strings.HasPrefix(s, "/") { // stored, a name with a slash at the start would leave the run's prefix.
+			sweep(t, e.target, s)
+			check("PUT", e.call(t, http.MethodPut, e.objectPath(s), map[string]string{"Content-Type": "text/plain", "Rumbufs-Visibility": "public", "Rumbufs-Classification": "none"}, []byte("another file")))
+		}
+		if r := e.getBody(t, k); string(r.body) != "the file" {
+			t.Fatalf("%s changed the file", what)
+		}
+		if r := e.pub(t, k, nil); r.status != http.StatusNotFound {
+			t.Fatalf("%s published the file", what)
+		}
+		if r := e.pub(t, s, nil); string(r.body) == "the file" {
+			t.Fatalf("the public route serves the file with %s", what)
+		}
 	}
 }
 

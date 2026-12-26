@@ -73,6 +73,7 @@ Proxies and CDNs in front of RumbuFS sit on B1, B5 and B7. Their effect on keys 
 | B1-16 | E | Key with `access:write` publishes an unclassified private file | Accepted trade-off (ADR 0001 s2). Classify prefixes that must never be public; `audit-public` reports public objects (v0.2) | v0.2 (report) |
 | B1-17 | E | Client reaches RumbuFS's internal prefix | `.rumbufs/` is reserved: `403 reserved_prefix`, never listed (ADR 0008; ADR 0014 s4) | alpha.1 |
 | B1-18 | E | Key outside the credential's prefixes, reached through an encoded path | Prefix check runs on the decoded key after one decode; `%2E`-style dot segments are `400 invalid_key`; the cursor's store and prefix are re-checked against the request on every page (ADR 0007 s5, s8; ADR 0014 s2) | alpha.1 |
+| B1-19 | E | A second spelling of a name gets around a rule, a key prefix or the reserved prefix, because the store opens the same file (`a//b`, `a\b` and `/a/b` on SeaweedFS, `/a/b` on Garage) | Such a name is `400 invalid_key` before any rule is asked, on every store not known to keep it apart (ADR 0008, R247, R248) | v0.1.0 |
 
 ### 4.2 B2: browser and bucket (presigned URLs)
 
@@ -509,6 +510,12 @@ Each beta.1 mitigation maps to the tests that prove it, named as in section 13. 
 ### Open after beta.1
 
 U2 (no limit on the API-key routes), U3 (an uncompleted single PUT), U6, U7, U8, U9, U11 (a repeated `complete` publishes again), U12 (a presigned GET outlives a change to its object) and U14 (two access changes at the same moment). U13 (a presigned PUT works more than once on garage) is closed unless a store sets `allow_reusable_upload_urls` (R213). The owner accepted U11, U12 and U14 for v0.1 (R218), and U2 stays with the reverse proxy (R219).
+
+### Added after rc.1
+
+| ID | Test(s) |
+| --- | --- |
+| B1-19 | `httpapi.TestEveryRouteRefusesOtherNames` (every route of the contract), `archtest.TestNamesAreChecked`, `backend.TestKeepsApart`, `config.TestRuleForOtherName`, `listing.TestOmitsOtherNames`, `cmd.TestProbeSpellings`; `HTTP-NAMES` on the real stores |
 
 ## 15. The ten v0.1 blockers
 
