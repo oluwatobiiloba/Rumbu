@@ -37,13 +37,14 @@ Nothing else is rewritten. Repeated slashes `//`, a leading `/` and a trailing `
 | --- | --- | --- | --- |
 | SeaweedFS 4.56 | the file `a/b` | the file `a/b` | 2026-12-26 |
 | Garage 2.6.0 | a file of its own | the file `a/b` | 2026-12-26 |
-| AWS S3, R2 | a file of its own (S4) | not measured | 2026-12-08 |
+| AWS S3, R2 | a file of its own (S4) | a file of its own | `//` and `\` 2026-12-08, `/` 2026-12-26 |
 
 With `v0.1.0-rc.1` on SeaweedFS, a client could therefore get around a rule: with `access:write` it published a file that a rule keeps private, and an upload skipped the class and the size limit of a rule. On Garage an upload skipped the size limit, with an API key for the prefix `*`; publishing a stored file failed there, because Garage does not drop the slash in the source of a copy.
 
 - **Refuse, do not rewrite.** RumbuFS never acts on another name than the one it was given. A refused name is `400 invalid_key`, `401 token_invalid` in a token, and `404` on the public route. Nothing reaches the store. A listing leaves such a name out and counts it as invalid.
 - **Per store, not for all.** On AWS, R2 and Garage `a//b` is a file of its own. Refusing it there would hide files that exist.
-- **Two capability flags say what a store keeps apart:** `double_slash` for `//` and `\`, `leading_slash` for a `/` at the start. They are false unless known, so b2, gcs and `custom` refuse both kinds until `rumbufs probe` shows more. `leading_slash` is false on r2 for the same reason. It is true on aws, whose documentation describes a flat list of names; the compat case `HTTP-NAMES` checks it there.
+- **Two capability flags say what a store keeps apart:** `double_slash` for `//` and `\`, `leading_slash` for a `/` at the start. They are false unless known, so b2, gcs and `custom` refuse both kinds until `rumbufs probe` shows more. Both are true on aws and r2, and the compat case `HTTP-NAMES` checks them there.
+- **How AWS and R2 were measured for `/`:** `a` and `/a` stayed two files through reading, writing, listing, copying in each direction, deleting, an upload in parts, and presigned reads and writes, with the bucket in the path and in the host name. The same steps on Garage and SeaweedFS showed one file.
 - **How it was looked for:** 722 spellings of one name on each of the two stores, with every printable ASCII character and several look-alikes at every place, for reading and for writing. Only these three kinds met the file.
 - A rule whose `match` has a name of this kind refuses startup, because it would look like protection and match nothing.
 
@@ -89,5 +90,5 @@ These are logged as compat observations, not asserted. The [deployment notes](..
 
 - Dot-segment rejection on R2 was shown with the Go SDK only.
 - Garage and SeaweedFS kept both NFC and NFD forms in S6 listings (S6 conclusion 5), but no put-twice overwrite test (S4-B2) was run on them, and neither was probed for dot segments. B2 and GCS were not probed for NFC/NFD or dot segments.
-- **Corrected 2026-12-26:** S4 tested the key `/a` behind a run prefix, so it never sent a name that starts with `/`. No run has done so on AWS or R2.
+- **Corrected 2026-12-26:** S4 tested the key `/a` behind a run prefix, so it never sent a name that starts with `/`. That was measured later the same day, see "Names a store reads as another".
 - No test shows the NFC check against Unicode versions of the normalisation tables; Phase 1 picks the library.

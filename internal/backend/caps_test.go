@@ -13,10 +13,10 @@ func TestPresets(t *testing.T) {
 	all := backend.Capabilities{ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true, Presign: true}
 	withPut := all
 	withPut.ConditionalPut = true // R159: garage ignores a conditional PUT
-	garage, r2, aws := all, withPut, withPut
-	garage.DoubleSlash, r2.DoubleSlash, aws.DoubleSlash, aws.LeadingSlash = true, true, true, true // R247
+	garage, flat := all, withPut
+	garage.DoubleSlash, flat.DoubleSlash, flat.LeadingSlash = true, true, true // R247
 	for name, want := range map[string]backend.Capabilities{
-		"garage": garage, "seaweedfs": withPut, "aws": aws, "r2": r2,
+		"garage": garage, "seaweedfs": withPut, "aws": flat, "r2": flat,
 		"b2": {}, "gcs": {}, "custom": {},
 	} {
 		got, ok := backend.Preset(name)

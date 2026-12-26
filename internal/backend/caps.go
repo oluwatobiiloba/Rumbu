@@ -41,15 +41,15 @@ func (c Capabilities) KeepsApart(n Name) bool {
 	return (c.LeadingSlash || !n.LeadingSlash()) && (c.DoubleSlash || !n.DoubleSlash())
 }
 
-// LeadingSlash is not set for r2 because nobody has measured it there. Setting it
-// later breaks no one, clearing it would.
+// LeadingSlash and DoubleSlash were measured on all four stores (ADR 0008).
+// Setting one later breaks no one, clearing it would.
 var presets = map[string]Capabilities{
 	"aws":       {ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true, ConditionalPut: true, Presign: true, LeadingSlash: true, DoubleSlash: true},
 	"b2":        {},
 	"custom":    {},
 	"garage":    {ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true, Presign: true, DoubleSlash: true},
 	"gcs":       {},
-	"r2":        {ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true, ConditionalPut: true, Presign: true, DoubleSlash: true},
+	"r2":        {ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true, ConditionalPut: true, Presign: true, LeadingSlash: true, DoubleSlash: true},
 	"seaweedfs": {ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true, ConditionalPut: true, Presign: true},
 }
 

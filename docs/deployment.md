@@ -97,7 +97,7 @@ Every store names a preset: `aws`, `b2`, `custom`, `garage`, `gcs`, `r2` or `sea
 | `conditional_put` | false | true | true | true | false |
 | `presign` | true | true | true | true | false |
 | `double_slash` | true | false | true | true | false |
-| `leading_slash` | false | false | true | false | false |
+| `leading_slash` | false | false | true | true | false |
 
 b2 and gcs were never run, so they claim nothing. Override one flag with `RUMBUFS_STORES__<NAME>__CAPABILITIES__<FLAG>` (`capabilities.<flag>` in YAML). An operation that needs a false flag answers `501 capability_not_supported`. These are exceptions:
 
@@ -421,7 +421,7 @@ To S3, a name is plain text: `a/b`, `a//b` and `/a/b` are three files. Some stor
 
 Your rules and the prefixes of your API keys are compared with the name in the request. If the store then opened another file, a rule for that file would not have been asked. So RumbuFS refuses these names on these stores: `400 invalid_key`, and `404` on the public route. No file is lost, because each has a normal name. Listings show that one.
 
-- **B2, Google Cloud Storage and `custom`** refuse all of them, because nobody has measured these stores. The same holds for `/` at the start on R2. If you have such names, run `rumbufs probe`. When it says `true` for `double_slash` or `leading_slash`, you can switch that flag on.
+- **B2, Google Cloud Storage and `custom`** refuse all of them, because nobody has measured these stores. If you have such names, run `rumbufs probe`. When it says `true` for `double_slash` or `leading_slash`, you can switch that flag on.
 - **Never switch on a flag that probes `false`.** It would let a client get around your rules.
 - **A rule** whose `match` has `//` or `\` stops the start on a store that has no such names, because it would protect nothing.
 - **A key prefix** such as `/docs/` opens nothing on such a store. Write `docs/`.
