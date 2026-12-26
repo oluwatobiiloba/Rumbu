@@ -159,7 +159,7 @@ fi
 	trap 'rc=143; exit 143' TERM
 
 	echo "== run 1"
-	limit=45m
+	limit=75m # PUB-AUDIT alone writes, reads and deletes 10,000 files.
 	if [ "${RUMBUFS_COMPAT_LARGE:-}" = 1 ]; then
 		limit=14h # an upload token lives for 6 h, and there are two uploads.
 		echo "   sends 6 GiB to each provider; the count of requests stands still meanwhile"

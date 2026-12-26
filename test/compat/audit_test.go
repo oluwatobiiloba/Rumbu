@@ -30,6 +30,7 @@ const auditTotal = 10000
 func TestPublicAudit(t *testing.T) {
 	for _, target := range targetList(t) {
 		t.Run(target, func(t *testing.T) {
+			t.Parallel() // the stores do not share anything, and each needs minutes over the internet.
 			rec(t, target, "PUB-AUDIT", "list_continuation")
 			needs(t, target, "list_continuation")
 			pubAudit(t, target)
