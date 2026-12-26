@@ -29,7 +29,7 @@ linters:
       analyze-types: true
       forbid:
         - pattern: '^key\.Key\.Raw$'
-          msg: "Key.Raw is for internal/key, internal/backend, internal/access, internal/token and internal/httpapi/render.go only (ADR 0008)"
+          msg: "Key.Raw is for internal/key, internal/backend, internal/access, internal/token, internal/httpapi/render.go and the report of cmd/rumbufs/auditpublic.go only (ADR 0008, ADR 0018)"
         - pattern: '^key\.Prefix\.Raw$'
           msg: "Prefix.Raw is for internal/key, internal/backend, internal/listing, internal/token and internal/httpapi/render.go only (ADR 0008)"
         - pattern: '^io\.ReadAll$'
@@ -45,8 +45,8 @@ linters:
               desc: "use the standard library errors package"
   exclusions:
     rules:
-      # Key.Raw is allowed in the key package, the backends, listing, access, the token claims and the renderer.
-      - path: 'internal/(key|backend|listing|access|token)/|internal/httpapi/render\.go'
+      # Key.Raw is allowed in the key package, the backends, listing, access, the token claims, the renderer and the operator's report (R241).
+      - path: 'internal/(key|backend|listing|access|token)/|internal/httpapi/render\.go|cmd/rumbufs/auditpublic\.go'
         linters: [forbidigo]
         text: 'Key\.Raw'
       - path: 'internal/(key|backend|listing|token)/|internal/httpapi/render\.go'

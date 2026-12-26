@@ -1,0 +1,31 @@
+object.classification string
+object.classification_source string
+object.key string
+object.key_type string
+object.last_modified string
+object.needs_review bool
+object.reason string optional
+object.size int64
+object.state string
+object.type string
+object.v int
+reason public_pii_needs_opaque_key
+reason sensitive_cannot_be_public
+reason visibility_above_ceiling
+summary.blocked int
+summary.checked int
+summary.complete bool
+summary.forged int
+summary.needs_review int
+summary.public int
+summary.public_pii int
+summary.skipped int
+summary.type string
+summary.v int
+value key_type chosen
+value key_type forged
+value key_type generated
+value state blocked
+value state public
+value type object
+value type summary

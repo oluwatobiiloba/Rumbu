@@ -1,4 +1,5 @@
 command apikey new
+command audit-public --config <path> --json -- <store> <prefix>
 command healthcheck
 command policy --config <path> --generated -- <store> <key>
 command probe --config <path> <store>

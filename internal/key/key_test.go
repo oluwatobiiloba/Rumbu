@@ -182,3 +182,22 @@ func TestPrefixWithin(t *testing.T) {
 		t.Error("PrefixWithin wrong")
 	}
 }
+
+func TestLooksGenerated(t *testing.T) {
+	const id = "01938a3c-7d2e-7b1a-9c4d-2f6e8a0b1c3d"
+	for s, want := range map[string]bool{
+		"avatars/" + id: true, "avatar-" + id: true, id: true,
+		id + "/a.png": false, "a/" + id + "x": false, "a/" + strings.ToUpper(id): false,
+		"a/" + strings.Replace(id, "-7b1a-", "-4b1a-", 1): false, // a random UUID
+		"a/" + strings.Replace(id, "-9c4d-", "-1c4d-", 1): false, // no RFC 9562 variant
+		"a/passport.pdf": false, "a": false, id[1:]: false,
+	} {
+		k, err := Parse(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := k.LooksGenerated(); got != want {
+			t.Errorf("LooksGenerated(%q) = %v, want %v", s, got, want)
+		}
+	}
+}

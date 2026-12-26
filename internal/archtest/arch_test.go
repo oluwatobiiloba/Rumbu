@@ -50,7 +50,7 @@ func imports(t *testing.T) map[string]map[string]bool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"key", "access", "backend", "backend/s3", "httpapi", "listing", "lru", "ratelimit", "clientip", "publicroute", "sniff", "sweeper", "token"} {
+	for _, want := range []string{"key", "access", "backend", "backend/s3", "httpapi", "listing", "lru", "ratelimit", "clientip", "publicaudit", "publicroute", "sniff", "sweeper", "token"} {
 		if out[want] == nil {
 			t.Fatalf("the walk found no package internal/%s", want)
 		}

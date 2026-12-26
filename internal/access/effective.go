@@ -39,33 +39,47 @@ type Effective struct {
 	Source     Source
 }
 
+// explicitClass is the class of the stamp and the matching rules together, or
+// ClassUnset, and where it came from.
+func explicitClass(ev Eval, m backend.Meta) (backend.Class, Source) {
+	explicit := max(m.Class, ev.Class.Value)
+	switch {
+	case explicit == backend.ClassUnset:
+		return explicit, SourceDefault
+	case m.Class != backend.ClassUnset && m.Class >= ev.Class.Value:
+		return explicit, SourceObject
+	}
+	return explicit, SourceRule
+}
+
 // Effective computes the effective visibility and class of a stored object
 // at decision time (C1, C2). It reads only the Meta and the policy.
 func (p *Policy) Effective(k key.Key, m backend.Meta) Effective {
 	ev := p.Evaluate(k)
-	explicit := max(m.Class, ev.Class.Value)
-	var src Source
-	switch {
-	case explicit == backend.ClassUnset:
-		src = SourceDefault
-	case m.Class != backend.ClassUnset && m.Class >= ev.Class.Value:
-		src = SourceObject
-	default:
-		src = SourceRule
-	}
+	cls, src := explicitClass(ev, m)
 	if m.Visibility == backend.Public {
-		cls := explicit
-		if cls == backend.ClassUnset {
-			cls = p.def.classFor(backend.Public)
-		}
-		legal := publicBlock(ev, cls, m.KeyGenerated) == nil
-		if legal {
-			return Effective{Visibility: backend.Public, Class: cls, Source: src}
+		pub := p.publicClass(cls)
+		if publicBlock(ev, pub, m.KeyGenerated) == nil {
+			return Effective{Visibility: backend.Public, Class: pub, Source: src}
 		}
 	}
-	cls := explicit
 	if cls == backend.ClassUnset {
 		cls = p.def.classFor(backend.Private)
 	}
 	return Effective{Visibility: backend.Private, Class: cls, Source: src}
+}
+
+// ExplainStamp says how the public route treats an object of k stamped with m
+// (ADR 0018 section 1). stamped is false when m is not public. block is nil when
+// the object is served, else ErrVisibilityAboveCeiling, ErrSensitiveCannotBePublic
+// or ErrPublicPIINeedsOpaqueKey. eff is the state the object has when public,
+// also when it is blocked: that class is the one the refusal is about.
+func (p *Policy) ExplainStamp(k key.Key, m backend.Meta) (eff Effective, stamped bool, block error) {
+	if m.Visibility != backend.Public {
+		return p.Effective(k, m), false, nil
+	}
+	ev := p.Evaluate(k)
+	cls, src := explicitClass(ev, m)
+	cls = p.publicClass(cls)
+	return Effective{Visibility: backend.Public, Class: cls, Source: src}, true, publicBlock(ev, cls, m.KeyGenerated)
 }

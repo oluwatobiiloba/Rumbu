@@ -50,3 +50,47 @@ func TestEffective(t *testing.T) {
 		}
 	}
 }
+
+// TestExplainStampAgrees: ExplainStamp and Effective never disagree about what
+// is served, over every combination of default class, rule and stamp.
+func TestExplainStampAgrees(t *testing.T) {
+	classes := []backend.Class{backend.ClassUnset, backend.ClassNone, backend.ClassInternal, backend.ClassPII, backend.ClassSensitive}
+	reasons := map[error]int{}
+	k := mustKey(t, "k/x")
+	for _, def := range []DefaultClass{DefaultAuto, DefaultNone, DefaultInternal, DefaultPII, DefaultSensitive} {
+		for _, rc := range classes {
+			for _, ceiling := range []*backend.Visibility{nil, vp(backend.Private), vp(backend.Public)} {
+				p := mustPolicy(t, def, Rule{Match: "k/**", Class: rc, MaxVisibility: ceiling, MaxBytes: 1})
+				for _, vis := range []backend.Visibility{backend.Private, backend.Public} {
+					for _, oc := range classes {
+						for _, gen := range []bool{false, true} {
+							m := backend.Meta{Visibility: vis, Class: oc, KeyGenerated: gen}
+							want := p.Effective(k, m)
+							got, stamped, block := p.ExplainStamp(k, m)
+							if stamped != (vis == backend.Public) {
+								t.Fatalf("%+v: stamped = %v", m, stamped)
+							}
+							if served := stamped && block == nil; served != (want.Visibility == backend.Public) {
+								t.Fatalf("default %v, rule class %v, stamp %+v: served = %v, Effective says %+v", def, rc, m, served, want)
+							}
+							if block == nil && got != want {
+								t.Fatalf("%+v: got %+v, Effective says %+v", m, got, want)
+							}
+							if block != nil {
+								reasons[block]++
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	for _, want := range []error{ErrVisibilityAboveCeiling, ErrSensitiveCannotBePublic, ErrPublicPIINeedsOpaqueKey} {
+		if reasons[want] == 0 {
+			t.Errorf("no combination gave %v", want)
+		}
+	}
+	if len(reasons) != 3 {
+		t.Errorf("reasons = %v, want the three known ones", reasons)
+	}
+}

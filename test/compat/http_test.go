@@ -44,6 +44,10 @@ type server struct {
 	logKey     []byte   // the server's log HMAC key, to compute the hash a key gets in the logs
 	stdout     *capture // everything the server wrote to stdout
 	stderr     *capture // everything the server wrote to stderr
+
+	// What it was started with, for another command of the same binary.
+	config string
+	env    []string
 }
 
 // capture keeps what the child writes, so a case can look for a string in it.
@@ -247,7 +251,7 @@ func startServer(t *testing.T) (*server, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("start: %w", err)
 	}
-	s := &server{base: "http://" + addr, fullKey: fullKey, limitedKey: limKey, firstStore: targets[0], cmd: cmd, done: make(chan struct{}), logKey: logKey, stdout: stdout, stderr: stderr}
+	s := &server{base: "http://" + addr, fullKey: fullKey, limitedKey: limKey, firstStore: targets[0], cmd: cmd, done: make(chan struct{}), logKey: logKey, stdout: stdout, stderr: stderr, config: y.String(), env: childEnv}
 	go func() { _ = cmd.Wait(); close(s.done) }()
 
 	deadline := time.Now().Add(90 * time.Second)
