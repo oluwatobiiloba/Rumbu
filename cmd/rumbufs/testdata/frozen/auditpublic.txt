@@ -16,6 +16,7 @@ summary.blocked int
 summary.checked int
 summary.complete bool
 summary.forged int
+summary.gone int
 summary.needs_review int
 summary.public int
 summary.public_pii int

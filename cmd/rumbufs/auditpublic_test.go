@@ -4,6 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -70,8 +75,77 @@ blocked  none       default  chosen     visibility_above_ceiling     "public/dra
 	if code != exitDifference || out != want {
 		t.Errorf("exit %d, stdout:\n%s\nwant:\n%s", code, out, want)
 	}
-	if w := "checked 7 files: 3 public (2 of class pii), 3 blocked, 1 with a forged key mark; 1 names skipped\n4 files need a look\n"; errOut != w {
+	if w := "checked 7 files: 3 public (2 of class pii), 3 blocked, 1 with a forged key mark; 1 names skipped, 0 files gone since the listing\n4 files need a look\n"; errOut != w {
 		t.Errorf("stderr:\n%s\nwant:\n%s", errOut, w)
+	}
+}
+
+// TestPrintableName: two names that look the same in a terminal must not look
+// the same in the report.
+func TestPrintableName(t *testing.T) {
+	for in, want := range map[string]string{
+		"a b/naïve 名.png": "a b/naïve 名.png",
+		"logo.png ":       `"logo.png "`,
+		" logo.png":       `" logo.png"`,
+		`"logo.png"`:      `"\"logo.png\""`,
+		"logo.png\u00a0":  `"logo.png\u00a0"`,
+		"a\u2003b":        `"a\u2003b"`,
+		"logo\u3164.png":  `"logo\u3164.png"`,
+		"logo\u2800.png":  `"logo\u2800.png"`,
+		"logo\u034f.png":  `"logo\u034f.png"`,
+		"logo\ufe0f.png":  `"logo\ufe0f.png"`,
+		"logo\u200b.png":  `"logo\u200b.png"`,
+		"a\u202egnp.exe":  `"a\u202egnp.exe"`,
+		"a\x1b[2J":        `"a\x1b[2J"`,
+	} {
+		if got := printableName(in); got != want {
+			t.Errorf("printableName(%+q) = %s, want %s", in, got, want)
+		}
+	}
+}
+
+// TestAuditPublicBrokenListing: with the real driver, a store or a proxy that
+// answers a page with something else than a listing never ends in a complete
+// report.
+func TestAuditPublicBrokenListing(t *testing.T) {
+	wire := newS3Wire(t)
+	for i := range 1500 {
+		wire.f.PutRaw(fmt.Sprintf("k%05d", i), []byte("x"), public())
+	}
+	u, err := url.Parse(wire.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy := httputil.NewSingleHostReverseProxy(u)
+	for _, tc := range []struct {
+		name   string
+		broken func(url.Values) bool
+		code   int
+		lines  int
+	}{
+		{"every page is a listing", func(url.Values) bool { return false }, exitOK, 1501},
+		{"the second page is empty", func(q url.Values) bool { return q.Has("continuation-token") }, exitFailure, 1001},
+		{"no page is a listing", func(q url.Values) bool { return q.Has("list-type") }, exitFailure, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if !tc.broken(r.URL.Query()) {
+					proxy.ServeHTTP(w, r)
+				}
+			}))
+			defer srv.Close()
+			path := filepath.Join(t.TempDir(), "rumbufs.yaml")
+			doc := "stores:\n  files:\n    preset: aws\n    bucket: bkt\n    region: eu-west-1\n    endpoint: " + srv.URL +
+				"\n    path_style: true\n    access_key_id: AKID\n    secret_access_key: secretsecret\n"
+			if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			var out, errOut syncBuf
+			code := dispatch(context.Background(), []string{"audit-public", "--config", path, "--json", "files"}, []string{"RUMBUFS_DEV=true"}, &out, &errOut, serveHooks{})
+			if n := strings.Count(out.String(), "\n"); code != tc.code || n != tc.lines || strings.Contains(out.String(), `"complete":true`) != (tc.code == exitOK) {
+				t.Errorf("exit %d with %d lines, stderr %q; want exit %d with %d lines", code, n, errOut.String(), tc.code, tc.lines)
+			}
+		})
 	}
 }
 
@@ -104,6 +178,24 @@ func TestAuditPublicJSON(t *testing.T) {
 	}
 	if want := (publicSummary{V: 1, Type: "summary", Checked: 7, Public: 3, PublicPII: 2, Blocked: 3, Forged: 1, NeedsReview: 4, Skipped: 1, Complete: true}); sum != want {
 		t.Errorf("summary = %+v, want %+v", sum, want)
+	}
+}
+
+// TestAuditPublicGone: a store that lists objects and then says they are not
+// there leaves a trace in the summary.
+func TestAuditPublicGone(t *testing.T) {
+	f := mixedStore()
+	f.Fail("Head", &backend.Error{Op: "Head", Kind: backend.ErrNotFound})
+	code, out, _ := runAudit(t, f, policyDoc, "--json", "docs")
+	var sum publicSummary
+	if err := json.Unmarshal([]byte(out), &sum); err != nil {
+		t.Fatal(err)
+	}
+	if want := (publicSummary{V: 1, Type: "summary", Skipped: 1, Gone: 7, Complete: true}); code != exitOK || sum != want {
+		t.Errorf("exit %d, summary = %+v, want %+v", code, sum, want)
+	}
+	if _, _, errOut := runAudit(t, f, policyDoc, "docs"); !strings.HasSuffix(errOut, "1 names skipped, 7 files gone since the listing\n") {
+		t.Errorf("stderr %q", errOut)
 	}
 }
 

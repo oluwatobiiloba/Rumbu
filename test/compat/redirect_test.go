@@ -66,6 +66,11 @@ func httpPubRedirect(t *testing.T, e *httpEnv) {
 			t.Errorf("the link: %s = %q, want %q", n, v, want)
 		}
 	}
+	for n := range hdr {
+		if l := strings.ToLower(n); strings.HasPrefix(l, "x-amz-meta-") && !strings.HasPrefix(l, "x-amz-meta-rumbufs-") {
+			t.Errorf("the store shows visitors the header %s", n)
+		}
+	}
 	status, hdr, got = e.store(t, http.MethodGet, loc, map[string]string{"Range": "bytes=10-19"}, nil)
 	if status != http.StatusPartialContent || !bytes.Equal(got, data[10:20]) || hdr.Get("Content-Range") != "bytes 10-19/2048" {
 		t.Errorf("the link with a range: status %d, body match %v", status, bytes.Equal(got, data[10:20]))
@@ -103,6 +108,21 @@ func httpPubRedirect(t *testing.T, e *httpEnv) {
 	put(internal, "text/plain", backend.Meta{Visibility: backend.Public, Class: backend.ClassInternal})
 	if r := e.pub(t, internal, nil); r.status != http.StatusOK || !bytes.Equal(r.body, data) || r.header.Get("Location") != "" {
 		t.Errorf("class internal: status %d", r.status)
+	}
+	// Nor does one with metadata of another program, which the store would show.
+	noted := base + "noted.txt"
+	nk, err := key.Parse(noted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sweep(t, e.target, noted)
+	m := backend.Meta{Visibility: backend.Public, Class: backend.ClassNone}.Encode()
+	m["uploaded-by"] = "someone"
+	if _, err := newDriver(t, e.target).Put(context.Background(), nk, bytes.NewReader(data), int64(len(data)), backend.PutOptions{ContentType: "text/plain", Metadata: m}); err != nil {
+		t.Fatalf("put: %s", errKind(err))
+	}
+	if r := e.pub(t, noted, nil); r.status != http.StatusOK || !bytes.Equal(r.body, data) || r.header.Get("X-Amz-Meta-Uploaded-By") != "" {
+		t.Errorf("metadata of another program: status %d", r.status)
 	}
 	missing := e.pub(t, base+"missing", nil)
 	e.want(t, "a missing object", missing, http.StatusNotFound)

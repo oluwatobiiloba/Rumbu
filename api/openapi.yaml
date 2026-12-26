@@ -1085,7 +1085,8 @@ paths:
         `public_cache_ttl` (at most 1 hour). Inline display is limited to PNG, JPEG, WebP and GIF.
 
         From v0.2: under a rule with `public_redirect: true`, a public object of class `none` is answered with `302` and
-        a link to the store that works for up to 5 minutes (ADR 0018 section 2). RumbuFS still answers `304` and `412`
+        a link to the store that works for up to 5 minutes (ADR 0018 section 2), unless the object carries metadata of
+        another program. RumbuFS still answers `304` and `412`
         itself; the store judges a `Range`. A client must follow redirects, and must not keep the link.
       security: []
       parameters:
@@ -1145,10 +1146,10 @@ paths:
           description: The object is at the store, under a rule with `public_redirect`. Empty body.
           headers:
             Location: {$ref: '#/components/headers/StoreLink'}
-            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            Cache-Control: {$ref: '#/components/headers/RedirectCacheControl'}
             Content-Length: {$ref: '#/components/headers/ContentLength'}
             X-Content-Type-Options: {$ref: '#/components/headers/XContentTypeOptions'}
-            Referrer-Policy: {$ref: '#/components/headers/ReferrerPolicy'}
+            Referrer-Policy: {$ref: '#/components/headers/RedirectReferrerPolicy'}
         '404':
           description: Fixed answer for a missing, unstamped or private object, and for an invalid key.
           headers:
@@ -1378,13 +1379,19 @@ components:
       description: '`noindex, nofollow` on a public object of class `pii`.'
       schema: {type: string}
     ReferrerPolicy:
-      description: '`no-referrer` on a public object of class `pii`, and on a redirect to the store.'
+      description: '`no-referrer` on a public object of class `pii`.'
+      schema: {type: string}
+    RedirectReferrerPolicy:
+      description: Always `no-referrer` on a redirect to the store.
+      schema: {type: string}
+    RedirectCacheControl:
+      description: Always `no-store` on a redirect to the store.
       schema: {type: string}
     StoreLink:
       description: A presigned URL of the store, for this object only. It works for up to 5 minutes, for anyone who has it.
       schema: {type: string, format: uri}
     NoStore:
-      description: Always `no-store` on a problem response (ADR 0017 section 2) and on a redirect to the store.
+      description: Always `no-store` on a problem response (ADR 0017 section 2).
       schema: {type: string}
     RetryAfter:
       description: Seconds to wait. Sent with `rate_limited` and with `budget_exhausted` (1 second), never with other codes.

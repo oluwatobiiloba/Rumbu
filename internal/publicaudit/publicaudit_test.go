@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/oluwatobiiloba/rumbu/internal/access"
@@ -241,6 +242,19 @@ func (o odd) Head(ctx context.Context, k key.Key, c backend.Conditions) (backend
 	return o.Fake.Head(ctx, k, c)
 }
 
+// waiting counts the reads of every other key.
+type waiting struct {
+	odd
+	others *sync.WaitGroup
+}
+
+func (w waiting) Head(ctx context.Context, k key.Key, c backend.Conditions) (backend.ObjectInfo, error) {
+	if k.Raw() != w.key {
+		defer w.others.Done()
+	}
+	return w.odd.Head(ctx, k, c)
+}
+
 func TestScanOneOddObject(t *testing.T) {
 	f := memfake.New()
 	for _, k := range []string{"a", "b", "c"} {
@@ -250,8 +264,19 @@ func TestScanOneOddObject(t *testing.T) {
 		return backend.ObjectInfo{}, &backend.Error{Op: "Head", Kind: backend.ErrNotFound}
 	}}
 	objs, c, err := scan(t, gone, policy(t), "")
-	if err != nil || len(objs) != 2 || c != (Counts{Checked: 2, Public: 2}) {
+	if err != nil || len(objs) != 2 || c != (Counts{Checked: 2, Public: 2, Gone: 1}) {
 		t.Errorf("deleted since the listing: %d objects, %+v, %v", len(objs), c, err)
+	}
+	// "b" fails after the others were read: they are still reported.
+	var others sync.WaitGroup
+	others.Add(2)
+	refused := waiting{odd{f, "b", func() (backend.ObjectInfo, error) {
+		others.Wait()
+		return backend.ObjectInfo{}, &backend.Error{Op: "Head", Kind: backend.ErrBackend}
+	}}, &others}
+	objs, c, err = scan(t, refused, policy(t), "")
+	if !errors.Is(err, backend.ErrBackend) || len(objs) != 2 || objs[0].Key.Raw() != "a" || objs[1].Key.Raw() != "c" || c != (Counts{Checked: 2, Public: 2}) {
+		t.Errorf("refused by the store: %d objects, %+v, %v", len(objs), c, err)
 	}
 	broken := odd{f, "b", func() (backend.ObjectInfo, error) { panic("b") }}
 	if _, _, err := scan(t, broken, policy(t), ""); !errors.Is(err, errPanic) {

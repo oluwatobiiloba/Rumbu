@@ -187,7 +187,7 @@ A content PUT over a key sends `If-Match` with the ETag of the HEAD RumbuFS just
 - **Revocation and the negative cache.** A private or missing object is remembered as "not found" for `public.negative_cache.ttl` (5 s by default), keyed by a hash of the key, never by the key. The replica that performed the write, create or flip forgets the entry at once. Another replica can keep answering `404` for up to the TTL after an object becomes public. A flip to private takes effect on the next request, because RumbuFS never remembers a public object. `0s` turns the cache off. `rumbufs_public_negative_cache_hits_total` counts hits.
 - **Rate limit.** Per client address: 50 requests per second, burst 100, remembered for at most 10,000 clients (an LRU per replica; IPv6 is keyed by its `/64`). The limiter bounds RumbuFS's memory. It is not a defence against an attacker who controls more than 10,000 `/64` prefixes, because an evicted bucket refills; put a CDN or the proxy's own limits in front of a route that must withstand that.
 - **Audit.** A public read that returns a body (`200` or `206`) of an `internal` or `pii` object writes `object.read` with actor `{"type":"public"}`, no actor `id`, and the hashed `client_ip`. Answers of `304`, `412`, `416`, `404`, `429` and `503` are not audited; the HTTP metrics count them under the route pattern `/p/*`, never the path.
-- **Conditions and ranges** are evaluated in RumbuFS, never forwarded: `If-Match`, `If-None-Match`, `If-Modified-Since` (a date in the future is ignored), `If-Unmodified-Since` and `If-Range`. A multi-range or malformed `Range` is served as a full `200`. `412` and `416` have empty bodies, and `416` carries `Content-Range: bytes */<size>`. A failure part-way through a body closes the connection.
+- **Conditions and ranges** are evaluated in RumbuFS, never forwarded (after a [redirect](#redirecting-large-downloads) the store judges `Range` and `If-Range`): `If-Match`, `If-None-Match`, `If-Modified-Since` (a date in the future is ignored), `If-Unmodified-Since` and `If-Range`. A multi-range or malformed `Range` is served as a full `200`. `412` and `416` have empty bodies, and `416` carries `Content-Range: bytes */<size>`. A failure part-way through a body closes the connection.
 
 ### Redirecting large downloads
 
@@ -203,13 +203,14 @@ Normally every byte of a public file goes from the store to RumbuFS and from the
 A visitor of `/p/{store}/downloads/app.zip` then gets a `302` with a presigned URL, and downloads from the store. The URL works for 5 minutes. A download that has started goes on after that, but a later request with the same URL is refused, for example to resume. `signed_url_max_ttl` on the prefix and `tokens.ttl_cap.none` can make it shorter.
 
 - **Only files of class `none` are redirected.** A public file of class `internal` or `pii` under the rule goes through RumbuFS as before, with its audit line. A private file is the same `404` as always.
-- **Use it for** installers, archives, videos and other large files. **Do not use it for small images.** Each request gets a new URL, so browsers and CDNs cannot keep the file, and two round trips are slower than one. If a CDN stands in front of RumbuFS, `public_cache_ttl` is usually the better way.
+- **Files with metadata of another program are not redirected.** The store would show it to every visitor, for example `x-amz-meta-uploaded-by`. They go through RumbuFS, which never shows it. Files written through RumbuFS have no such metadata. Visitors who are redirected can see the entries of RumbuFS: the file's ID, visibility, class and name.
+- **Use it for** installers, archives and other large files that are downloaded in one go. **Do not use it for videos that play in a page:** the browser may ask the same URL for later parts, and that fails once the URL has expired. **Do not use it for small images** either. Each request gets a new URL, so browsers and CDNs cannot keep the file, and two round trips are slower than one. If a CDN stands in front of RumbuFS, `public_cache_ttl` is usually the better way.
 - **Visitors must reach the store's address.** If `endpoint` is an internal host name, set [`presign_endpoint`](#presigned-urls). The store needs the capability `presign`; without it RumbuFS refuses to start with this rule.
 - **The URL shows** the name of the bucket, the file's key and the ID of the access key. It never shows the secret key.
 - **Whoever has the URL can use it** until it expires, also when the file has become private or was replaced in the meantime.
 - **The store answers, not RumbuFS.** The media type, the file name, "download, do not show" and `Cache-Control` are signed into the URL, so the visitor cannot change them. `X-Content-Type-Options` and `Content-Security-Policy` are missing from the store's answer. An error page of the store, for an expired URL, is its own XML.
 - **The rate limit** counts requests to RumbuFS, not downloads from the store. The store bills you for its traffic.
-- **A web page that reads the file with a script** (`fetch`) needs a [CORS rule on the bucket](#browsers-on-another-origin). Links, `<video>` and `<img>` do not.
+- **A web page that reads the file with a script** (`fetch`) must be on the same origin as `/p/`, and the bucket needs a [CORS rule](#browsers-on-another-origin) for that origin. Links and `<img>` need nothing.
 
 `rumbufs_public_redirects_total` counts the redirects. `rumbufs policy explain` shows whether a name can be redirected.
 
@@ -244,7 +245,7 @@ $ rumbufs audit-public --config rumbufs.yaml media
 public   pii        object   generated  -                            avatars/0190f3a2-7c1b-7d2e-9a4f-3b5c6d7e8f90
 blocked  pii        rule     chosen     public_pii_needs_opaque_key  avatars/ada.png
 public   none       default  chosen     -                            public/logo.png
-checked 5210 files: 2 public (1 of class pii), 1 blocked, 0 with a forged key mark; 0 names skipped
+checked 5210 files: 2 public (1 of class pii), 1 blocked, 0 with a forged key mark; 0 names skipped, 0 files gone since the listing
 1 files need a look
 ```
 
@@ -255,7 +256,8 @@ The columns are the state, the class and where it comes from, how the name was m
 | `blocked` | The file is marked public, but a rule or its class forbids it, so visitors get a `404`. You made a rule stricter, or another program wrote the mark. It would be public again if the rule went away | Set it to `private` with a `PATCH` on `/v1/stores/{store}/access/{key}` |
 | `forged` | The mark says that RumbuFS made up the name, but the name is not of that kind. RumbuFS never writes this. With it, a `pii` file under a name that can be guessed is served | Find out who else can write to the bucket, and [change that credential](#bucket-write-access-equals-access-admin-u5). Then make the file private or delete it |
 
-- **Run it on a schedule,** once a day for example, and raise an alarm on exit code 3. Exit 0: complete, nothing needs a look. Exit 3: complete, something does. Exit 1: the run failed or is incomplete. Exit 2: usage error, an unknown store or an invalid prefix.
+- **Run it on a schedule,** once a day for example, and raise an alarm on every exit code other than 0. Exit 0: complete, nothing needs a look. Exit 3: complete, something does. Exit 1: the run failed or is incomplete. Exit 2: usage error, an unknown store or an invalid prefix.
+- **Do not ignore exit 1.** One file that the store refuses to read stops the run, for example a file that another program encrypted with a key of its own (SSE-C). Whoever can write to the bucket can hide the rest of the report that way. The files read before it are listed. Run it again with a prefix to find the file.
 - **`--json`** writes one JSON object per line and a summary as the last line. Use it for scripts: its fields do not change ([ADR 0018](decisions/0018-public-report-and-redirect.md) lists them), while the text may. To notice new public files, compare the lines with those of the day before.
 - **It costs one request per file,** because a listing does not say what is public. It makes 16 at a time. When the store answers in 50 ms, that is about 320 files a second, so a million files take about 50 minutes. A prefix makes it shorter.
 - **It prints the names of files.** Keep its output where only people who may see them can read it.
@@ -439,7 +441,7 @@ This is the form that the R2 dashboard and the S3 console take. With the AWS CLI
 - **On garage use multipart uploads.** A single presigned PUT is off there ([why](#presigned-urls)).
 - **A CORS rule is not access control.** It only tells browsers which pages may read the answers. The signature decides what a request may do.
 - **The browser must reach the bucket's address.** If the store's `endpoint` is an internal host name, set [`presign_endpoint`](#presigned-urls), or use intake tokens and signed links: they go through RumbuFS.
-- **A page that reads `/p/` with a script** and meets a [redirect](#redirecting-large-downloads) reads from the bucket. After a redirect to another host the browser may send `Origin: null`, so for these files the rule needs `"AllowedOrigins": ["*"]` with `GET`.
+- **A page that reads `/p/` with a script** must be on the same origin as `/p/`, because `/p/` sends no CORS headers. If the file is [redirected](#redirecting-large-downloads), the script reads from the bucket, so the bucket needs a rule with that origin and `GET`.
 - **A strict `Content-Security-Policy` on your page** needs both hosts in `connect-src`.
 
 ## Metrics

@@ -29,6 +29,8 @@ updates:
     directory: /api/ts-check
     schedule: {interval: weekly}
     groups: {all: {patterns: ["*"]}}
+    # openapi-typescript accepts TypeScript 5 only.
+    ignore: [{dependency-name: typescript, update-types: ["version-update:semver-major"]}]
   - package-ecosystem: npm
     directory: /spikes/s4keys/ts
     schedule: {interval: weekly}

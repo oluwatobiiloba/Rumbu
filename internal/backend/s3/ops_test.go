@@ -103,6 +103,25 @@ func TestListNames(t *testing.T) {
 	}
 }
 
+// TestListRefusesWhatIsNoListing: a 200 without IsTruncated is an error, not an
+// empty store and not the last page.
+func TestListRefusesWhatIsNoListing(t *testing.T) {
+	t.Parallel()
+	for _, body := range []string{
+		"", "ok", `{"status":"ok"}`, "<html><body>secret</body></html>", "<ListBucketResult></ListBucketResult>",
+		"<ListBucketResult><Contents><Key>secret</Key></Contents></ListBucketResult>",
+	} {
+		for _, token := range []string{"", "t"} {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, body) }))
+			page, err := newTestDriver(t, srv.URL).List(context.Background(), backend.ListOptions{Token: token})
+			srv.Close()
+			if !errors.Is(err, backend.ErrBackend) || len(page.Objects) != 0 || strings.Contains(err.Error(), "secret") {
+				t.Errorf("body %q, token %q: %+v, %v; want ErrBackend", body, token, page, err)
+			}
+		}
+	}
+}
+
 func TestListInvalidTokenMapped(t *testing.T) {
 	// InvalidRequest is what Garage answers (400) to a continuation token it did not issue.
 	for _, code := range []string{"InvalidArgument", "InvalidRequest"} {

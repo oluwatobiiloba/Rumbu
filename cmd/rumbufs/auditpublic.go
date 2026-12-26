@@ -45,6 +45,7 @@ type publicSummary struct {
 	Forged      int    `json:"forged"`
 	NeedsReview int    `json:"needs_review"`
 	Skipped     int    `json:"skipped"`
+	Gone        int    `json:"gone"`
 	Complete    bool   `json:"complete"`
 }
 
@@ -79,18 +80,27 @@ func newPublicObject(o publicaudit.Object) publicObject {
 func newPublicSummary(c publicaudit.Counts, complete bool) publicSummary {
 	return publicSummary{
 		V: 1, Type: "summary", Checked: c.Checked, Public: c.Public, PublicPII: c.PublicPII, Blocked: c.Blocked,
-		Forged: c.Forged, NeedsReview: c.NeedsReview, Skipped: c.Skipped, Complete: complete,
+		Forged: c.Forged, NeedsReview: c.NeedsReview, Skipped: c.Skipped, Gone: c.Gone, Complete: complete,
 	}
 }
 
 // printableName returns a name as it is, or in quotes when it holds a character
 // that a terminal would act on or not show. Others can choose these names.
 func printableName(s string) string {
-	odd := func(r rune) bool { return !unicode.IsGraphic(r) }
-	if strings.ContainsFunc(s, odd) || strings.HasPrefix(s, `"`) {
+	if strings.ContainsFunc(s, unseen) {
+		return strconv.QuoteToASCII(s)
+	}
+	if strings.HasPrefix(s, `"`) || strings.TrimSpace(s) != s {
 		return strconv.Quote(s)
 	}
 	return s
+}
+
+// unseen reports a character that a reader of the report could miss: control
+// characters, spaces other than U+0020, and letters and marks that show nothing.
+func unseen(r rune) bool {
+	return !unicode.IsGraphic(r) || (unicode.IsSpace(r) && r != ' ') || r == '\u2800' ||
+		unicode.In(r, unicode.Zs, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector) && r != ' '
 }
 
 // auditPublic runs `rumbufs audit-public`. stdout gets the report. Nothing on
@@ -163,8 +173,8 @@ func auditPublic(ctx context.Context, args, environ []string, stdout, stderr io.
 		return exitFailure
 	}
 	if !asJSON {
-		_, _ = fmt.Fprintf(stderr, "checked %d files: %d public (%d of class pii), %d blocked, %d with a forged key mark; %d names skipped\n",
-			counts.Checked, counts.Public, counts.PublicPII, counts.Blocked, counts.Forged, counts.Skipped)
+		_, _ = fmt.Fprintf(stderr, "checked %d files: %d public (%d of class pii), %d blocked, %d with a forged key mark; %d names skipped, %d files gone since the listing\n",
+			counts.Checked, counts.Public, counts.PublicPII, counts.Blocked, counts.Forged, counts.Skipped, counts.Gone)
 	}
 	switch {
 	case errors.Is(err, publicaudit.ErrListing):

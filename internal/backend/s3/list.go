@@ -75,6 +75,12 @@ func (d *Driver) List(ctx context.Context, o backend.ListOptions) (backend.ListP
 		}
 		return backend.ListPage{}, me
 	}
+	if out.IsTruncated == nil {
+		// Every listing says whether there is more. The SDK reads a 200 that is
+		// something else (an empty body, another service's page) as an empty
+		// listing, and nobody may take that for an empty store.
+		return backend.ListPage{}, &backend.Error{Op: "List", Kind: backend.ErrBackend, Cause: "malformed listing"}
+	}
 	page := backend.ListPage{
 		Truncated: aws.ToBool(out.IsTruncated),
 		NextToken: aws.ToString(out.NextContinuationToken),

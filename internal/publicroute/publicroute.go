@@ -333,6 +333,11 @@ func (q *request) serveRedirect() bool {
 	if !q.pol.AllowRedirect(q.k, eff) {
 		return false
 	}
+	// The store sends an object's metadata along with it. What another program
+	// wrote there is not for visitors, and a signature cannot hide it (R245).
+	if len(backend.Foreign(info.Metadata)) > 0 {
+		return false
+	}
 	ttl, err := q.h.d.LinkTTL(q.pol.Evaluate(q.k).SignedURLMaxTTL.Value)
 	if err != nil {
 		return false

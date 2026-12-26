@@ -65,6 +65,8 @@ type Counts struct {
 	Blocked, Forged, NeedsReview int
 	// Skipped are names that the public route never serves.
 	Skipped int
+	// Gone are objects that were listed, but no longer there when read.
+	Gone int
 }
 
 func (c *Counts) add(o Object) {
@@ -86,8 +88,9 @@ func (c *Counts) add(o Object) {
 
 // Scan reads every object of be under prefix and calls emit for each one that
 // is stamped public, in the order of the listing. It holds one page at a time.
-// Any error ends the run, and the counts then cover the part that was done. An
-// object that is gone since the listing is left out.
+// Any error ends the run. What was read before it is still reported, and the
+// counts cover that part. An object that is gone since the listing is counted,
+// but not reported.
 func Scan(ctx context.Context, be backend.Backend, pol *access.Policy, prefix key.Prefix, emit func(Object) error) (Counts, error) {
 	var c Counts
 	seen := map[string]bool{}
@@ -105,12 +108,12 @@ func Scan(ctx context.Context, be backend.Backend, pol *access.Policy, prefix ke
 			}
 			keys = append(keys, k)
 		}
-		results, err := readAll(ctx, be, pol, keys)
-		if err != nil {
-			return c, err
-		}
+		results, readErr := readAll(ctx, be, pol, keys)
 		for _, r := range results {
 			if r.gone {
+				c.Gone++
+			}
+			if !r.read {
 				continue
 			}
 			c.Checked++
@@ -121,6 +124,9 @@ func Scan(ctx context.Context, be backend.Backend, pol *access.Policy, prefix ke
 				return c, err
 			}
 			c.add(r.o)
+		}
+		if readErr != nil {
+			return c, readErr
 		}
 		if !page.Truncated {
 			return c, nil
@@ -133,12 +139,14 @@ func Scan(ctx context.Context, be backend.Backend, pol *access.Policy, prefix ke
 	}
 }
 
+// result is one object: read, gone, or neither when the run ended before it.
 type result struct {
-	o             Object
-	gone, stamped bool
+	o                   Object
+	read, gone, stamped bool
 }
 
-// readAll judges keys, a few at a time, and keeps their order.
+// readAll judges keys, a few at a time, and keeps their order. With an error it
+// returns what it has.
 func readAll(ctx context.Context, be backend.Backend, pol *access.Policy, keys []key.Key) ([]result, error) {
 	out := make([]result, len(keys))
 	g, ctx := errgroup.WithContext(ctx)
@@ -162,13 +170,11 @@ func readAll(ctx context.Context, be backend.Backend, pol *access.Policy, keys [
 				return err
 			}
 			out[i].o, out[i].stamped = judge(pol, k, info)
+			out[i].read = true
 			return nil
 		})
 	}
-	if err := g.Wait(); err != nil {
-		return nil, err
-	}
-	return out, nil
+	return out, g.Wait()
 }
 
 func judge(pol *access.Policy, k key.Key, info backend.ObjectInfo) (Object, bool) {

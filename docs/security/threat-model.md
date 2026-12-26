@@ -168,7 +168,7 @@ Covered in full in section 6.
 | P-6 | I | **Public PII**: a `pii` object that is public is crawled, guessed, cached or embedded | Only under a generated key (`rumbufs-key: generated`), else `409 public_pii_needs_opaque_key`; `X-Robots-Tag: noindex, nofollow`; `Referrer-Policy: no-referrer`; `Cache-Control: no-store` unless a rule sets `public_cache_ttl` of at most 1 h; inline only for PNG, JPEG, WebP and GIF, attachment otherwise, never SVG or HTML; every read that returns a body audited (R172); per-IP rate limit (ADR 0001 s4; PII and visibility s6) | alpha.3 |
 | P-7 | I | `sensitive` object served publicly | Never: `409 sensitive_cannot_be_public` on any attempt; the route returns 404 for it even if the stamp says `public` (ADR 0001 s4; ADR 0009 s3) | alpha.3 |
 | P-8 | I | A CDN copy of public PII outlives a flip to private | `no-store` by default, TTL capped at 1 h; the docs state the lag; CDN purge webhook in v0.7 (ADR 0001 s4) | alpha.3 (default); v0.7 (purge) |
-| P-9 | I | Backend headers or bodies reach the visitor | Never relayed (R19); a 304 from aws or r2 carries visibility metadata and is still discarded (SP4) | alpha.3 |
+| P-9 | I | Backend headers or bodies reach the visitor | Never relayed (R19). After a redirect the store answers itself: see P-19 and P-21 (v0.2); a 304 from aws or r2 carries visibility metadata and is still discarded (SP4) | alpha.3 |
 | P-10 | I | A flip to private is not seen by a replica | Visibility is read from the object on every request; only a size-bounded negative cache (private or missing) is held, so a flip to private takes effect at once. A flip to public may stay a 404 on another replica for the negative-cache TTL (5 s by default, `public.negative_cache.ttl`; fail-closed direction). The replica that performed the write, create or flip forgets the key at once. The cache is keyed by the key's HMAC ref, holds no raw key and never holds an error (R173). A CDN in front adds its own lag up to `public_cache_ttl` | alpha.3 |
 | P-11 | D | Flood on the public route | Per-IP limiter with size-bounded LRU; bounded negative cache; backend and internal errors are not cached (ADR 0017 s4; overview s7). The limiter is per replica and keyed by the address the trusted-proxy resolver returns (U1, closed). It bounds RumbuFS's memory (10,000 clients, IPv6 by `/64`), not an adversary who controls more than 10,000 `/64` prefixes: an evicted bucket refills, so that attacker is the CDN's or proxy's to stop | alpha.3 |
 | P-12 | D | Every public hit costs a backend call | Accepted: a ranged GET costs HEAD plus GET; a conditional request may start a transfer RumbuFS discards (ADR 0011 consequences). Caching in front is the operator's | alpha.3 |
@@ -180,6 +180,7 @@ Covered in full in section 6.
 | P-18 | I | A redirect link is passed on, cached or logged | 5 minutes at most (R240), `Cache-Control: no-store`, `Referrer-Policy: no-referrer`; RumbuFS writes it to no log, metric or error. A copy works until it expires (U12, accepted for class `none`, R242) | v0.2 |
 | P-19 | E | A redirected file attacks the visitor's browser | The type and `attachment` are signed into the link, inline only for PNG, JPEG, WebP and GIF. The store's answer has no `nosniff` and no `sandbox`, but its host is not the host of RumbuFS (accepted, R242). Do not put `presign_endpoint` on the site of an application | v0.2 |
 | P-20 | D | Downloads after a redirect pass the per-visitor limit | Accepted (R242): the limit counts redirects. The store carries the traffic, and the operator pays for it | v0.2 |
+| P-21 | I | The store shows a redirected visitor the metadata of the object | An object with metadata that RumbuFS did not write is streamed (R245). The entries of RumbuFS are shown: ID, visibility, class, key mark and file name | v0.2 |
 
 ## 6. Write-only intake
 
@@ -540,8 +541,9 @@ The server also gives a client 10 seconds to send its headers (`ReadHeaderTimeou
 
 | ID | Proof |
 | --- | --- |
-| U5 | `publicaudit.TestScanTenThousand`, `publicaudit.TestScanNeverQuietlyIncomplete`, `access.TestExplainStampAgrees`; the compat case `PUB-AUDIT` over 10,000 objects |
+| U5 | `publicaudit.TestScanTenThousand`, `publicaudit.TestScanNeverQuietlyIncomplete`, `s3.TestListRefusesWhatIsNoListing`, `main.TestAuditPublicBrokenListing`, `access.TestExplainStampAgrees`; the compat case `PUB-AUDIT` over 10,000 objects |
 | P-15 | `publicroute.TestRedirectOnlyUnclassified` (every combination of stamp, class, key type and rules), `publicroute.TestRedirectJudgesEachRequest`; the compat case `HTTP-PUB-REDIRECT` |
 | P-16 | `publicroute.TestRedirectHidesWhatExists` |
 | P-17, P-18 | `main.TestRedirectLink` with the real driver, `httpapi.TestPublicRedirectContract`, `publicroute.TestRedirectAnswer` |
 | P-19 | `publicroute.TestRedirectAnswer`; `HTTP-PUB-REDIRECT` changes the signed type, the disposition and the lifetime, and expects a refusal from the store |
+| P-21 | `publicroute.TestRedirectKeepsForeignMetadata`; `HTTP-PUB-REDIRECT` |

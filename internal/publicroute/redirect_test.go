@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -275,6 +276,29 @@ func TestRedirectStreamsClassified(t *testing.T) {
 		w = r.do("GET", "/p/s/d/a", "Range", "bytes=2-4")
 		if w.Code != 206 || w.Body.String() != "234" {
 			t.Errorf("%v: range %d %q", cls, w.Code, w.Body)
+		}
+	}
+}
+
+// TestRedirectKeepsForeignMetadata: the store would show all metadata of an
+// object, so one with entries of another program is streamed (R245).
+func TestRedirectKeepsForeignMetadata(t *testing.T) {
+	r, _ := redirectRig(t)
+	own := backend.Meta{Visibility: backend.Public, Class: backend.ClassNone, Filename: "a.txt", ID: "01938a3c-7d2e-7b1a-9c4d-2f6e8a0b1c3d", KeyGenerated: true}.Encode()
+	for name, want := range map[string]int{"": 302, "uploaded-by": 200, "Rumbufs-Note": 200} {
+		m := maps.Clone(own)
+		if name != "" {
+			m[name] = "jane@example.com"
+		}
+		r.mem.PutRaw("d/a", []byte("body"), m)
+		w := r.do("GET", "/p/s/d/a")
+		if w.Code != want || (want == 200 && w.Body.String() != "body") {
+			t.Errorf("with %q: %d %q, want %d", name, w.Code, w.Body, want)
+		}
+		for h, v := range w.Header() {
+			if strings.Contains(strings.Join(v, ""), "jane") {
+				t.Errorf("with %q: the answer shows it in %s", name, h)
+			}
 		}
 	}
 }
