@@ -1269,6 +1269,9 @@ components:
         in Unicode NFC. RumbuFS never normalises. Anything else is `400 invalid_key`. The empty key is `400`, never a listing. A trailing `/` is
         allowed only for HEAD, DELETE and list. A key under `.rumbufs/` is `403 reserved_prefix`. A JSON Schema pattern
         cannot express these rules, so none is given (ADR 0008).
+
+        Some stores read `a//b`, `a\b` or `/a/b` as the file `a/b`. On such a store these names are `400 invalid_key` in
+        every place that takes a key or a prefix, and `404` on the public route.
       schema: {type: string, minLength: 1}
     Token:
       name: token

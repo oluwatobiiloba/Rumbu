@@ -120,3 +120,14 @@ func TestPolicyUsage(t *testing.T) {
 		t.Fatalf("exit %d, stdout %q", code, out.String())
 	}
 }
+
+// TestPolicyExplainOtherName: no rule can say what holds for a name that the
+// store reads as another one.
+func TestPolicyExplainOtherName(t *testing.T) {
+	for preset, ok := range map[string]bool{"r2": true, "garage": true, "seaweedfs": false} {
+		code, out, errOut := runPolicy(t, strings.Replace(policyDoc, "preset: r2", "preset: "+preset, 1), "docs", "kyc//SECRETKEY")
+		if ok != (code == exitOK && out != "") || !ok && (code != exitUsage || !strings.Contains(errOut, "no such key")) || strings.Contains(errOut, "SECRETKEY") {
+			t.Errorf("%s: exit %d, stdout %q, stderr %q", preset, code, out, errOut)
+		}
+	}
+}

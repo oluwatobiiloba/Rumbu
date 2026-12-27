@@ -61,7 +61,7 @@ func (s *server) batchDeleteObjects(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		seen[raw] = true
-		k, err := key.Parse(raw)
+		k, err := o.keyFrom(raw)
 		if err != nil {
 			items = append(items, batchItem{orig: raw, code: CodeInvalidKey})
 			continue

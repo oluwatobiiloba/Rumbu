@@ -18,6 +18,7 @@ import (
 	"github.com/oluwatobiiloba/rumbu/internal/access"
 	"github.com/oluwatobiiloba/rumbu/internal/auth"
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
+	"github.com/oluwatobiiloba/rumbu/internal/key"
 	"github.com/oluwatobiiloba/rumbu/internal/ratelimit"
 	"github.com/oluwatobiiloba/rumbu/internal/token"
 )
@@ -469,6 +470,12 @@ func (l *loader) buildStores() ([]string, error) {
 		}
 		if !p.seen["SWEEP_MULTIPART"] {
 			st.SweepMultipart = true
+		}
+		for i, yr := range p.rules {
+			// Such a rule would look like protection and never match a file.
+			if m, err := key.ParsePrefix(yr.rule.Match); err == nil && !st.Caps.KeepsApart(m) {
+				return nil, yamlErr(fmt.Sprintf("stores.%s.rules[%d].match", name, i+1), yr.lines["match"], `this store has no names with "//" or "\": it reads them as "/"`)
+			}
 		}
 		pol, pw, err := buildPolicy(name, p.def, p.rules)
 		if err != nil {

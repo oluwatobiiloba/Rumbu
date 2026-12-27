@@ -58,7 +58,7 @@ v0.1 has no index (it arrives in v0.3), so every `requires_index` case applies t
 
 | `code` | Status | `title` | When |
 | --- | --- | --- | --- |
-| `invalid_key` | 400 | Invalid key | The key breaks the key grammar, or the path is malformed (never a redirect) |
+| `invalid_key` | 400 | Invalid key | The key breaks the key grammar, the store reads it as another name (ADR 0008), or the path is malformed (never a redirect) |
 | `reserved_prefix` | 403 | Reserved prefix | The key is under RumbuFS's reserved internal prefix |
 | `not_found` | 404 | Not found | The store or object does not exist. On the public route, every private or missing object (section 4) |
 | `unauthenticated` | 401 | Unauthenticated | No credential, or an unknown or invalid API key or JWT |

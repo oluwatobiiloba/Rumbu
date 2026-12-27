@@ -76,7 +76,7 @@ var _ backend.Backend = (*Fake)(nil)
 
 // New returns an empty fake with every capability flag true.
 func New() *Fake {
-	return NewWithCaps(backend.Capabilities{ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true, ConditionalPut: true, Presign: true})
+	return NewWithCaps(backend.Capabilities{ListContinuation: true, ServerSideCopy: true, CopyReplaceMetadata: true, ConditionalCopy: true, ConditionalPut: true, Presign: true, LeadingSlash: true, DoubleSlash: true})
 }
 
 // NewWithCaps returns an empty fake that reports caps. The fake behaves the

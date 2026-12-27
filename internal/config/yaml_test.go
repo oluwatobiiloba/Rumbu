@@ -138,7 +138,7 @@ func TestYAMLStrict(t *testing.T) {
 		{"bad store name", "stores:\n  Docs:\n    bucket: b\n", []string{"stores.Docs", "not a valid name"}},
 		{"entry scalar", "stores:\n  docs: x\n", []string{"stores.docs", "must be a mapping"}},
 		{"bad yaml", "a: [\n", []string{"not valid YAML"}},
-		{"unknown capability", store("    capabilities:\n      bogus: true\n"), []string{"stores.docs.capabilities.bogus", "conditional_copy, conditional_put, copy_replace_metadata, list_continuation, presign, server_side_copy"}},
+		{"unknown capability", store("    capabilities:\n      bogus: true\n"), []string{"stores.docs.capabilities.bogus", "conditional_copy, conditional_put, copy_replace_metadata, double_slash, leading_slash, list_continuation, presign, server_side_copy"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -631,4 +631,28 @@ func TestMisplacedSecretsNotShown(t *testing.T) {
 	if loaded < 10 {
 		t.Errorf("only %d of these configurations loaded", loaded)
 	}
+}
+
+// TestRuleForOtherName: on a store that reads "//" as "/", a rule written with
+// "//" would look like protection and match nothing.
+func TestRuleForOtherName(t *testing.T) {
+	doc := func(preset, match, more string) string {
+		return "dev: true\nstores:\n  docs:\n    preset: " + preset + "\n    bucket: b\n    region: r\n    access_key_id: a\n    secret_access_key: s\n" +
+			more + "    rules:\n      - match: 'ok/**'\n        max_visibility: private\n      - match: '" + match + "'\n        max_visibility: private\n"
+	}
+	for _, match := range []string{"kyc//ids/**", `kyc\ids/**`, "**/x//y"} {
+		_, err := loadYAML(t, doc("seaweedfs", match, ""))
+		if err == nil {
+			t.Errorf("%s: accepted", match)
+			continue
+		}
+		for _, want := range []string{"stores.docs.rules[2].match", "line 12", "reads them as"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("%s: error %q does not contain %q", match, err, want)
+			}
+		}
+		mustYAML(t, doc("garage", match, ""))
+		mustYAML(t, doc("seaweedfs", match, "    capabilities:\n      double_slash: true\n"))
+	}
+	mustYAML(t, doc("seaweedfs", "kyc/ids/**", ""))
 }

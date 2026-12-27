@@ -123,10 +123,11 @@ func (w *walk) fetch(ctx context.Context, token string, maxKeys int) (entries []
 		}
 		w.seen[pg.NextToken] = true
 	}
+	caps := w.be.Capabilities()
 	for _, o := range pg.Objects {
 		k, err := key.Parse(o.Key)
 		switch {
-		case err != nil:
+		case err != nil || !caps.KeepsApart(k): // no request can name it.
 			w.omitted["invalid"]++
 		case k.IsReserved():
 			w.omitted["reserved"]++
@@ -137,7 +138,7 @@ func (w *walk) fetch(ctx context.Context, token string, maxKeys int) (entries []
 	for _, f := range pg.Prefixes {
 		p, err := key.ParsePrefix(f)
 		switch {
-		case err != nil || p.IsEmpty():
+		case err != nil || p.IsEmpty() || !caps.KeepsApart(p):
 			w.omitted["invalid"]++
 		case p.IsReserved():
 			w.omitted["reserved"]++

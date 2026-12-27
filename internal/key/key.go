@@ -76,6 +76,12 @@ func (Prefix) LogValue() slog.Value { return slog.StringValue(redacted) }
 // MarshalJSON returns the JSON string "redacted".
 func (Prefix) MarshalJSON() ([]byte, error) { return []byte(`"` + redacted + `"`), nil }
 
+// LeadingSlash reports whether the prefix starts with "/".
+func (p Prefix) LeadingSlash() bool { return leadingSlash(p.s) }
+
+// DoubleSlash reports whether the prefix holds "//" or a backslash.
+func (p Prefix) DoubleSlash() bool { return doubleSlash(p.s) }
+
 // PrefixWithin is a byte-prefix test: it reports whether p starts with allowed.
 func PrefixWithin(p Prefix, allowed string) bool { return strings.HasPrefix(p.s, allowed) }
 
@@ -129,6 +135,18 @@ func (k Key) IsFolderMarker() bool { return strings.HasSuffix(k.s, "/") }
 
 // IsReserved reports whether the key starts with ".rumbufs/".
 func (k Key) IsReserved() bool { return strings.HasPrefix(k.s, reserved) }
+
+// LeadingSlash reports whether the key starts with "/". Some stores drop it:
+// to them "/a" is the file "a" (backend.Capabilities.LeadingSlash).
+func (k Key) LeadingSlash() bool { return leadingSlash(k.s) }
+
+// DoubleSlash reports whether the key holds "//" or a backslash. A store built on
+// folders reads both as one "/" (backend.Capabilities.DoubleSlash).
+func (k Key) DoubleSlash() bool { return doubleSlash(k.s) }
+
+func leadingSlash(s string) bool { return strings.HasPrefix(s, "/") }
+
+func doubleSlash(s string) bool { return strings.Contains(s, "//") || strings.Contains(s, `\`) }
 
 // HasPrefix is a byte-prefix test on the raw key, so callers such as auth
 // never need Raw.

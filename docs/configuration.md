@@ -70,6 +70,8 @@ The preset sets these. Change one only after [`rumbufs probe`](deployment.md#pre
 | `RUMBUFS_STORES__<NAME>__CAPABILITIES__CONDITIONAL_COPY` | the preset's | `true` or `false` | A copy can depend on the source being unchanged. |
 | `RUMBUFS_STORES__<NAME>__CAPABILITIES__CONDITIONAL_PUT` | the preset's | `true` or `false` | A write can depend on the key being unchanged. See [Conditional writes](deployment.md#conditional-writes). |
 | `RUMBUFS_STORES__<NAME>__CAPABILITIES__PRESIGN` | the preset's | `true` or `false` | Presigned URLs work, and a changed signed header is refused. |
+| `RUMBUFS_STORES__<NAME>__CAPABILITIES__LEADING_SLASH` | the preset's | `true` or `false` | `/a` and `a` are two files. If not, RumbuFS refuses a name that starts with `/`. See [Names a store reads as another](deployment.md#names-a-store-reads-as-another). |
+| `RUMBUFS_STORES__<NAME>__CAPABILITIES__DOUBLE_SLASH` | the preset's | `true` or `false` | `a//b`, `a\b` and `a/b` are three files. If not, RumbuFS refuses a name with `//` or `\`. |
 
 ## API keys
 

@@ -140,7 +140,7 @@ func (h *Handler) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	be, ok := h.d.Stores[storeName]
-	if !ok {
+	if !ok || !be.Capabilities().KeepsApart(k) {
 		notFound(w)
 		return
 	}

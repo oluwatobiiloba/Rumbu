@@ -95,6 +95,8 @@ If a validly signed `pt` is refused by the provider (for example an expired toke
 - **The `prefix` parameter must pass the 0008 grammar in prefix form** (a trailing `/` is allowed, and empty is allowed). Otherwise `400 invalid_key`.
 - **Keys that already break the grammar are omitted** and counted in a metric (design call; the name is a Phase 1 setting), because RumbuFS cannot address them ([ADR 0008](0008-key-grammar.md), existing buckets).
 - **Omitting can leave a page shorter than `limit` while still truncated.** The empty and short page rules in section 3 already cover this, so a client must follow the cursor until it is absent. Omitted entries do not count toward the sorted-mode cap.
+- **Amended 2026-12-26 (R248).** A name that the store does not keep apart from another ([ADR 0008](0008-key-grammar.md#names-a-store-reads-as-another)) counts as invalid: no request could use it.
+
 ### 5. Names that XML cannot carry (Phase 2, C14; R235)
 
 **Amended 2026-12-25 (R235, owner).** ListObjectsV2 and ListMultipartUploads send `EncodingType=url`, and the driver decodes the names, the folders and the next key marker. This replaces C14 and ends the known limitation below.

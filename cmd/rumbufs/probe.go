@@ -190,6 +190,8 @@ var probeChecks = map[string]func(context.Context, *probeRun) (verdict, error){
 	"conditional_copy":      checkConditionalCopy,
 	"conditional_put":       checkConditionalPut,
 	"copy_replace_metadata": checkCopyReplaceMetadata,
+	"double_slash":          checkDoubleSlash,
+	"leading_slash":         checkLeadingSlash,
 	"list_continuation":     checkListContinuation,
 	"presign":               checkPresign,
 	"server_side_copy":      checkServerSideCopy,
@@ -506,6 +508,36 @@ func checkConditionalPut(ctx context.Context, r *probeRun) (verdict, error) {
 	}
 	if got.Info.Size != int64(len(data)) || string(data) != "first" {
 		return fail("object_changed")
+	}
+	return pass()
+}
+
+// checkLeadingSlash and checkDoubleSlash ask for one object under other
+// spellings of its name. They only read those: on a store that keeps them
+// apart, a write would leave the probe prefix.
+func checkLeadingSlash(ctx context.Context, r *probeRun) (verdict, error) {
+	return checkSpellings(ctx, r, "/"+r.prefix+"names/a/b")
+}
+
+func checkDoubleSlash(ctx context.Context, r *probeRun) (verdict, error) {
+	return checkSpellings(ctx, r, r.prefix+"names/a//b", r.prefix+`names/a\b`)
+}
+
+func checkSpellings(ctx context.Context, r *probeRun, spellings ...string) (verdict, error) {
+	if _, err := r.put(ctx, "names/a/b", "x", nil); err != nil {
+		return blocked(err)
+	}
+	for _, s := range spellings {
+		k, err := key.Parse(s)
+		if err != nil {
+			return blocked(err)
+		}
+		switch _, err := r.be.Head(ctx, k, backend.Conditions{}); {
+		case err == nil:
+			return fail("same_object")
+		case !errors.Is(err, backend.ErrNotFound):
+			return opErr(err, "head_failed")
+		}
 	}
 	return pass()
 }

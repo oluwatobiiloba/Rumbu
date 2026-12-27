@@ -54,9 +54,9 @@ func (s *server) copyOrMove(w http.ResponseWriter, r *http.Request, move bool) {
 	}
 	var keys [2]key.Key
 	for i, raw := range []string{body.SourceKey, body.DestinationKey} {
-		k, err := key.Parse(raw)
+		k, err := o.keyFrom(raw)
 		if err != nil || k.IsFolderMarker() {
-			writeProblem(w, r, CodeInvalidKey, "A key is not valid.")
+			badName(w, r, err, "A key is not valid.")
 			return
 		}
 		keys[i] = k

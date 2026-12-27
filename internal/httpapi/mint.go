@@ -9,7 +9,6 @@ import (
 	"github.com/oluwatobiiloba/rumbu/internal/audit"
 	"github.com/oluwatobiiloba/rumbu/internal/auth"
 	"github.com/oluwatobiiloba/rumbu/internal/backend"
-	"github.com/oluwatobiiloba/rumbu/internal/key"
 	"github.com/oluwatobiiloba/rumbu/internal/token"
 )
 
@@ -20,9 +19,9 @@ const maxMintBody = 16 << 10
 // names: grammar, reserved prefix and credential prefix. It answers the
 // failure itself and sets o.k.
 func (s *server) bodyKey(w http.ResponseWriter, r *http.Request, o *objReq, raw string) bool {
-	k, err := key.Parse(raw)
+	k, err := o.keyFrom(raw)
 	if err != nil || k.IsFolderMarker() {
-		writeProblem(w, r, CodeInvalidKey, "The object key is not valid.")
+		badName(w, r, err, "The object key is not valid.")
 		return false
 	}
 	setObject(r, o.store, k)

@@ -55,7 +55,7 @@ func TestProbeAllMatch(t *testing.T) {
 	if code != exitOK {
 		t.Fatalf("exit %d, stderr %q", code, errOut)
 	}
-	want := "conditional_copy true true\nconditional_put true true\ncopy_replace_metadata true true\nlist_continuation true true\npresign true true\nserver_side_copy true true\n"
+	want := "conditional_copy true true\nconditional_put true true\ncopy_replace_metadata true true\ndouble_slash true true\nleading_slash true true\nlist_continuation true true\npresign true true\nserver_side_copy true true\n"
 	if out != want {
 		t.Fatalf("stdout:\n%s\nwant:\n%s", out, want)
 	}
@@ -74,7 +74,7 @@ func TestProbeReportsDifference(t *testing.T) {
 	if !strings.Contains(out, "conditional_copy true false\n") {
 		t.Fatalf("stdout %q", out)
 	}
-	if strings.Count(out, "\n") != 6 || !strings.Contains(out, "list_continuation true true\n") {
+	if strings.Count(out, "\n") != 8 || !strings.Contains(out, "list_continuation true true\n") {
 		t.Fatalf("stdout %q", out)
 	}
 	if errOut != "conditional_copy: precondition_ignored\n" {
@@ -89,7 +89,7 @@ func TestProbeReportsIgnoredPutCondition(t *testing.T) {
 	if code != exitDifference {
 		t.Fatalf("exit %d, want 3", code)
 	}
-	if !strings.Contains(out, "conditional_put true false\n") || strings.Count(out, "\n") != 6 {
+	if !strings.Contains(out, "conditional_put true false\n") || strings.Count(out, "\n") != 8 {
 		t.Fatalf("stdout %q", out)
 	}
 	if errOut != "conditional_put: precondition_ignored\n" {
@@ -118,6 +118,41 @@ func TestProbeIfMatch(t *testing.T) {
 	}
 	if v, err := checkConditionalPut(context.Background(), &probeRun{be: memfake.New(), prefix: "p/"}); err != nil || !v.ok {
 		t.Errorf("a store that honours both: %+v, %v", v, err)
+	}
+}
+
+// oneName reads names the way SeaweedFS does: "/", "//" and a backslash are one "/".
+type oneName struct{ *memfake.Fake }
+
+func (b oneName) Head(ctx context.Context, k key.Key, c backend.Conditions) (backend.ObjectInfo, error) {
+	seg := strings.FieldsFunc(k.Raw(), func(r rune) bool { return r == '/' || r == '\\' })
+	k, err := key.Parse(strings.Join(seg, "/"))
+	if err != nil {
+		return backend.ObjectInfo{}, err
+	}
+	return b.Fake.Head(ctx, k, c)
+}
+
+// TestProbeSpellings: a store that reads another spelling as the same file does
+// not get the flag, and the probe writes nothing under such a name.
+func TestProbeSpellings(t *testing.T) {
+	for name, check := range map[string]func(context.Context, *probeRun) (verdict, error){"leading": checkLeadingSlash, "double": checkDoubleSlash} {
+		f := memfake.New()
+		if v, err := check(context.Background(), &probeRun{be: f, prefix: "p/"}); err != nil || !v.ok {
+			t.Errorf("%s: a store that keeps names apart: %+v, %v", name, v, err)
+		}
+		if got := stored(t, f); len(got) != 1 || got[0] != "p/names/a/b" {
+			t.Errorf("%s: wrote %q", name, got)
+		}
+		v, err := check(context.Background(), &probeRun{be: oneName{memfake.New()}, prefix: "p/"})
+		if want, _ := fail("same_object"); err != nil || v != want {
+			t.Errorf("%s: a store that does not: %+v, %v", name, v, err)
+		}
+		f = memfake.New()
+		f.Fail("Head", backend.ErrUnavailable)
+		if _, err := check(context.Background(), &probeRun{be: f, prefix: "p/"}); err == nil {
+			t.Errorf("%s: a store that is down gave a verdict", name)
+		}
 	}
 }
 
@@ -213,7 +248,7 @@ func TestProbeCleanupFailureExitsAtLeastOne(t *testing.T) {
 	f := memfake.New().Serve(t)
 	f.Fail("Delete", errors.New("boom"))
 	code, out, errOut := runProbeCmd(t, f, "aws", "files")
-	if code != exitFailure || strings.Count(out, "\n") != 6 {
+	if code != exitFailure || strings.Count(out, "\n") != 8 {
 		t.Fatalf("exit %d, stdout %q", code, out)
 	}
 	if !strings.Contains(errOut, "cleanup_incomplete") {

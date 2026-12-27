@@ -108,12 +108,12 @@ func (s *server) mintUploadToken(w http.ResponseWriter, r *http.Request) {
 	// k stands for the keys the token will create: a prefix too long for one
 	// is refused here, and the rules are the ones that match it.
 	var k key.Key
-	pre, err := key.ParsePrefix(*body.Prefix)
+	pre, err := o.prefixFrom(*body.Prefix)
 	if err == nil {
 		k, err = key.Generated(pre, generatedID())
 	}
 	if err != nil {
-		writeProblem(w, r, CodeInvalidKey, "The prefix is not valid.")
+		badName(w, r, err, "The prefix is not valid.")
 		return
 	}
 	// A record of a mint names the prefix: no key exists yet.
@@ -226,7 +226,7 @@ func (s *server) intakeUpload(w http.ResponseWriter, r *http.Request) {
 	k, err := key.Generated(u.Prefix, generatedID())
 	ev := o.pol.Evaluate(k)
 	req := intakeWrite(ev, u.Class)
-	fits := err == nil && o.be != nil && !k.IsReserved()
+	fits := err == nil && o.be != nil && o.checkName(k, nil) == nil && !k.IsReserved()
 	if fits {
 		_, eff, err := o.pol.DecideWrite(k, nil, req)
 		fits = err == nil && s.tokens.Caps.Allows(eff.Class, u.Lifetime(), ev.SignedURLMaxTTL.Value) &&
