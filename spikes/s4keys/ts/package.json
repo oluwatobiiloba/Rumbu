@@ -7,5 +7,5 @@
     "run": "tsx client.ts"
   },
   "dependencies": { "openapi-fetch": "0.17.0" },
-  "devDependencies": { "openapi-typescript": "7.13.0", "tsx": "4.23.15", "typescript": "5.9.3", "@types/node": "24.10.1" }
+  "devDependencies": { "openapi-typescript": "7.13.0", "tsx": "4.23.15", "typescript": "5.9.3", "@types/node": "26.6.12" }
 }
